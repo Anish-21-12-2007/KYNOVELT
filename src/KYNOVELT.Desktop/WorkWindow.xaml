@@ -1,0 +1,41 @@
+<Window x:Class="KYNOVELT.Desktop.WorkWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KYNOVELT — Work Mode" Icon="Assets/Kynovelt.ico"
+        Width="510" MinWidth="390" SizeToContent="Height" WindowStartupLocation="Manual"
+        ShowActivated="False" ShowInTaskbar="False" ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI">
+    <Window.InputBindings>
+        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SubmitWork}"/>
+    </Window.InputBindings>
+    <Border Padding="19">
+        <StackPanel>
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Content="Hide" Style="{StaticResource Action}" Click="HideClicked" />
+                <TextBlock Text="KYNOVELT   Work Mode" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock Text="{Binding WorkModel}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,9,0,2" />
+            <TextBlock Text="{Binding ComputerUseBadge}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding ModeLabel,StringFormat='Permission · {0}'}" TextWrapping="Wrap" Margin="0,2,0,8" />
+            <TextBox x:Name="TaskInput" AutomationProperties.Name="Work task" Text="{Binding Input,UpdateSourceTrigger=PropertyChanged}"
+                     IsEnabled="{Binding Editable}" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                     MinHeight="64" MaxHeight="120" MaxLength="4096" />
+            <WrapPanel Margin="0,10,0,8">
+                <Button x:Name="SubmitTaskButton" Content="Submit task" Command="{Binding SubmitWork}" Style="{StaticResource Primary}" Margin="0,0,5,5" />
+                <Button Content="{Binding WorkPauseLabel}" Command="{Binding PauseResume}" Style="{StaticResource Action}" Margin="0,0,5,5" />
+                <Button Content="Cancel task" Command="{Binding Cancel}" Style="{StaticResource Action}" Margin="0,0,5,5" />
+                <Button Content="Emergency stop" Command="{Binding Emergency}" Style="{StaticResource Action}" Foreground="{DynamicResource Alert}" Margin="0,0,0,5" />
+            </WrapPanel>
+            <TextBlock Text="{Binding Activity}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock Visibility="{Binding Busy,Converter={StaticResource Visible}}" Text="{Binding Inspected.Title}" TextWrapping="Wrap" MaxHeight="40" Margin="0,3,0,0" />
+            <TextBlock Visibility="{Binding Busy,Converter={StaticResource Visible}}" Text="{Binding Inspected.Progress}" TextWrapping="Wrap" MaxHeight="40" />
+            <TextBlock Visibility="{Binding Busy,Converter={StaticResource Visible}}" Text="{Binding Inspected.Detail}" TextWrapping="Wrap" MaxHeight="58" Margin="0,2,0,3" />
+            <TextBlock Text="{Binding Feedback}" TextWrapping="Wrap" MaxHeight="42" />
+            <Button Content="Review pending action in full window" Command="{Binding OpenFullWorkspace}"
+                    Style="{StaticResource Action}" Visibility="{Binding CanReview,Converter={StaticResource Visible}}"
+                    HorizontalAlignment="Left" Margin="0,6,0,0" />
+            <Button Content="Open full KYNOVELT" Command="{Binding OpenFullWorkspace}" Style="{StaticResource Action}"
+                    HorizontalAlignment="Left" Margin="0,6,0,0" />
+        </StackPanel>
+    </Border>
+</Window>

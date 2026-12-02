@@ -1,0 +1,493 @@
+<UserControl x:Class="KYNOVELT.Desktop.ProjectsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:KYNOVELT.Desktop"
+             xmlns:tools="clr-namespace:KYNOVELT.Tools;assembly=KYNOVELT.Tools">
+    <UserControl.Resources>
+        <local:VerificationStageConverter x:Key="StageLabel" />
+    </UserControl.Resources>
+    <ScrollViewer x:Name="ProjectsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,20" MaxWidth="920">
+            <TextBlock Text="Projects" Style="{StaticResource Heading}" />
+            <TextBlock Text="Inspect local codebases, search text safely, review unified diffs, and opt in to bounded provider context."
+                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,12" />
+
+            <Border Background="{DynamicResource AlertBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Build &amp; test containment policy" Foreground="{DynamicResource Alert}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding BuildTestPolicyText}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}" Margin="0,3,0,0"
+                               AutomationProperties.Name="Build and test policy notice" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Tint}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12"
+                    Visibility="{Binding CanReview,Converter={StaticResource Visible}}" AutomationProperties.Name="Pending action review">
+                <StackPanel>
+                    <TextBlock Text="Review this exact action" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                    <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             MaxHeight="220" VerticalScrollBarVisibility="Auto" Background="{DynamicResource Surface}"
+                             BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="8" Margin="0,6,0,8"
+                             FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Ink}"
+                             AutomationProperties.Name="Exact action details" />
+                    <WrapPanel>
+                        <Button x:Name="ApproveButton" Content="Approve" Style="{StaticResource Primary}" Command="{Binding ApprovePending}"
+                                AutomationProperties.Name="Approve pending action" Margin="0,0,8,0" />
+                        <Button x:Name="DenyButton" Content="Deny" Style="{StaticResource Action}" Command="{Binding DenyPending}"
+                                AutomationProperties.Name="Deny pending action" Margin="0,0,8,0" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Button Content="Cancel" Style="{StaticResource Action}" Command="{Binding Cancel}" HorizontalAlignment="Left"
+                    Visibility="{Binding Busy,Converter={StaticResource Visible}}" AutomationProperties.Name="Cancel running operation" Margin="0,0,0,12" />
+
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="Project workspace" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBlock Text="{Binding WorkspaceRootLabel}" FontFamily="Consolas" TextWrapping="Wrap" />
+                    <WrapPanel Margin="0,4,0,8">
+                        <TextBlock Text="{Binding WorkspaceAccessLabel}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding ProjectKindLabel,StringFormat='Kind: {0}'}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" Margin="0,0,14,0" />
+                        <TextBlock Text="{Binding ProjectLanguagesLabel,StringFormat='Languages: {0}'}" Foreground="{DynamicResource Muted}" />
+                    </WrapPanel>
+                    <WrapPanel Margin="0,0,0,8" IsEnabled="{Binding Editable}">
+                        <Button Content="Open read-only project" Style="{StaticResource Action}" Click="OpenReadOnly"
+                                AutomationProperties.Name="Open read-only project" Margin="0,0,7,5" />
+                        <Button Content="Open read/write project" Style="{StaticResource Action}" Click="OpenReadWrite"
+                                AutomationProperties.Name="Open read/write project" Margin="0,0,7,5" />
+                        <Button Content="Refresh project" Style="{StaticResource Action}" Click="RefreshProject"
+                                IsEnabled="{Binding CanBrowseWorkspace}" AutomationProperties.Name="Refresh project" Margin="0,0,7,5" />
+                    </WrapPanel>
+                    <StackPanel Visibility="{Binding HasProjectDetection,Converter={StaticResource Visible}}" Margin="0,2,0,0">
+                        <TextBlock Text="{Binding ProjectFrameworksLabel,StringFormat='Frameworks: {0}'}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" />
+                        <TextBlock Text="{Binding ProjectMarkersLabel,StringFormat='Markers: {0}'}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,2,0,0" />
+                        <TextBlock Text="{Binding ProjectWarningsLabel}" TextWrapping="Wrap" Foreground="{DynamicResource Alert}" FontSize="12"
+                                   Visibility="{Binding HasProjectWarnings,Converter={StaticResource Visible}}" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding ProjectNotice}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14,10" Margin="0,0,0,12">
+                <Expander x:Name="CodexIntegration" Header="Native Codex" Foreground="{DynamicResource Ink}"
+                          AutomationProperties.Name="Native Codex integration">
+                    <StackPanel Margin="0,8,0,0">
+                        <TextBlock x:Name="CodexStatusText" Text="{Binding CodexStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}"
+                                   AutomationProperties.Name="Codex app-server status" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{Binding CodexPath}" TextWrapping="Wrap" FontFamily="Consolas" Margin="0,3,0,0"
+                                   Visibility="{Binding HasCodexPath,Converter={StaticResource Visible}}"
+                                   AutomationProperties.Name="Codex executable path" />
+                        <TextBlock Text="{Binding CodexVersion,StringFormat='Codex CLI {0} · Windows x64'}" TextWrapping="Wrap"
+                                   Visibility="{Binding HasCodexVersion,Converter={StaticResource Visible}}"
+                                   Foreground="{DynamicResource Muted}" AutomationProperties.Name="Codex version" />
+                        <TextBlock Text="{Binding CodexAccountStatus}" Margin="0,4,0,0" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   AutomationProperties.Name="Codex account status" />
+                        <TextBlock Text="{Binding CodexUsage}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                                   AutomationProperties.Name="Codex usage status" />
+                        <StackPanel x:Name="CodexDeviceChallenge" Visibility="{Binding HasCodexDeviceCode,Converter={StaticResource Visible}}" Margin="0,4,0,0">
+                            <TextBlock Text="Enter this one-time code at auth.openai.com/codex/device." TextWrapping="Wrap" />
+                            <TextBox Text="{Binding CodexDeviceCode,Mode=OneWay}" IsReadOnly="True" Margin="0,4,0,0"
+                                     FontFamily="Consolas" HorizontalAlignment="Left" MinWidth="110"
+                                     Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                     AutomationProperties.Name="Codex device sign-in code" />
+                            <Button Content="Open OpenAI device sign-in" Style="{StaticResource Action}" Click="OpenCodexVerificationPage"
+                                    HorizontalAlignment="Left" Margin="0,5,0,0" />
+                        </StackPanel>
+                        <TextBlock Text="Native coding turns, project access, shell, file changes and external tools are disabled in every KYNOVELT permission mode. KYNOVELT cannot review every native action before it runs."
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" />
+                        <TextBlock Text="Account connection uses a one-time code in your browser at auth.openai.com and ChatGPT account services at chatgpt.com."
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Content="Check Codex installation" Style="{StaticResource Action}" Click="InspectCodex"
+                                    IsEnabled="{Binding CanProbeCodex}" Margin="0,0,8,5" />
+                            <Button Content="Connect ChatGPT" Style="{StaticResource Action}" Click="ConnectCodex"
+                                    IsEnabled="{Binding CanConnectCodex}" Margin="0,0,8,5" />
+                            <Button Content="Check usage" Style="{StaticResource Action}" Click="CheckCodexUsage"
+                                    IsEnabled="{Binding CanCheckCodexUsage}" Margin="0,0,8,5" />
+                            <Button Content="Disconnect Codex" Style="{StaticResource Action}" Click="DisconnectCodex"
+                                    IsEnabled="{Binding CanDisconnectCodex}" Margin="0,0,8,5" />
+                            <Button Content="Official install guide" Style="{StaticResource Action}" Click="OpenCodexInstallGuide"
+                                    Margin="0,0,8,5" />
+                        </WrapPanel>
+                        <StackPanel Visibility="{Binding HasCodexModels,Converter={StaticResource Visible}}" Margin="0,8,0,0"
+                                    IsEnabled="{Binding Editable}">
+                            <TextBlock Text="Codex model catalog" FontWeight="SemiBold" />
+                            <ComboBox x:Name="CodexModelPicker" ItemsSource="{Binding CodexModels}" SelectedItem="{Binding SelectedCodexModel}"
+                                      DisplayMemberPath="DisplayName" AutomationProperties.Name="Codex model" Margin="0,4,0,0" />
+                            <TextBlock Text="Reasoning effort" FontWeight="SemiBold" Margin="0,7,0,0" />
+                            <ComboBox x:Name="CodexEffortPicker" ItemsSource="{Binding CodexEfforts}" SelectedItem="{Binding SelectedCodexEffort}"
+                                      AutomationProperties.Name="Codex reasoning effort" Margin="0,4,0,0" />
+                            <TextBlock Text="Catalog selection only. Account access and model execution are unverified."
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
+            </Border>
+
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14,10" Margin="0,0,0,10"
+                    Visibility="{Binding HasRecentProjects,Converter={StaticResource Visible}}">
+                <Expander Header="Recent projects" IsExpanded="{Binding NoWorkspace,Mode=OneWay}" Foreground="{DynamicResource Ink}" FontWeight="SemiBold">
+                    <StackPanel Margin="0,8,0,0" TextElement.FontWeight="Normal">
+                        <TextBlock Text="Metadata only. Opening a recent project still requires your explicit session grant."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" />
+                        <ListBox x:Name="RecentProjectsList" ItemsSource="{Binding RecentProjects}" MaxHeight="135"
+                                 BorderBrush="{DynamicResource Line}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Recent projects" Margin="0,0,0,8">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="8,5" />
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                            <TextBlock Text="{Binding Kind}" Foreground="{DynamicResource Accent}" Margin="0,0,10,0" />
+                                            <TextBlock Text="{Binding LastOpenedUtc,StringFormat='{}{0:g}'}" Foreground="{DynamicResource Muted}" FontSize="11" />
+                                        </WrapPanel>
+                                        <TextBlock Text="{Binding RootPath}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <WrapPanel IsEnabled="{Binding Editable}">
+                            <Button Content="Open read-only" Style="{StaticResource Action}" Click="OpenRecentReadOnly"
+                                    AutomationProperties.Name="Open recent project read-only" Margin="0,0,7,4" />
+                            <Button Content="Open read/write" Style="{StaticResource Action}" Click="OpenRecentReadWrite"
+                                    AutomationProperties.Name="Open recent project read/write" Margin="0,0,7,4" />
+                            <Button Content="Remove from list" Style="{StaticResource Action}" Click="RemoveRecent"
+                                    AutomationProperties.Name="Remove recent project metadata" Margin="0,0,7,4" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
+            </Border>
+
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14,10" Margin="0,0,0,12"
+                    Visibility="{Binding HasWritableWorkspace,Converter={StaticResource Visible}}">
+                <Expander Header="Create starter project under workspace" IsExpanded="False" Foreground="{DynamicResource Ink}" FontWeight="SemiBold">
+                    <StackPanel Margin="0,8,0,0" TextElement.FontWeight="Normal">
+                        <TextBlock Text="Creates a new non-existing subfolder with starter files inside the authorized writable workspace."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" />
+                        <WrapPanel IsEnabled="{Binding Editable}">
+                            <StackPanel Width="220" Margin="0,0,10,6">
+                                <TextBlock Text="Folder name" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                                <TextBox Text="{Binding NewProjectFolderName,UpdateSourceTrigger=PropertyChanged}" MaxLength="64"
+                                         AutomationProperties.Name="Starter project folder name" />
+                            </StackPanel>
+                            <StackPanel Width="160" Margin="0,0,10,6">
+                                <TextBlock Text="Template" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                                <ComboBox ItemsSource="{Binding ProjectTemplates}" SelectedItem="{Binding NewProjectTemplate,Mode=TwoWay}"
+                                          AutomationProperties.Name="Starter project template" />
+                            </StackPanel>
+                            <Button Content="Create starter project" Style="{StaticResource Primary}" Click="CreateStarter"
+                                    IsEnabled="{Binding CanCreateStarterProject}" VerticalAlignment="Bottom"
+                                    AutomationProperties.Name="Create starter project" Margin="0,0,0,6" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Expander>
+            </Border>
+
+            <StackPanel Visibility="{Binding HasWorkspace,Converter={StaticResource Visible}}">
+                <WrapPanel Margin="0,0,0,12">
+                    <Button Content="Explorer &amp; Preview" Click="SelectExplorerTab" AutomationProperties.Name="Explorer and Preview tab" Margin="0,0,6,6">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InProjectExplorerTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Search" Click="SelectSearchTab" AutomationProperties.Name="Search tab" Margin="0,0,6,6">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InProjectSearchTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Changes &amp; Diff" Click="SelectChangesTab" AutomationProperties.Name="Changes and Diff tab" Margin="0,0,6,6">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InProjectChangesTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Git &amp; Context" Click="SelectGitContextTab" AutomationProperties.Name="Git and Context tab" Margin="0,0,6,6">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding InProjectGitContextTab}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <!-- Tab 1: Explorer & Preview -->
+                <StackPanel Visibility="{Binding InProjectExplorerTab,Converter={StaticResource Visible}}">
+                    <TextBlock Text="{Binding ProjectIndexSummaryLabel}" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,8" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Project tree" Style="{StaticResource Label}" Margin="0,0,0,4" />
+                            <TreeView x:Name="ProjectTree" ItemsSource="{Binding ProjectTreeItems}" Height="185"
+                                      BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                      SelectedItemChanged="TreeSelectionChanged" AutomationProperties.Name="Project tree">
+                                <TreeView.Resources>
+                                    <HierarchicalDataTemplate DataType="{x:Type tools:ProjectTreeNode}" ItemsSource="{Binding Children}">
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativePath}" />
+                                    </HierarchicalDataTemplate>
+                                </TreeView.Resources>
+                            </TreeView>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="Indexed files" Style="{StaticResource Label}" Margin="0,0,0,4" />
+                            <ListBox x:Name="ProjectFilesList" ItemsSource="{Binding ProjectFiles}" SelectedItem="{Binding SelectedProjectFile,Mode=TwoWay}"
+                                     Height="185" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="FileSelectionChanged"
+                                     AutomationProperties.Name="Indexed project files">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding RelativePath}" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativePath}" Padding="2,2" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14">
+                        <StackPanel>
+                            <TextBlock Text="Local line-numbered preview" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding ProjectPreviewHeader}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding ProjectPreviewNotice}" Foreground="{DynamicResource Alert}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Visibility="{Binding HasProjectPreviewNotice,Converter={StaticResource Visible}}" Margin="0,0,0,6" />
+                            <TextBox Text="{Binding ProjectPreviewContent,Mode=OneWay}" IsReadOnly="True" Height="210"
+                                     FontFamily="Consolas" FontSize="11" AcceptsReturn="True" TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}"
+                                     AutomationProperties.Name="Project file preview" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Tab 2: Search -->
+                <StackPanel Visibility="{Binding InProjectSearchTab,Converter={StaticResource Visible}}">
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Search workspace text" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBlock Text="Searches bounded plain-text files locally, skipping secret files and scrubbing sensitive matches."
+                                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" />
+                            <WrapPanel IsEnabled="{Binding CanBrowseWorkspace}">
+                                <TextBox Text="{Binding ProjectSearchQuery,UpdateSourceTrigger=PropertyChanged}" Width="260" MaxLength="256"
+                                         KeyDown="SearchKeyDown" AutomationProperties.Name="Project text search query" Margin="0,0,8,5" />
+                                <Button Content="Search" Style="{StaticResource Primary}" Click="SearchProject"
+                                        AutomationProperties.Name="Search project text" Margin="0,0,8,5" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding ProjectSearchSummary}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,8" />
+                            <TextBlock Text="No search matches yet." Foreground="{DynamicResource Muted}"
+                                       Visibility="{Binding NoProjectSearchResults,Converter={StaticResource Visible}}" />
+                            <ListBox x:Name="SearchResultsList" ItemsSource="{Binding ProjectSearchResults}" MaxHeight="260"
+                                     BorderBrush="{DynamicResource Line}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Visibility="{Binding HasProjectSearchResults,Converter={StaticResource Visible}}"
+                                     MouseDoubleClick="OpenSearchMatch" AutomationProperties.Name="Project search results">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="8,5" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel>
+                                            <WrapPanel>
+                                                <TextBlock Text="{Binding RelativePath}" FontFamily="Consolas" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding LineNumber,StringFormat='Line {0}'}" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                                                <TextBlock Text="Redacted" Foreground="{DynamicResource Alert}" FontSize="11"
+                                                           Visibility="{Binding Redacted,Converter={StaticResource Visible}}" />
+                                            </WrapPanel>
+                                            <TextBlock Text="{Binding Preview}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Tab 3: Changes & Diff -->
+                <StackPanel Visibility="{Binding InProjectChangesTab,Converter={StaticResource Visible}}">
+                    <WrapPanel Margin="0,0,0,8" IsEnabled="{Binding Editable}">
+                        <Button Content="Refresh changes" Style="{StaticResource Action}" Click="RefreshChanges"
+                                AutomationProperties.Name="Refresh project changes" Margin="0,0,8,4" />
+                        <Button Content="Review restoration" Style="{StaticResource Action}" Click="RestoreSelectedChange"
+                                IsEnabled="{Binding CanRestoreSelectedProjectChange}"
+                                AutomationProperties.Name="Review restoration" Margin="0,0,8,4" />
+                    </WrapPanel>
+                    <TextBlock Text="No project file changes recorded for this workspace." Foreground="{DynamicResource Muted}"
+                               Visibility="{Binding NoProjectChanges,Converter={StaticResource Visible}}" Margin="0,0,0,8" />
+                    <ListBox x:Name="ProjectChangesList" ItemsSource="{Binding ProjectChanges}" SelectedItem="{Binding SelectedProjectChange,Mode=TwoWay}"
+                             MaxHeight="170" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             Visibility="{Binding HasProjectChanges,Converter={StaticResource Visible}}"
+                             AutomationProperties.Name="Project changes" Margin="0,0,0,12">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="8,6" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <WrapPanel>
+                                    <TextBlock Text="{Binding Stage,Converter={StaticResource StageLabel}}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding ToolName}" FontFamily="Consolas" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding RelativePath}" FontFamily="Consolas" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding Timestamp,StringFormat='{}{0:g}'}" Foreground="{DynamicResource Muted}" FontSize="11" />
+                                </WrapPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14"
+                            Visibility="{Binding HasSelectedProjectChange,Converter={StaticResource Visible}}" AutomationProperties.Name="Selected change details">
+                        <StackPanel>
+                            <TextBlock Text="Selected change diff &amp; verification" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <WrapPanel Margin="0,0,0,6">
+                                <TextBlock Text="Verification stage: " Style="{StaticResource Label}" />
+                                <TextBlock Text="{Binding SelectedProjectChangeStageLabel}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,14,0" />
+                                <TextBlock Text="Line diff: " Style="{StaticResource Label}" />
+                                <TextBlock Text="{Binding SelectedProjectChangeCountsLabel}" FontFamily="Consolas" Margin="0,0,14,0" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding SelectedProjectChange.Summary}" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedProjectChangeRecoveryLabel}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <TextBox Text="{Binding SelectedProjectChangeDiffText,Mode=OneWay}" IsReadOnly="True" Height="195"
+                                     FontFamily="Consolas" FontSize="11" AcceptsReturn="True" TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}"
+                                     AutomationProperties.Name="Selected change unified diff" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Tab 4: Git & Context -->
+                <StackPanel Visibility="{Binding InProjectGitContextTab,Converter={StaticResource Visible}}">
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Hardened local Git inspection" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <WrapPanel Margin="0,0,0,8">
+                                <TextBlock Text="Branch: " Style="{StaticResource Label}" />
+                                <TextBlock Text="{Binding ProjectGitBranchLabel}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,0,0,8" IsEnabled="{Binding CanBrowseWorkspace}">
+                                <Button Content="Refresh Git status" Style="{StaticResource Action}" Click="RefreshGitStatus"
+                                        AutomationProperties.Name="Refresh Git status" Margin="0,0,7,4" />
+                                <Button Content="Working tree diff" Style="{StaticResource Action}" Click="LoadUnstagedDiff"
+                                        AutomationProperties.Name="Load working tree Git diff" Margin="0,0,7,4" />
+                                <Button Content="Staged diff" Style="{StaticResource Action}" Click="LoadStagedDiff"
+                                        AutomationProperties.Name="Load staged Git diff" Margin="0,0,7,4" />
+                                <Button Content="Selected file diff" Style="{StaticResource Action}" Click="LoadSelectedGitFileDiff"
+                                        IsEnabled="{Binding HasSelectedGitChange}" AutomationProperties.Name="Load selected file Git diff" Margin="0,0,7,4" />
+                            </WrapPanel>
+                            <ListBox ItemsSource="{Binding ProjectGitChanges}" SelectedItem="{Binding SelectedGitChange,Mode=TwoWay}"
+                                     MaxHeight="120" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Visibility="{Binding HasProjectGitChanges,Converter={StaticResource Visible}}"
+                                     AutomationProperties.Name="Git changed files" Margin="0,0,0,8">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding StatusCode}" FontFamily="Consolas" Foreground="{DynamicResource Accent}" Width="30" />
+                                            <TextBlock Text="{Binding StatusLabel}" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding RelativePath}" FontFamily="Consolas" TextWrapping="Wrap" />
+                                        </WrapPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <ListBox ItemsSource="{Binding ProjectGitCommits}" MaxHeight="100"
+                                     BorderBrush="{DynamicResource Line}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Visibility="{Binding HasProjectGitCommits,Converter={StaticResource Visible}}"
+                                     AutomationProperties.Name="Recent Git commits" Margin="0,0,0,8">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <WrapPanel>
+                                            <TextBlock Text="{Binding ShortHash}" FontFamily="Consolas" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding Subject}" TextWrapping="Wrap" />
+                                        </WrapPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="{Binding ProjectGitDiffSummary}" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,4" />
+                            <TextBox Text="{Binding ProjectGitDiffText,Mode=OneWay}" IsReadOnly="True" Height="150"
+                                     FontFamily="Consolas" FontSize="11" AcceptsReturn="True" TextWrapping="NoWrap"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                     Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}"
+                                     AutomationProperties.Name="Git diff output" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14">
+                        <StackPanel>
+                            <TextBlock Text="Opt-in provider context" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <CheckBox Content="Review selected project files before sharing this objective"
+                                      IsChecked="{Binding IncludeProjectContext,Mode=TwoWay}"
+                                      IsEnabled="{Binding CanConfigureProjectContext}"
+                                      AutomationProperties.Name="Include selected project context" Margin="0,2,0,6" />
+                            <TextBlock Text="{Binding ProjectContextDestination,StringFormat='Proposed destination: {0}'}"
+                                       FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,3" />
+                            <TextBlock Text="{Binding ProjectContextBytesLabel}" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,3" />
+                            <TextBlock Text="{Binding ProjectContextExcludedLabel}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <WrapPanel Margin="0,0,0,8" IsEnabled="{Binding CanConfigureProjectContext}">
+                                <Button Content="Clear context selection" Style="{StaticResource Action}" Click="ClearContextSelection"
+                                        AutomationProperties.Name="Clear project context selection" />
+                            </WrapPanel>
+                            <ListBox ItemsSource="{Binding ProjectContextSelections}" MaxHeight="165"
+                                     BorderBrush="{DynamicResource Line}" Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     AutomationProperties.Name="Project context file selections">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="{Binding DisplayLabel}" IsChecked="{Binding IsSelected,Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding RelativePath}" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

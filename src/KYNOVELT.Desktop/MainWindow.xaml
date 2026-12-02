@@ -1,0 +1,252 @@
+<Window x:Class="KYNOVELT.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:KYNOVELT.Desktop" Title="KYNOVELT — Workspace" Icon="Assets/Kynovelt.ico" Width="1220" Height="784" MinWidth="800" MinHeight="560" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Foreground="{DynamicResource Ink}" Background="{DynamicResource Canvas}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Closing="OnClosing">
+    <Window.InputBindings>
+        <KeyBinding Key="N" Modifiers="Control" Command="{Binding New}" />
+        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding Send}" />
+    </Window.InputBindings>
+    <Grid Background="{DynamicResource Canvas}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="214" x:Name="RailWidth" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Border Background="{DynamicResource Rail}" TextElement.Foreground="{DynamicResource RailInk}" Padding="14,19,14,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <StackPanel Orientation="Horizontal" Margin="8,0,0,22">
+                        <Border Width="36" Height="36" Background="#A898ED" CornerRadius="7">
+                            <Path Data="M6,4 H12 V13 L21,4 H29 L18,15 L29,28 H21 L12,17 V28 H6 Z" Fill="#252338" Stretch="Uniform" Margin="6" />
+                        </Border>
+                        <TextBlock Text="KYNOVELT" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
+                    </StackPanel>
+                    <Button Style="{StaticResource Primary}" Command="{Binding New}" HorizontalContentAlignment="Left" Padding="11,9" AutomationProperties.Name="New conversation">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="+" FontSize="17" Margin="0,-2,10,0" />
+                            <TextBlock Text="New conversation" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="CONVERSATIONS" Foreground="{DynamicResource RailMuted}" FontSize="10" FontWeight="Bold" Margin="9,24,0,7" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom">
+                    <Border Height="1" Background="#424658" Margin="0,8" />
+                    <Button Style="{StaticResource RailButton}" Command="{Binding Settings}" AutomationProperties.Name="Settings">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                            <TextBlock Grid.Column="1" Text="Settings" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource RailButton}" Command="{Binding ExitAppCommand}" AutomationProperties.Name="Exit KYNOVELT">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;" />
+                            <TextBlock Grid.Column="1" Text="Exit KYNOVELT" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,10">
+                    <TextBlock Text="WORKSPACE" FontWeight="Bold" FontSize="10" Foreground="{DynamicResource RailMuted}" Margin="9,8,0,6" />
+                    <Button Content="Chat" Style="{StaticResource RailButton}" Command="{Binding Chat}" />
+                    <Button Content="Work Mode" Style="{StaticResource RailButton}" Command="{Binding Work}" />
+
+                    <Button Style="{StaticResource RailButton}" Command="{Binding Workspaces}" AutomationProperties.Name="Authorized workspaces">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                            <TextBlock Grid.Column="1" Text="Workspaces" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource RailButton}" Command="{Binding Projects}" AutomationProperties.Name="Projects">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE943;" />
+                            <TextBlock Grid.Column="1" Text="Projects" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource RailButton}" Command="{Binding ComputerUse}" AutomationProperties.Name="Computer use">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                            <TextBlock Grid.Column="1" Text="Computer use" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource RailButton}" Command="{Binding Terminal}" AutomationProperties.Name="Terminal">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                            <TextBlock Grid.Column="1" Text="Terminal" />
+                        </Grid>
+                    </Button>
+                    <Button Style="{StaticResource RailButton}" Command="{Binding History}" AutomationProperties.Name="Task history">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                            <TextBlock Grid.Column="1" Text="Task history" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+                <ListBox x:Name="ThreadList" AutomationProperties.Name="Conversations" ItemsSource="{Binding Threads}" SelectedItem="{Binding SelectedThread,Mode=TwoWay}" IsEnabled="{Binding Editable}" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseLeftButtonUp="ReturnToChat" KeyDown="ThreadKeyDown">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                            <Setter Property="Foreground" Value="{DynamicResource RailInk}" />
+                            <Setter Property="Padding" Value="11,8" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Row" Padding="{TemplateBinding Padding}" CornerRadius="4" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource RailSelect}" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="#BCABFF" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="25" />
+                                    <ColumnDefinition />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" Text="" Foreground="#B9A9FC" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Width="24" Height="24" Margin="4,-3,-4,-3" Padding="0"
+                                        Style="{StaticResource RailButton}" HorizontalContentAlignment="Center"
+                                        AutomationProperties.Name="Delete conversation" ToolTip="Delete conversation" Click="DeleteConversation">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;" FontSize="12" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" MinHeight="57" />
+                <RowDefinition />
+                <RowDefinition Height="30" />
+            </Grid.RowDefinitions>
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Workspace" Foreground="{DynamicResource Muted}" />
+                        <TextBlock Text="/" Foreground="{DynamicResource Muted}" Margin="9,0" />
+                        <TextBlock Text="{Binding Page}" FontWeight="SemiBold" />
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                            CornerRadius="4" Padding="8,3" Margin="12,0,10,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                            ToolTip="{Binding ActiveScopeSummary}">
+                        <TextBlock Text="{Binding ActiveScopeSummary}" FontSize="11" Foreground="{DynamicResource Muted}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Border>
+                    <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox Content="Computer Use" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding Editable}"
+                                  VerticalAlignment="Center" Margin="0,0,10,0"
+                                  AutomationProperties.Name="Header Computer Use toggle"
+                                  ToolTip="{Binding ComputerUseBadge}" />
+                        <Button Style="{StaticResource Action}" BorderThickness="0" Command="{Binding ToggleInspector}"
+                                Visibility="{Binding InChat,Converter={StaticResource Visible}}" VerticalAlignment="Center"
+                                Margin="0,0,9,0" ToolTip="Show or hide execution inspector" AutomationProperties.Name="Toggle inspector">
+                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+                        </Button>
+                        <Button Style="{StaticResource Action}" Foreground="{DynamicResource Alert}" Background="{DynamicResource AlertBg}"
+                                Command="{Binding Emergency}" VerticalAlignment="Center" Padding="10,5"
+                                AutomationProperties.Name="Emergency stop" ToolTip="Stop work and block new requests">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="■" FontSize="11" Margin="0,1,6,0" />
+                                <TextBlock Text="Emergency stop" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </Grid>
+            </Border>
+            <Grid Grid.Row="1" Visibility="{Binding InChat,Converter={StaticResource Visible}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <local:ChatView />
+                <local:InspectorView Grid.Column="1" x:Name="Inspector" Width="267" Visibility="{Binding ShowInspector,Converter={StaticResource Visible}}" />
+            </Grid>
+            <local:SettingsView Grid.Row="1" Visibility="{Binding InSettings,Converter={StaticResource Visible}}" />
+            <local:FilesystemView x:Name="FilesystemPanel" Grid.Row="1" Visibility="{Binding InWorkspaces,Converter={StaticResource Visible}}" />
+            <local:ProjectsView x:Name="ProjectsPanel" Grid.Row="1" Visibility="{Binding InProjects,Converter={StaticResource Visible}}" />
+            <local:TerminalView x:Name="TerminalPanel" Grid.Row="1" Visibility="{Binding InTerminal,Converter={StaticResource Visible}}" />
+            <local:GraphicalView x:Name="GraphicalPanel" Grid.Row="1" Visibility="{Binding InComputerUse,Converter={StaticResource Visible}}" />
+            <ScrollViewer Grid.Row="1" Visibility="{Binding InHistory,Converter={StaticResource Visible}}" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="32,28">
+                    <TextBlock Text="Task history" Style="{StaticResource Heading}" />
+                    <TextBlock Text="Requests and execution outcomes in this session." Foreground="{DynamicResource Muted}" Margin="0,6,0,24" />
+                    <TextBlock Text="No tasks yet." Visibility="{Binding NoRuns,Converter={StaticResource Visible}}" />
+                    <ItemsControl ItemsSource="{Binding Runs}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource Action}" HorizontalContentAlignment="Stretch" Margin="0,0,0,6" Padding="12" Click="OpenRun">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DisplayState}" Foreground="{DynamicResource Accent}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Model}" Style="{StaticResource Label}" />
+                                            <TextBlock Text="{Binding Time}" Foreground="{DynamicResource Muted}" FontSize="11" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+            <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource Muted}">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Right" Text="Voice disabled" Margin="14,0,0,0" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ModeLabel}" />
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Fill="{DynamicResource Accent}" Width="6" Height="6" Margin="0,0,7,0" />
+                        <TextBlock Text="{Binding Activity}" />
+                        <TextBlock Text="·" Margin="8,0" />
+                        <TextBlock Text="{Binding ConnectionState}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

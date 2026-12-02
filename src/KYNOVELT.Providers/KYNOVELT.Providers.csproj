@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../KYNOVELT.Core/KYNOVELT.Core.csproj" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <InternalsVisibleTo Include="KYNOVELT.ExecutionProof.Tests" />
+    <InternalsVisibleTo Include="KYNOVELT.Desktop.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KYNOVELT.Core/KYNOVELT.Core.csproj" />
+    <Project Path="src/KYNOVELT.Desktop/KYNOVELT.Desktop.csproj" />
+    <Project Path="src/KYNOVELT.Providers/KYNOVELT.Providers.csproj" />
+    <Project Path="src/KYNOVELT.Security/KYNOVELT.Security.csproj" />
+    <Project Path="src/KYNOVELT.Storage/KYNOVELT.Storage.csproj" />
+    <Project Path="src/KYNOVELT.Tools/KYNOVELT.Tools.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KYNOVELT.Desktop.Tests/KYNOVELT.Desktop.Tests.csproj" />
+  </Folder>
+  <Project Path="prototypes/KYNOVELT.ExecutionProof/KYNOVELT.ExecutionProof.csproj" />
+  <Project Path="tests/KYNOVELT.ExecutionProof.Tests/KYNOVELT.ExecutionProof.Tests.csproj" />
+</Solution>

@@ -1,0 +1,308 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Windows.Data;
+using System.Windows.Input;
+using KYNOVELT.Core;
+using KYNOVELT.Providers;
+using KYNOVELT.Storage;
+using KYNOVELT.Tools;
+
+namespace KYNOVELT.Desktop;
+
+internal abstract class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
+    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value; Changed(name); return true;
+    }
+}
+internal sealed class Command(Action run, Func<bool>? enabled = null) : ICommand
+{
+    public bool CanExecute(object? parameter) => enabled?.Invoke() ?? true;
+    public void Execute(object? parameter) { if (CanExecute(parameter)) run(); }
+    public event EventHandler? CanExecuteChanged
+    {
+        add => CommandManager.RequerySuggested += value;
+        remove => CommandManager.RequerySuggested -= value;
+    }
+}
+internal sealed record Message(string Author, string Text)
+{
+    public string Time { get; init; } = DateTime.Now.ToString("HH:mm");
+    public ConversationRole? ContextRole { get; init; }
+}
+internal sealed class ThreadItem : Observable
+{
+    private string title = "New conversation";
+    public string Title { get => title; set => Set(ref title, value); }
+    public ObservableCollection<Message> Messages { get; } = [];
+    public ObservableCollection<RunItem> Runs { get; } = [];
+    public string Draft { get; set; } = "";
+    public Guid? ContextProfile { get; set; }
+}
+internal sealed class RunItem(string title, string model, Guid id) : Observable
+{
+    public string Title { get; } = title;
+    public string Model { get; } = model;
+    public Guid Id { get; } = id;
+    public string Time { get; init; } = DateTime.Now.ToString("HH:mm");
+    public DateTimeOffset? Started { get; init; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset? Finished { get; set; }
+    public ObservableCollection<string> Events { get; } = [];
+    public ObservableCollection<ActionCard> Steps { get; } = [];
+    private string progress = "";
+    public string Progress { get => progress; set => Set(ref progress, value); }
+    public ActionCard Step(Guid id, string name)
+    {
+        var step = Steps.FirstOrDefault(s => s.Id == id);
+        if (step != null) return step;
+        step = new(id, name);
+        Steps.Add(step);
+        return step;
+    }
+    private string state = "Requesting provider", detail = "", evidence = "", proposal = "";
+    public string State { get => state; set { if (Set(ref state, value)) Changed(nameof(DisplayState)); } }
+    public string DisplayState => Describe(State);
+    public static string Describe(string value) => value switch
+    {
+        "AwaitingApproval" => "Awaiting approval",
+        "ApprovalTimedOut" => "Approval timed out",
+        "TimedOut" => "Provider timed out",
+        "ProviderFailed" => "Provider failed",
+        "FileFailed" => "File operation failed",
+        "ExecutionFailed" => "Execution failed",
+        "ConversationalReply" => "Text reply",
+        "LimitReached" => "Execution limit reached",
+        "CompletedWithFailures" => "Ended with action failures",
+        _ => value
+    };
+    public string Detail { get => detail; set => Set(ref detail, value); }
+    public string Evidence { get => evidence; set => Set(ref evidence, value); }
+    public string Proposal { get => proposal; set => Set(ref proposal, value); }
+    public void Observe(ApprovalRequest r)
+    {
+        var a = r.Action;
+        var arguments = a.Details.ReviewPreview ?? JsonSerializer.Serialize(new
+        {
+            fileName = System.IO.Path.GetFileName(a.Details.Target),
+            content = a.Details.Payload
+        });
+        if (a.Tool.EndsWith(".trash", StringComparison.Ordinal))
+            arguments = arguments.Replace(" (new protected record)", "\\" + a.ActionId.ToString("N") + ".object", StringComparison.Ordinal);
+        string header = $"{a.Tool}  ·  {a.Risk}";
+        string policy = $"Policy   {WorkspaceViewModel.Label(r.Mode)} / {r.Decision}";
+        Proposal = a.Details.ReviewPreview == null ?
+            $"{header}\nScope   {a.Details.ResourceScope}\nTarget   {a.Details.Target}\nArguments   {arguments}\n{policy}" :
+            $"{header}\n{arguments}\n{policy}";
+        var step = Step(a.ActionId, a.Tool);
+        step.Target = a.Details.Target;
+        step.Preview = Proposal;
+    }
+}
+
+internal sealed class ActionCard(Guid id, string name) : Observable
+{
+    private string state = "Proposed", target = "", detail = "", evidence = "", preview = "";
+    public Guid Id { get; } = id;
+    public string Name { get; } = name;
+    public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
+    public string State { get => state; set => Set(ref state, value); }
+    public string Target { get => target; set => Set(ref target, value); }
+    public string Detail { get => detail; set => Set(ref detail, value); }
+    public string Evidence { get => evidence; set => Set(ref evidence, value); }
+    public string Preview { get => preview; set => Set(ref preview, value); }
+}
+internal sealed record MenuChoice(string Label, bool Available = true)
+{
+    public override string ToString() => Label;
+}
+
+internal sealed class ProviderForm : Observable
+{
+    public IReadOnlyList<ProviderChoice> Presets => ProviderPreset.Choices;
+    public IReadOnlyList<ApiProtocol> Protocols => ProviderPreset.Protocols(Kind);
+    private ProviderKind kind = ProviderKind.OpenAI;
+    private string model = "", timeout = "120";
+    private bool tools, remember, vision;
+    private string displayName = "", maxTokens = "", thinkingLevel = "Default";
+    private ApiProtocol protocol;
+    public ProviderForm() => Reset();
+    public string DisplayName { get => displayName; set => Set(ref displayName, value); }
+    public bool Remember { get => remember; set => Set(ref remember, value); }
+    public string MaxTokens { get => maxTokens; set => Set(ref maxTokens, value); }
+    public bool ShowsMaxTokens => Protocol == ApiProtocol.AnthropicMessages;
+    public string ThinkingLevel { get => thinkingLevel; set => Set(ref thinkingLevel, value ?? "Default"); }
+    public string[] ThinkingLevels => ["Default", .. ProviderConfiguration.GeminiThinkingLevels(Protocol, ProviderPreset.For(Kind).BaseUrl, Model)];
+    public bool ShowsThinking => ThinkingLevels.Length > 1;
+    public string? ModelCatalogDestination => ModelCatalog.GetDestination(Kind);
+    public void Reset()
+    {
+        Kind = ProviderKind.OpenAI;
+        var defaults = ProviderPreset.For(Kind);
+        Protocol = defaults.Protocol;
+        Model = ""; DisplayName = ""; Timeout = "120"; Remember = false; Tools = false; Vision = false; MaxTokens = ""; ThinkingLevel = "Default";
+    }
+    public void Load(SavedProfile p)
+    {
+        Kind = p.Kind;
+        Protocol = p.Config.Protocol; Model = p.Config.Model; DisplayName = p.DisplayName;
+        Timeout = ((int)p.Config.Timeout.TotalSeconds).ToString(); Remember = p.Remember;
+        Tools = p.Config.Capabilities.NativeFunctions; MaxTokens = p.Config.AnthropicMaxTokens?.ToString() ?? "";
+        Vision = p.Config.Capabilities.Vision;
+        ThinkingLevel = p.Config.GeminiThinkingLevel ?? "Default";
+    }
+    public ProviderKind Kind
+    {
+        get => kind;
+        set
+        {
+            if (!ProviderPreset.IsSupported(value) || !Set(ref kind, value)) return;
+            var p = ProviderPreset.For(Kind);
+            Model = ""; Protocol = p.Protocol;
+            Tools = false; Vision = false; Remember = false; MaxTokens = "";
+            Changed(nameof(Protocols)); Changed(nameof(Destination));
+            Changed(nameof(ModelCatalogDestination));
+        }
+    }
+    public string Model { get => model; set { if (Set(ref model, value)) UpdateModelOptions(); } }
+    public string Timeout { get => timeout; set { if (Set(ref timeout, value)) Changed(nameof(Destination)); } }
+    public ApiProtocol Protocol
+    {
+        get => protocol;
+        set
+        {
+            if (!Set(ref protocol, value)) return;
+            UpdateModelOptions();
+            Changed(nameof(ShowsMaxTokens));
+        }
+    }
+    private void UpdateModelOptions()
+    {
+        Vision = false;
+        ThinkingLevel = "Default";
+        Changed(nameof(ThinkingLevels)); Changed(nameof(ShowsThinking)); Changed(nameof(Destination));
+    }
+    public bool Tools { get => tools; set => Set(ref tools, value); }
+    public bool Vision { get => vision; set => Set(ref vision, value); }
+    public ProviderConfiguration Build()
+    {
+        if (!int.TryParse(Timeout, out int seconds)) throw new ArgumentException("Enter a timeout of 1–120 seconds.");
+        var p = ProviderPreset.For(Kind);
+        if (!Protocols.Contains(Protocol)) throw new ArgumentException("Select a protocol supported by this preset.");
+        int? cap = null;
+        if (ShowsMaxTokens && !string.IsNullOrWhiteSpace(MaxTokens))
+        {
+            if (!int.TryParse(MaxTokens, out int tokens) || tokens is < 1 or > 8192)
+                throw new ArgumentException("Enter an output token limit of 1–8192.");
+            cap = tokens;
+        }
+        return ProviderConfiguration.From(p.Name, p.BaseUrl, Model.Trim(), seconds, Protocol)
+            with
+            {
+                Capabilities = new ModelCapabilities(true, Tools, [.. ThinkingLevels.Skip(1)]) { Vision = Vision },
+                AnthropicMaxTokens = cap, GeminiThinkingLevel = ThinkingLevel == "Default" ? null : ThinkingLevel
+            };
+    }
+    public string Destination
+    {
+        get { try { return Build().Destination.AbsoluteUri; } catch (ArgumentException) { return "Complete the provider fields to preview the destination."; } }
+    }
+}
+internal interface IDesktopConnection : IAiProvider, IDisposable
+{
+    Task CheckAsync(CancellationToken token);
+}
+internal sealed class DesktopConnection(ProviderConnection connection) : IDesktopConnection, IAgentProvider
+{
+    public Task<ProviderReply> RequestAsync(string text, CancellationToken token) => connection.RequestAsync(text, token);
+    public Task CheckAsync(CancellationToken token) => connection.CheckConnectionAsync(token);
+    public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken token) => connection.ContinueAsync(request, token);
+    public void Dispose() => connection.Dispose();
+}
+internal sealed class SessionProfile : IDisposable
+{
+    private readonly SessionCredential? credential;
+    private string? sessionKey;
+    public SessionProfile(SavedProfile saved, string? key, SessionCredential? credential, IDesktopConnection? connection)
+    {
+        Saved = saved;
+        Connection = connection;
+        this.credential = credential;
+        sessionKey = key;
+        Status = key != null ? "Configured · untested" : saved.Remember ? "Stored key unavailable" : "API key required";
+    }
+    public SavedProfile Saved { get; }
+    public ProviderConfiguration Config => Saved.Config;
+    internal IDesktopConnection? Connection { get; }
+    public bool IsChatGpt => Connection is ChatGptConnection;
+    public string DisplayName => Saved.DisplayName;
+    public string Label => $"{DisplayName} / {Config.Model}";
+    public string Status { get; set; }
+    public string ConnectionCheckFeedback { get; set; } = "";
+    public string CredentialStatus => sessionKey == null ? "No usable key" : Saved.Remember ? "Remembered on this PC" : "Session-only key";
+    internal string? KeyForTrustedSettings => sessionKey;
+    public bool ContainsCredential(string text) => credential?.MatchesContent(text) == true ||
+        Connection is ChatGptConnection plan && plan.ContainsSecret(text);
+    public void Dispose() { Connection?.Dispose(); credential?.Dispose(); sessionKey = null; }
+}
+
+internal sealed class ProjectContextSelectionItem : Observable
+{
+    private readonly Action onChanged;
+    private bool isSelected;
+    private int startLine = 1;
+    private int endLine = 200;
+
+    public ProjectContextSelectionItem(ProjectIndexedFile file, bool isSecretCandidate, Action onChanged)
+    {
+        RelativePath = file.RelativePath;
+        Bytes = file.Bytes;
+        IsSecretCandidate = isSecretCandidate;
+        this.onChanged = onChanged;
+    }
+
+    public string RelativePath { get; }
+    public long Bytes { get; }
+    public bool IsSecretCandidate { get; }
+    public bool CanSelect => !IsSecretCandidate;
+    public string DisplayLabel => IsSecretCandidate
+        ? $"{RelativePath} ({Bytes:N0} B · withheld)"
+        : $"{RelativePath} ({Bytes:N0} B)";
+
+    public bool IsSelected
+    {
+        get => isSelected;
+        set
+        {
+            if (!CanSelect && value) return;
+            if (Set(ref isSelected, value)) onChanged();
+        }
+    }
+
+    public int StartLine
+    {
+        get => startLine;
+        set { if (Set(ref startLine, Math.Max(1, value))) onChanged(); }
+    }
+
+    public int EndLine
+    {
+        get => endLine;
+        set { if (Set(ref endLine, Math.Max(StartLine, value))) onChanged(); }
+    }
+}
+
+public sealed class VerificationStageConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is VerificationStage stage ? WorkspaceViewModel.FormatVerificationStage(stage) : value?.ToString() ?? "";
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        Binding.DoNothing;
+}

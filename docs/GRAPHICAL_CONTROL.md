@@ -1,0 +1,64 @@
+# Windows graphical control
+
+Task 13A adds a separately authorized arithmetic scope for Windows Calculator. It has its own typed action and no screenshot transport or practice-window tools. [Calculator setup and limits](RELEASE_READINESS.md#windows-calculator-operation)
+
+Task 10 establishes real Windows UI Automation through KYNOVELT's production dispatcher. The supported target is the first-party **KYNOVELT graphical practice** application. It runs as a separate process and contains a sample text field, counter button, checkbox, two choices, scroll panel and a separate window. Its controls change only local memory. The main KYNOVELT workspace and the practice app share an executable, but only an explicitly launched, identified practice window can receive a grant.
+
+## Computer Use preference and unified chat composition
+
+Task 13C.2 connects graphical target grants directly to KYNOVELT's main conversation flow while keeping authorization explicit and session-only:
+
+- **Prominent `Computer Use` toggles (`ComputerUseEnabled`)**: Exposed in the top Header (`MainWindow.xaml`), Chat header (`ChatView.xaml`), and **Settings → Background operation & shortcuts** (`SettingsView.xaml`). `ComputerUseEnabled` defaults to `false` and persists as a non-secret boolean in `LocalState.Behavior`. Authorizing a practice window or Calculator in **Computer use** also enables `ComputerUseEnabled`, and toggling it `false` immediately revokes active graphical/Calculator grants and closes any practice window.
+- **`ActiveScopeSummary` & guidance**: Both the window header and Chat footer show `ActiveScopeSummary` (for example `Calculator Ready`, `Practice Window Ready`, `Computer Use (Foreground required)`, or `Computer Use: On (No target)`), while `ComputerUseGuidance` prompts the user to restore foreground or authorize a target when `ComputerUseEnabled` is on without an active target.
+- **Unified non-vision Chat execution**: When `ComputerUseEnabled && ForegroundGraphics` is true and the user has authorized Calculator (`CalculatorWindows`) or the practice window (`GraphicalSession`), ordinary Chat objectives with a tool-capable `IAgentProvider` automatically include `CalculatorTool` and/or `GraphicalTool` inside `CompositeToolRegistry` alongside authorized workspace, project, terminal, and application scopes—without requiring a separate **Start graphical objective** or **Start arithmetic objective** click. Dedicated Vision objectives (**Start vision objective**) remain strictly isolated (`VisionGroundedTool` + `vision.authorize_image` only).
+- **Foreground & mixed-task revocation**: Starting dedicated graphical/Calculator objectives (`CanBeginGraphicalObjective`, `CanStartCalculator`) requires `ComputerUseEnabled` and `ForegroundGraphics`. Minimizing, hiding to tray, locking, sleeping, or changing display settings invokes `InterruptGraphicalWork()`, immediately revoking graphical/Calculator grants. Dedicated graphical runs (`dedicatedGraphicalWork`) stop at once, whereas mixed-scope objectives fail closed on subsequent `ui.*` calls (`ExecutionStatus.Rejected`, `FailureKind.ScopeOrPermission` via `GraphicalTool` and `CalculatorWindows.IsDisposed`) while allowing unrelated non-graphical steps to complete.
+
+## Use the workspace
+
+1. Open **Computer use → Open practice window**. Review the displayed title, PID, start time, HWND, image path and digest, class, bounds, display, DPI and foreground state. Opening the app does not authorize it.
+2. Select **Authorize this window** (which also turns on the `ComputerUseEnabled` preference if off). Use **Inspect accessibility tree** to examine its supported controls. **Capture local preview** requests an in-memory client-area preview of the same window.
+3. Either return to Chat directly (with `Computer Use` on, the authorized target is included in compatible multi-step objectives) or choose **Start graphical objective** with an active tool-capable profile. Review proposals in the existing execution inspector and use sample text. Prior conversation context and project data are excluded when **Start graphical objective** or **Start vision objective** is used explicitly.
+4. Review the action results in the inspector or in **Computer use → Last graphical objective**. **Cancel** stops the current operation. **Revoke access** clears references and the preview, invalidates the grant, and cancels an active dedicated graphical operation. **Close practice window** closes the owned instance. To switch to a fresh target, close the current instance, open another, inspect its identity and reauthorize.
+5. **Emergency stop** revokes access, stops the active task and closes only the owned practice Job Object. A new conversation can reset the existing latch. A fresh window and grant are required after stop or restart.
+
+## Registered tools
+
+Every model tool is scoped to the granted `ui://` identifier of one practice window. Argument keys are exact. `element` is an opaque reference from the latest `ui.tree` observation, never a HWND, Automation ID or name supplied by the model. A mutation consumes the current observation. Run `ui.tree` again before the next mutation. Every call uses the ordinary approval policy and the current task's cancellation token.
+
+| Tool | Arguments | Risk | Preconditions and independent verification |
+| --- | --- | --- | --- |
+| `ui.tree` | `{}` | Routine | The owned visible primary window passes identity and desktop checks. A bounded UI Automation read returns supported controls, hierarchy, state summaries and fresh references. |
+| `ui.set_value` | `{element, text}` | Sensitive | The exact enabled, visible sample edit field still offers writable ValuePattern. Text is single-line, nonsecret and 1–120 UTF-16 code units. A fresh ValuePattern read is compared with the exact requested string. |
+| `ui.invoke` | `{element}` | Sensitive | The exact enabled, visible counter button and observed count still match. InvokePattern is called once. A separate counter label must increase by exactly one. |
+| `ui.toggle` | `{element}` | Sensitive | The exact enabled, visible checkbox still has the observed On or Off state and TogglePattern. A separate read must show the other state. |
+| `ui.select` | `{element}` | Sensitive | The exact visible, enabled choice still supports SelectionItemPattern and is unselected. A separate read must show it selected. |
+| `ui.scroll` | `{element, percent}` | Sensitive | The exact enabled, visible panel is vertically scrollable and retains the observed state. `percent` is an integer from 0 to 100. The result must read back within one percentage point. |
+
+Ask Me reviews all six tools. Approve for Me can automatically permit the routine tree after an explicit window grant. Full Access can automatically permit the five supported practice mutations within the same grant. None of these modes adds a tool or expands the grant. A review shows the application, executable, PID, start time, HWND, title, class, control, scope, risk, observed state and intended result. Text proposals show the exact escaped string and scroll proposals show the requested percentage.
+
+Unknown actions and controls are unavailable. The model has no application launch or window-focus operation in a graphical objective, no `SendInput`, coordinate click, key sequence, clipboard, terminal, browser, command surface or file dialog. High-impact operations such as account actions, uploads, messages, deletion, purchases and security changes have no graphical routes. The ordinary dispatcher still enforces its existing high-impact review requirements on any non-graphical tools in a unified Chat scope. KYNOVELT's settings, credentials, and restricted native Codex connection remain outside graphical scope.
+
+## Target and evidence boundaries
+
+The host directly launches the installed KYNOVELT apphost in its isolated practice mode with a generated instance marker. It pins executable bytes and keeps the file and physical parent handles through a suspended `CreateProcessW` launch. The shared process launcher binds the inspected image, constrains inherited stdio handles, and attaches the child to its own one-process kill-on-close Job Object before resuming it. The child practice mode opens no local store and receives no provider credentials. A Job Object provides process lifetime control. Same-user code tampering, integrity boundaries and OS isolation are separate concerns.
+
+Window discovery filters top-level windows to the held process identity, a process-specific marker set by the primary window, the expected title and WPF class, visibility, DWM uncloaked state and the normal input desktop. The primary marker is never set on the secondary example window. Identity checks repeat before every operation and after each observation. Authorization rejects a changed process, reused PID, stale HWND, replacement window or inaccessible desktop. Bounds and DPI protect capture geometry and element observations. Foreground is displayed as evidence from inspection. Semantic calls target the reviewed UI Automation element directly and use no input focus or hit testing.
+
+The worker uses the control view rooted at the authorized HWND. It traverses at most 96 elements and depth eight, rejects a truncated or ambiguous observation, and skips password elements and foreign processes or child HWNDs. The allowlist checks expected control types and patterns and returns only known practice controls. References bind runtime identity, supported ancestor, bounds, enabled and off-screen state, and a state fingerprint. Text contents stay out of tree feedback. The implementation reads the sample field for comparison and exposes the character count only. The task does not retain observations from an earlier objective. Model-call arguments are limited to 2 KiB and feedback to 6 KiB, within the existing eight-action/eight-turn objective budget.
+
+The desktop permits one outstanding MTA worker call with a five-second wait deadline. The host remains responsive when a provider call or `PrintWindow` stalls. It does not start another worker while that call is still active. Cancellation is checked before effects and between verification reads. An in-flight Windows call can complete after a stop. KYNOVELT reports an attempted action without matching read-back as **Unverified**. A failed final check or mid-task revocation before any effect (`attempted == 0`) is reported as **Rejected** (`ScopeOrPermission` when revoked) or **Cancelled**, with no success evidence. An OS failure or worker timeout before interaction produces **Execution failed**. Existing approval receipts remain single-use and bound to the exact action. [Microsoft UI Automation threading](https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-threading)
+
+## Local window capture
+
+The local preview button calls Windows `PrintWindow` for the sole authorized client HWND. It checks display affinity and rejects protected or unconfirmed affinity, absent visible target, blank output, changed geometry and unsupported dimensions. The buffer is capped at 1,600 × 1,000 pixels and 6.4 MB of pixel data. The preview shows the final native dimensions and DPI. This control has no provider transport or desktop fallback. Revocation and new graphical objectives clear the preview. [PrintWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow) · [Window display affinity](https://learn.microsoft.com/en-us/windows/winuser/nf-winuser-getwindowdisplayaffinity)
+
+Task 11 adds a separate vision objective with deterministic local masking and mandatory review of exact image content and provider destination. Vision retains the practice-window boundary and the existing five known effect contracts. [Reviewed vision workflow](VISION_CONTROL.md)
+
+## Verification evidence
+
+The Windows integration tests launch the compiled practice application in a real child process and use UI Automation to verify all five mutations. An offline provider completes a reviewed multi-step objective through KYNOVELT's desktop, dispatcher and production read-back. Tests also cover denial, cancellation, revoked grants, stale and forged identity, independent state change during review, emergency-stop latching and safe restart. Synthetic contract tests cover invalid proposals, unavailable references, permission modes, missing evidence and the stalled-worker guard. No live provider was contacted.
+
+Direct desktop inspection verified navigation, practice launch, discovered identity and the separate authorization control. Rendered WPF test captures exercised the full authorized flow with the real test window and offline provider. The native client-area capture returned **695 × 603 pixels at 120 DPI** in the observed run.
+
+
+[Project verification and change inventory](PROJECT_STATE.md) · [Graphical boundary ADR](decisions/0016-bounded-graphical-control.md)

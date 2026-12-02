@@ -1,0 +1,38 @@
+<Window x:Class="KYNOVELT.Desktop.GraphicalPracticeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KYNOVELT — Graphical practice" AutomationProperties.AutomationId="practice-root"
+        Width="570" Height="520" MinWidth="485" MinHeight="490" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}">
+    <StackPanel Margin="24,18">
+        <TextBlock Text="Graphical practice" Style="{StaticResource Heading}" />
+        <TextBlock Text="Use sample text. This window keeps its state in memory." TextWrapping="Wrap"
+                   Foreground="{DynamicResource Muted}" Margin="0,4,0,12" />
+        <TextBlock Text="Sample text" />
+        <TextBox AutomationProperties.AutomationId="practice-text" AutomationProperties.Name="Sample text"
+                 MaxLength="120" Margin="0,3,0,10" />
+        <WrapPanel Margin="0,0,0,9">
+            <Button Content="Increment counter" AutomationProperties.AutomationId="practice-press" Click="Increment"
+                    Style="{StaticResource Primary}" Margin="0,0,12,0" />
+            <TextBlock x:Name="CounterLabel" Text="Counter 0" AutomationProperties.AutomationId="practice-counter"
+                       VerticalAlignment="Center" />
+        </WrapPanel>
+        <CheckBox Content="Sample checkbox" AutomationProperties.AutomationId="practice-check" Margin="0,0,0,8" />
+        <ListBox AutomationProperties.AutomationId="practice-choices" AutomationProperties.Name="Sample choices"
+                 SelectedIndex="0" Height="92" Margin="0,0,0,8">
+            <ListBoxItem Content="Blue" AutomationProperties.AutomationId="practice-blue" />
+            <ListBoxItem Content="Gold" AutomationProperties.AutomationId="practice-gold" />
+        </ListBox>
+        <ScrollViewer AutomationProperties.AutomationId="practice-scroll" AutomationProperties.Name="Scrollable sample"
+                      Height="76" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False"
+                      Background="{DynamicResource Surface}" Padding="8,3">
+            <StackPanel>
+                <TextBlock Text="Sample content at the top" Margin="0,4,0,0" />
+                <TextBlock Text="Sample content in the middle" Margin="0,55,0,0" />
+                <TextBlock Text="Sample content at the bottom" Margin="0,55,0,4" />
+            </StackPanel>
+        </ScrollViewer>
+        <Button Content="Open another window" Style="{StaticResource Action}" Click="OpenSecondary"
+                HorizontalAlignment="Left" Margin="0,8,0,0" />
+    </StackPanel>
+</Window>
