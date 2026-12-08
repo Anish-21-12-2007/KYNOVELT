@@ -75,11 +75,14 @@ public sealed class TerminalTool : ITool
 
         var credentialCheck = knownCredential ?? (_ => false);
         var service = new ProcessExecutionService(registry, credentialCheck);
-        var specs = BuildSpecs(shareOutputWithProvider);
+        var publicCommands = commands.Entries.Where(c => c.Enabled && c.Id.Length <= 48 &&
+            c.Id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-') && !credentialCheck(c.Id)).Take(32).Select(c => c.Id).ToArray();
+        bool highImpactCommands = shareOutputWithProvider || commands.AllowDeveloperToolchain || commands.AllowBlender;
+        var specs = BuildSpecs(shareOutputWithProvider, highImpactCommands, publicCommands);
 
         bool IncludeSpec(Spec s) => s.Schema.Name switch
         {
-            "terminal.run" => includeTerminalTools,
+            "terminal.run" => includeTerminalTools && publicCommands.Length > 0,
             "process.output" => includeTerminalTools && approvedOutputDestination != null,
             "process.status" or "process.stop" => includeTerminalTools || includeApplicationTools,
             "application.list" or "application.launch" or "application.focus" or "application.close" => includeApplicationTools,
@@ -103,7 +106,7 @@ public sealed class TerminalTool : ITool
                 .ToArray());
     }
 
-    private sealed record Parameter(string Name, string Type = "string", bool Required = true, bool IsStringArray = false);
+    private sealed record Parameter(string Name, string Type = "string", bool Required = true, bool IsStringArray = false, string[]? AllowedValues = null);
     private sealed record Spec(ToolSchema Schema, Risk Risk, bool IsApplicationScope, Parameter[] Parameters);
 
     private static Spec Declare(
@@ -119,7 +122,7 @@ public sealed class TerminalTool : ITool
             x => x.Name,
             x => x.IsStringArray
                 ? (object)new { type = "array", items = new { type = "string" } }
-                : new { type = x.Type });
+                : x.AllowedValues != null ? new { type = x.Type, @enum = x.AllowedValues } : new { type = x.Type });
 
         string parametersJson = JsonSerializer.Serialize(new
         {
@@ -141,16 +144,16 @@ public sealed class TerminalTool : ITool
         return new Spec(schema, risk, isApplicationScope, parameters);
     }
 
-    private static Spec[] BuildSpecs(bool shareOutputWithProvider) =>
+    private static Spec[] BuildSpecs(bool shareOutputWithProvider, bool highImpactCommands, string[] commandIds) =>
     [
         Declare(
             "terminal.run",
-            "Run one vetted non-interactive catalog command inside the session Job Object.",
-            shareOutputWithProvider ? Risk.HighImpact : Risk.Sensitive,
+            "Run a fixed installation diagnostic, not project code. Omit arguments and workingDirectory. Enabled IDs: " + string.Join(", ", commandIds),
+            highImpactCommands ? Risk.HighImpact : Risk.Sensitive,
             isApplicationScope: false,
             allowRepeated: false,
             feedbackBytes: shareOutputWithProvider ? 12 * 1024 : 2048,
-            new("commandId"),
+            new("commandId", AllowedValues: commandIds),
             new("arguments", "array", Required: false, IsStringArray: true),
             new("workingDirectory", Required: false),
             new("timeoutSeconds", "integer", Required: false)),
@@ -282,6 +285,8 @@ public sealed class TerminalTool : ITool
             {
                 if (property.Value.ValueKind != JsonValueKind.String)
                     throw new RejectedRequest($"Argument '{property.Name}' must be a string.");
+                if (field.AllowedValues != null && !field.AllowedValues.Contains(property.Value.GetString(), StringComparer.Ordinal))
+                    throw new RejectedRequest("Command ID is not enabled for this session.");
                 if (knownCredential(property.Value.GetString()!))
                     throw new RejectedRequest("Session credentials are outside the process tool surface.");
             }
@@ -323,10 +328,6 @@ public sealed class TerminalTool : ITool
     {
         var entry = commands.Find(commandId)
             ?? throw new RejectedRequest($"Command '{commandId}' is not in the vetted command catalog.");
-
-        if (!entry.Enabled)
-            throw new RejectedRequest(entry.DisabledReason ?? $"Command '{entry.Id}' is disabled.");
-
         IReadOnlyList<string> fullArgs = CommandCatalog.ValidateArguments(entry, extraArgs);
         string resolvedWorkingDir = ProcessExecutionService.ResolveCommandDirectory(entry, requestedWorkingDir, workingDirectoryRoot);
         PinnedExecutable pinned = CommandCatalog.PinExecutable(entry.ExecutablePath);
@@ -568,9 +569,9 @@ public sealed class TerminalTool : ITool
     {
         var entry = commands.Find(plan.CommandOrAppId!)
             ?? throw new RejectedRequest($"Command '{plan.CommandOrAppId}' is no longer in the catalog.");
-
-        if (!entry.Enabled)
-            throw new RejectedRequest(entry.DisabledReason ?? $"Command '{entry.Id}' is disabled.");
+        var arguments = CommandCatalog.ValidateArguments(entry, plan.ExtraArguments);
+        if (plan.FullArguments == null || !arguments.SequenceEqual(plan.FullArguments, StringComparer.Ordinal))
+            throw new RejectedRequest("Command arguments no longer match the reviewed plan.");
 
         EnsurePinnedIdentityMatchesPlan(entry.ExecutablePath, plan);
 
@@ -610,7 +611,7 @@ public sealed class TerminalTool : ITool
         {
             return new ToolResult(
                 ExecutionStatus.Unverified,
-                "Process launched without verified Job Object confinement.",
+                "Process launched without verified Job Object membership.",
                 Failure: FailureKind.Verification);
         }
 

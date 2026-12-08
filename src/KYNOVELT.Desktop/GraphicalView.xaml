@@ -2,109 +2,469 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:KYNOVELT.Desktop">
-    <ScrollViewer x:Name="GraphicalScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="920" Margin="24,20">
-            <TextBlock Text="Computer use" Style="{StaticResource Heading}" />
-            <TextBlock Text="KYNOVELT uses Windows accessibility for approved practice controls and Standard Calculator arithmetic."
-                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,12" />
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="Supported application" FontWeight="SemiBold" FontSize="15" />
-                    <TextBlock Text="KYNOVELT graphical practice" Margin="0,4,0,0" />
-                    <TextBlock Text="{Binding GraphicalStatus}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
-                               Margin="0,4,0,6" AutomationProperties.Name="Graphical access status" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding GraphicalWindowDetails}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
-                               AutomationProperties.Name="Practice window identity" Margin="0,0,0,8" />
-                    <WrapPanel>
-                        <Button Content="Open practice window" Style="{StaticResource Action}" Click="OpenPractice" IsEnabled="{Binding CanOpenPractice}" Margin="0,0,6,5" />
-                        <Button Content="Authorize this window" Style="{StaticResource Primary}" Click="Authorize" IsEnabled="{Binding CanAuthorizeGraphical}" Margin="0,0,6,5" />
-                        <Button Content="Revoke access" Style="{StaticResource Action}" Command="{Binding RevokeGraphical}" Margin="0,0,6,5" />
-                        <Button Content="Close practice window" Style="{StaticResource Action}" Click="ClosePractice" IsEnabled="{Binding CanClosePractice}" Margin="0,0,6,5" />
-                        <Button Content="Cancel" Style="{StaticResource Action}" Command="{Binding Cancel}" Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="0,0,6,5" />
-                    </WrapPanel>
+    <UserControl.Resources>
+        <Style x:Key="CapabilityPillBase" TargetType="Border" BasedOn="{StaticResource HudPill}">
+            <Setter Property="Margin" Value="0,0,6,4" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="Background" Value="{DynamicResource Subtle}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+            <Setter Property="Opacity" Value="0.45" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Muted}" />
+            <Setter Property="TextElement.FontSize" Value="10" />
+            <Setter Property="TextElement.FontWeight" Value="Normal" />
+        </Style>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+            <!-- Computer Use HUD Header -->
+            <Grid Margin="16,12,16,8" MaxWidth="1180">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock Text="BOUNDED DESKTOP AUTOMATION &amp; VISION HUD" Style="{StaticResource HudHeaderTag}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="Computer use" Style="{StaticResource Heading}" Margin="0,2,0,0" />
                 </StackPanel>
-            </Border>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="Windows Calculator" FontWeight="SemiBold" FontSize="15" />
-                    <TextBlock Text="Open a single Calculator window in English Standard mode. Arithmetic replaces its current entry. Physical input is unavailable."
-                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,4" />
-                    <TextBlock Text="{Binding CalculatorStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding CalculatorIdentity}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Margin="0,5,0,5" />
-                    <WrapPanel>
-                        <Button Content="Inspect Calculator" Style="{StaticResource Action}" Click="InspectCalculator" IsEnabled="{Binding CanInspectCalculator}" Margin="0,0,6,5" />
-                        <Button Content="Authorize Calculator" Style="{StaticResource Action}" Click="AuthorizeCalculator" IsEnabled="{Binding CanAuthorizeCalculator}" Margin="0,0,6,5" />
-                        <Button Content="Start arithmetic objective" Style="{StaticResource Primary}" Click="StartCalculator" IsEnabled="{Binding CanStartCalculator}" Margin="0,0,6,5" />
-                        <Button Content="Revoke Calculator access" Style="{StaticResource Action}" Click="RevokeCalculator" IsEnabled="{Binding CanRevokeCalculator}" Margin="0,0,6,5" />
-                    </WrapPanel>
+                <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Margin="0,2,8,2" VerticalAlignment="Center"
+                            MaxWidth="200" ToolTip="{Binding ComputerUseBadge}">
+                        <TextBlock Text="{Binding ComputerUseBadge}" TextTrimming="CharacterEllipsis" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                    </Border>
+                    <Button Content="{Binding WorkPauseLabel}" Command="{Binding PauseResume}" Style="{StaticResource HudWarningButton}" Padding="10,5" Margin="0,2,6,2" />
+                    <Button Content="Emergency stop" Command="{Binding Emergency}" Style="{StaticResource HudDangerButton}" Padding="10,5" Margin="0,2,0,2" />
+                </WrapPanel>
+            </Grid>
+
+            <!-- 3-Column Computer Use Cockpit -->
+        <ScrollViewer Grid.Row="1" x:Name="GraphicalScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="16,0" MaxWidth="1180" SizeChanged="FitCockpit">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.05*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="1.45*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="0.95*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Column: Session Status, Window Selector, Permissions, Practice & Calculator -->
+                <StackPanel x:Name="TargetColumn" Margin="0,0,0,8">
+                    <Border Style="{StaticResource HudGlowCard}" Padding="11" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="SESSION &amp; TARGET SELECTOR" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,5" />
+                            <TextBlock Text="Enroll an eligible window or authorize Practice / Calculator. High-impact actions always require foreground review."
+                                       TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,8" />
+                            <ComboBox ItemsSource="{Binding WindowChoices}" SelectedItem="{Binding WindowChoice}" DisplayMemberPath="Label"
+                                      AutomationProperties.Name="Eligible desktop windows"
+                                      HorizontalAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Margin="0,0,0,8" />
+                            <WrapPanel Margin="0,0,0,4">
+                                <Button Content="Find windows" Click="FindWindows" Style="{StaticResource Action}" Padding="9,5" IsEnabled="{Binding CanPickWindow}" Margin="0,0,5,5" />
+                                <Button Content="Enroll selected window" Click="EnrollWindow" Style="{StaticResource Primary}" Padding="9,5" IsEnabled="{Binding CanPickWindow}" Margin="0,0,5,5" />
+                                <Button Content="Preview selected window" Click="PreviewWindow" Style="{StaticResource Action}" Padding="9,5" IsEnabled="{Binding CanPickWindow}" Margin="0,0,5,5" />
+                                <Button Content="Ask about selected window" Click="ReviewSelectedImage" Style="{StaticResource Action}" Padding="9,5" IsEnabled="{Binding CanReviewDesktopImage}" Margin="0,0,5,5" />
+                                <Button Content="Release windows" Click="ReleaseWindows" Style="{StaticResource Action}" Padding="9,5" IsEnabled="{Binding HasEnrolledWindows}" Margin="0,0,0,5" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding EnrolledWindowNames}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Accent}" Margin="0,2,0,0" />
+                            <TextBlock Text="{Binding WindowNotice}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Permissions Checklist -->
+                    <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="DEVICE PERMISSIONS" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <CheckBox IsChecked="{Binding AllowTakeControl}" Margin="0,0,0,5">
+                                <TextBlock Text="Take Control (Authorized target)" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <CheckBox IsChecked="{Binding AllowPointerClick}" IsEnabled="{Binding AllowTakeControl}" Margin="0,0,0,5">
+                                <TextBlock Text="Click / Pointer actions" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <CheckBox IsChecked="{Binding AllowKeyboardType}" IsEnabled="{Binding AllowTakeControl}" Margin="0,0,0,5">
+                                <TextBlock Text="Type / Keyboard actions" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <CheckBox IsChecked="{Binding AllowScroll}" IsEnabled="{Binding AllowTakeControl}" Margin="0,0,0,5">
+                                <TextBlock Text="Scroll / Slider gestures" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <CheckBox IsChecked="{Binding ViewOnlyMode}" Foreground="{DynamicResource Accent}">
+                                <TextBlock Text="View Only (Observation only)" TextWrapping="Wrap" />
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Supported Application (Practice Window) -->
+                    <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="KYNOVELT PRACTICE TARGET" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="KYNOVELT graphical practice" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding GraphicalStatus}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" FontSize="11"
+                                       Margin="0,3,0,4" AutomationProperties.Name="Graphical access status" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding GraphicalWindowDetails}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10"
+                                       AutomationProperties.Name="Practice window identity" Margin="0,0,0,6" Foreground="{DynamicResource Muted}" />
+                            <WrapPanel>
+                                <Button Content="Open practice window" Style="{StaticResource Action}" Padding="9,5" Click="OpenPractice" IsEnabled="{Binding CanOpenPractice}" Margin="0,0,5,4" />
+                                <Button Content="Authorize this window" Style="{StaticResource Primary}" Padding="9,5" Click="Authorize" IsEnabled="{Binding CanAuthorizeGraphical}" Margin="0,0,5,4" />
+                                <Button Content="Revoke access" Style="{StaticResource Action}" Padding="9,5" Command="{Binding RevokeGraphical}" Margin="0,0,5,4" />
+                                <Button Content="Close practice window" Style="{StaticResource Action}" Padding="9,5" Click="ClosePractice" IsEnabled="{Binding CanClosePractice}" Margin="0,0,5,4" />
+                                <Button Content="Cancel" Style="{StaticResource Action}" Padding="9,5" Command="{Binding Cancel}" Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="0,0,5,4" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Windows Calculator -->
+                    <Border Style="{StaticResource HudCard}" Padding="11">
+                        <StackPanel>
+                            <TextBlock Text="WINDOWS CALCULATOR" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="English Standard mode. Arithmetic replaces its current entry." TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding CalculatorStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" FontSize="11" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding CalculatorIdentity}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" Margin="0,3,0,6" />
+                            <WrapPanel>
+                                <Button Content="Inspect Calculator" Style="{StaticResource Action}" Padding="9,5" Click="InspectCalculator" IsEnabled="{Binding CanInspectCalculator}" Margin="0,0,5,4" />
+                                <Button Content="Authorize Calculator" Style="{StaticResource Action}" Padding="9,5" Click="AuthorizeCalculator" IsEnabled="{Binding CanAuthorizeCalculator}" Margin="0,0,5,4" />
+                                <Button Content="Start arithmetic objective" Style="{StaticResource Primary}" Padding="9,5" Click="StartCalculator" IsEnabled="{Binding CanStartCalculator}" Margin="0,0,5,4" />
+                                <Button Content="Revoke Calculator access" Style="{StaticResource Action}" Padding="9,5" Click="RevokeCalculator" IsEnabled="{Binding CanRevokeCalculator}" Margin="0,0,5,4" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-            </Border>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12"
-                    Visibility="{Binding HasGraphicalGrant,Converter={StaticResource Visible}}">
-                <StackPanel>
-                    <TextBlock Text="Authorized controls" FontWeight="SemiBold" FontSize="15" />
-                    <WrapPanel Margin="0,6,0,4">
-                        <Button Content="Inspect accessibility tree" Style="{StaticResource Action}" Click="Inspect" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,6,5" />
-                        <Button Content="Capture local preview" Style="{StaticResource Action}" Click="Capture" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,6,5" />
-                        <Button Content="Start graphical objective" Style="{StaticResource Primary}" Click="StartObjective" IsEnabled="{Binding CanBeginGraphicalObjective}" Margin="0,0,6,5" />
-                    </WrapPanel>
-                    <TextBlock Text="Graphical objectives require an active tool-capable profile. The conversation shows the provider destination."
-                               Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
-                    <TreeView x:Name="GraphicalTree" AutomationProperties.Name="Authorized accessibility tree" MaxHeight="210"
-                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItemChanged="SelectControl"
-                              Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" ItemsSource="{Binding GraphicalTree}">
-                        <TreeView.ItemContainerStyle>
-                            <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True" /></Style>
-                        </TreeView.ItemContainerStyle>
-                        <TreeView.ItemTemplate>
-                            <HierarchicalDataTemplate DataType="{x:Type local:GraphicalTreeItem}" ItemsSource="{Binding Children}">
-                                <TextBlock Text="{Binding Observation.Node.Name}" TextWrapping="Wrap" />
-                            </HierarchicalDataTemplate>
-                        </TreeView.ItemTemplate>
-                    </TreeView>
-                    <TextBlock Text="{Binding GraphicalControlDetails}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Margin="0,6,0,0" />
-                    <StackPanel Visibility="{Binding HasGraphicalPreview,Converter={StaticResource Visible}}" Margin="0,8,0,0">
-                        <TextBlock Text="{Binding GraphicalCaptureDescription}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" />
-                        <Image Source="{Binding GraphicalPreview}" MaxHeight="340" Stretch="Uniform" StretchDirection="DownOnly"
-                               HorizontalAlignment="Left" Margin="0,6,0,0" AutomationProperties.Name="Local practice window preview" />
+
+                <!-- Center Column: Live Desktop Screen Preview + Action Bar + UIA Tree + Vision -->
+                <StackPanel x:Name="PreviewColumn" Grid.Column="2" Margin="0,0,0,8">
+                    <Border Style="{StaticResource HudGlowCard}" Padding="11" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <Border DockPanel.Dock="Right">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource HudPill}">
+                                            <Setter Property="Background" Value="{DynamicResource HudOnlineBg}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource HudOnline}" />
+                                            <Setter Property="TextElement.Foreground" Value="{DynamicResource HudOnline}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ViewOnlyMode}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource HudWarningBg}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource HudWarning}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AllowTakeControl}" Value="False">
+                                                    <Setter Property="Background" Value="{DynamicResource HudWarningBg}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource HudWarning}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding CapabilityBadgeLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" />
+                                </Border>
+                                <TextBlock Text="LIVE DESKTOP SCREEN PREVIEW" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" />
+                            </DockPanel>
+
+                            <Border Background="{DynamicResource HudVoid}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1" CornerRadius="6" MinHeight="196" Padding="6">
+                                <Grid>
+                                    <TextBlock Text="No local window frame captured yet.&#10;Enroll a window and click Preview or run screen.observe."
+                                               TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               FontSize="11" Foreground="{DynamicResource Muted}" Margin="16">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DesktopPreview}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <Image Source="{Binding DesktopPreview}" MaxHeight="240" Stretch="Uniform" AutomationProperties.Name="Local masked window preview" />
+                                    <Border Background="#CC050C12" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="4" Padding="6,2"
+                                            HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4">
+                                        <TextBlock Text="{Binding ActiveTargetPointerText}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <!-- Action Capability Bar -->
+                            <WrapPanel Margin="0,8,0,0">
+                                <Border AutomationProperties.Name="Take Control capability pill">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource CapabilityPillBase}">
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding AllowTakeControl}" Value="True" />
+                                                        <Condition Binding="{Binding ViewOnlyMode}" Value="False" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Background" Value="{DynamicResource HudOnlineBg}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudOnline}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource HudOnline}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="Take Control" />
+                                </Border>
+                                <Border AutomationProperties.Name="Click capability pill">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource CapabilityPillBase}">
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding AllowTakeControl}" Value="True" />
+                                                        <Condition Binding="{Binding ViewOnlyMode}" Value="False" />
+                                                        <Condition Binding="{Binding AllowPointerClick}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="Click" />
+                                </Border>
+                                <Border AutomationProperties.Name="Type capability pill">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource CapabilityPillBase}">
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding AllowTakeControl}" Value="True" />
+                                                        <Condition Binding="{Binding ViewOnlyMode}" Value="False" />
+                                                        <Condition Binding="{Binding AllowKeyboardType}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="Type" />
+                                </Border>
+                                <Border AutomationProperties.Name="Scroll capability pill">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource CapabilityPillBase}">
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding AllowTakeControl}" Value="True" />
+                                                        <Condition Binding="{Binding ViewOnlyMode}" Value="False" />
+                                                        <Condition Binding="{Binding AllowScroll}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Accent}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="Scroll" />
+                                </Border>
+                                <Border AutomationProperties.Name="View Only capability pill">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource CapabilityPillBase}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ViewOnlyMode}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource HudWarningBg}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AllowTakeControl}" Value="False">
+                                                    <Setter Property="Background" Value="{DynamicResource HudWarningBg}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource HudWarning}" />
+                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="View Only" />
+                                </Border>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Authorized Controls (UIA Tree + Local Capture) -->
+                    <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10" Visibility="{Binding HasGraphicalGrant,Converter={StaticResource Visible}}">
+                        <StackPanel>
+                            <TextBlock Text="AUTHORIZED CONTROLS &amp; UI AUTOMATION" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <WrapPanel Margin="0,0,0,6">
+                                <Button Content="Inspect accessibility tree" Style="{StaticResource Action}" Padding="9,5" Click="Inspect" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,5,4" />
+                                <Button Content="Capture local preview" Style="{StaticResource Action}" Padding="9,5" Click="Capture" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,5,4" />
+                                <Button Content="Start graphical objective" Style="{StaticResource Primary}" Padding="9,5" Click="StartObjective" IsEnabled="{Binding CanBeginGraphicalObjective}" Margin="0,0,5,4" />
+                            </WrapPanel>
+                            <TreeView x:Name="GraphicalTree" AutomationProperties.Name="Authorized accessibility tree" MaxHeight="180"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedItemChanged="SelectControl"
+                                      Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" ItemsSource="{Binding GraphicalTree}">
+                                <TreeView.ItemContainerStyle>
+                                    <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True" /></Style>
+                                </TreeView.ItemContainerStyle>
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate DataType="{x:Type local:GraphicalTreeItem}" ItemsSource="{Binding Children}">
+                                        <TextBlock Text="{Binding Observation.Node.Name}" TextWrapping="Wrap" />
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                            <TextBlock Text="{Binding GraphicalControlDetails}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Margin="0,6,0,0" />
+                            <StackPanel Visibility="{Binding HasGraphicalPreview,Converter={StaticResource Visible}}" Margin="0,8,0,0">
+                                <TextBlock Text="{Binding GraphicalCaptureDescription}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" />
+                                <Image Source="{Binding GraphicalPreview}" MaxHeight="260" Stretch="Uniform" StretchDirection="DownOnly"
+                                       HorizontalAlignment="Left" Margin="0,6,0,0" AutomationProperties.Name="Local practice window preview" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Vision Panel -->
+                    <Border Style="{StaticResource HudCard}" Padding="11">
+                        <StackPanel>
+                            <TextBlock Text="REVIEWED VISION OBSERVATION" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding VisionAvailability}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="11" />
+                            <TextBlock Text="{Binding VisionRouteDetails}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" AutomationProperties.Name="Vision provider and destination" />
+                            <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,4,0,0" AutomationProperties.Name="Vision status" />
+                            <CheckBox IsChecked="{Binding AllowVisionFollowUp}" IsEnabled="{Binding CanBeginVisionObjective}" Margin="0,6,0,0">
+                                <TextBlock Text="Allow a second reviewed image after a verified action" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <Button Content="Start vision objective" Style="{StaticResource Action}" Padding="9,5" Click="StartVision" IsEnabled="{Binding CanBeginVisionObjective}"
+                                    HorizontalAlignment="Left" Margin="0,6,0,4" />
+                            <TextBlock Text="{Binding VisionObservationDetails}" TextWrapping="Wrap" FontSize="11" FontFamily="Consolas" Margin="0,4,0,0" />
+                            <TextBox Text="{Binding VisionReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="120" VerticalScrollBarVisibility="Auto"
+                                     Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5"
+                                     Margin="0,6,0,0" AutomationProperties.Name="Visual response" Visibility="{Binding HasVisionReply,Converter={StaticResource Visible}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Right Column: Action Timeline & Last Graphical Objective -->
+                <StackPanel x:Name="TimelineColumn" Grid.Column="4">
+                    <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="ACTION TIMELINE" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
+                            <TextBlock Text="No actions recorded yet. Run an objective or inspect controls to populate the timeline."
+                                       TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,4">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding TimelineNodes.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding TimelineNodes}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource Muted}" Margin="6,0,0,0" />
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding Status}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                                    <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
+                                                    <Image Source="{Binding Thumbnail}" Visibility="{Binding HasThumbnail,Converter={StaticResource Visible}}" MaxHeight="70" Margin="0,4,0,0" Stretch="Uniform" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource HudCard}" Padding="11" Visibility="{Binding HasGraphicalRun,Converter={StaticResource Visible}}">
+                        <StackPanel>
+                            <TextBlock Text="LAST GRAPHICAL OBJECTIVE" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding LastGraphicalRun.DisplayState}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LastGraphicalRun.Detail}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" />
+                            <TextBlock Text="{Binding LastGraphicalRun.Evidence}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" />
+                            <ItemsControl ItemsSource="{Binding LastGraphicalRun.Steps}" Margin="0,4,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,4,0,0">
+                                            <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+        </ScrollViewer>
+
+            <!-- Bottom Split: Text Mode Composer + Voice Mode Dock -->
+            <Grid Grid.Row="2" Margin="16,8,16,12" MaxWidth="1180">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.8*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Style="{StaticResource HudGlowCard}" Padding="11" VerticalAlignment="Stretch">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Border DockPanel.Dock="Right" Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource Line}" Padding="7,2">
+                                <TextBlock Text="{Binding ModeLabel,StringFormat='Policy: {0}'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                            </Border>
+                            <TextBlock Text="TEXT MODE · COMMAND COMPOSER &amp; EXECUTION PLAN" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Text="{Binding ComputerUseCommandInput,UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Computer Use command composer"
+                                     MinHeight="32" Padding="8,5" VerticalContentAlignment="Center"
+                                     Background="{DynamicResource HudInputBg}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                                <Button Content="Preview Plan" Command="{Binding PreviewComputerUsePlanCommand}" Style="{StaticResource Action}" Padding="10,5" Margin="0,0,6,0" />
+                                <Button Content="Execute Task" Command="{Binding ExecuteComputerUseTaskCommand}" Style="{StaticResource Primary}" Padding="10,5" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBox Text="{Binding ComputerUsePlanText,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11"
+                                 MinHeight="62" MaxHeight="110" VerticalScrollBarVisibility="Auto"
+                                 Background="{DynamicResource HudInputBg}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" Padding="8,6" />
                     </StackPanel>
-                </StackPanel>
-            </Border>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5"
-                    Padding="14" Margin="0,0,0,12">
-                <StackPanel>
-                    <TextBlock Text="Vision" FontWeight="SemiBold" FontSize="15" />
-                    <TextBlock Text="{Binding VisionAvailability}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,0" />
-                    <TextBlock Text="{Binding VisionRouteDetails}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.Name="Vision provider and destination" />
-                    <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,6,0,0" AutomationProperties.Name="Vision status" />
-                    <CheckBox Content="Allow a second reviewed image after a verified action" IsChecked="{Binding AllowVisionFollowUp}"
-                              IsEnabled="{Binding CanBeginVisionObjective}" Margin="0,7,0,0" />
-                    <Button Content="Start vision objective" Style="{StaticResource Action}" Click="StartVision" IsEnabled="{Binding CanBeginVisionObjective}"
-                            HorizontalAlignment="Left" Margin="0,8,0,4" />
-                    <TextBlock Text="{Binding VisionObservationDetails}" TextWrapping="Wrap" FontSize="11" FontFamily="Consolas" Margin="0,4,0,0" />
-                    <TextBox Text="{Binding VisionReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"
-                             Margin="0,6,0,0" AutomationProperties.Name="Visual response" Visibility="{Binding HasVisionReply,Converter={StaticResource Visible}}" />
-                </StackPanel>
-            </Border>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14"
-                    Visibility="{Binding HasGraphicalRun,Converter={StaticResource Visible}}">
-                <StackPanel>
-                    <TextBlock Text="Last graphical objective" FontWeight="SemiBold" FontSize="15" />
-                    <TextBlock Text="{Binding LastGraphicalRun.DisplayState}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding LastGraphicalRun.Detail}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    <TextBlock Text="{Binding LastGraphicalRun.Evidence}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                    <ItemsControl ItemsSource="{Binding LastGraphicalRun.Steps}" Margin="0,4,0,0">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,4,0,0">
-                                    <TextBlock Text="{Binding Name}" FontFamily="Consolas" />
-                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource HudCard}" Padding="11" VerticalAlignment="Stretch">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="Open Voice HUD" Command="{Binding ToggleVoiceModeCommand}" Style="{StaticResource Action}" Padding="8,3" />
+                            <TextBlock Text="VOICE MODE DOCK" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <TextBlock Text="{Binding VoiceStateLabel,StringFormat='State: {0}'}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,6" TextWrapping="Wrap" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Minimum="0" Maximum="1" Value="{Binding AudioLevel,Mode=OneWay}" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="{Binding MicButtonLabel}" Command="{Binding ToggleMicCommand}" Style="{StaticResource Primary}" Padding="10,5" Margin="0,0,6,4" />
+                            <Button Content="Interrupt" Command="{Binding InterruptVoiceCommand}" Style="{StaticResource HudWarningButton}" Padding="10,5" Margin="0,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+    </Grid>
 </UserControl>

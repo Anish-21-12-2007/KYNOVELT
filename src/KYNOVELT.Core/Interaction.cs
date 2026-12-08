@@ -30,7 +30,7 @@ internal static class Interaction
         { return new(ExecutionStatus.Cancelled, "User cancelled.", Failure: FailureKind.Cancelled); }
         catch (OperationCanceledException)
         { return new(ExecutionStatus.TimedOut, "Provider communication timed out.", Failure: FailureKind.Provider); }
-        catch (RejectedRequest ex) { return new(ExecutionStatus.Rejected, ex.Message, Failure: FailureKind.Validation); }
+        catch (RejectedRequest ex) { return new(ExecutionStatus.Rejected, ex.Message, Failure: ex.Failure); }
         catch (ProviderFailure ex) { return new(ExecutionStatus.ProviderFailed, ex.Message, Failure: FailureKind.Provider); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { return new(ExecutionStatus.FileFailed, "Workspace setup failed.", Failure: FailureKind.Execution); }

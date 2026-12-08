@@ -23,9 +23,9 @@ public sealed class AgentExecutionTests : IDisposable
         public Task<ApprovalResponse?> ReviewAsync(ApprovalRequest request, CancellationToken cancellation) => reply(request, cancellation);
     }
     private sealed record FixtureEvidence(string Path) : VerificationEvidence("Synthetic verification", Path);
-    private sealed class Synthetic(Func<ActionDetails, ActionExecutionContext, Task<ToolResult>> execute) : ITool
+    private sealed class Synthetic(Func<ActionDetails, ActionExecutionContext, Task<ToolResult>> execute, ToolSchema? schema = null) : ITool
     {
-        public ToolSchema Schema => Sample;
+        public ToolSchema Schema => schema ?? Sample;
         public Risk Risk => Risk.HighImpact;
         public ActionDetails Validate(string arguments) => new("fixture", "synthetic target", arguments);
         public Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context) => execute(details, context);
@@ -53,6 +53,115 @@ public sealed class AgentExecutionTests : IDisposable
         CancellationToken token = default, IProgress<AgentProgress>? progress = null) =>
         task.RunAgentAsync(new("Prepare the requested text files."), script, [], true, Network,
             limits ?? AgentLimits.Default, token, progress);
+
+    [Fact]
+    public async Task UnverifiedPointerFeedbackCarriesTypedOutcomeWithoutAnUnverifiedObservation()
+    {
+        var boundary = new PointerEffect(PointerDelivery.Submitted, PointerEffectOutcome.Boundary, 0, 0);
+        var schema = Sample with { Name = "pointer.act", WireName = "pointer_act" };
+        using var task = Start(tool: new Synthetic((_, _) => Task.FromResult(new ToolResult(
+            ExecutionStatus.Unverified, "Scroll reached its boundary.", Failure: FailureKind.Verification,
+            ModelData: """{"unverified":"provider data must not be sent"}""") { PointerEffect = boundary }), schema));
+        var script = new Script((request, _) =>
+        {
+            if (request.Exchanges.Count == 0)
+                return Task.FromResult(Calls(new("wheel", schema.Name, "{}"), new("queued", schema.Name, """{"op":"drag"}""")));
+            var results = request.Exchanges[0].Results;
+            Assert.Equal(2, results.Count);
+            Assert.Equal(ExecutionStatus.Rejected.ToString(), results[1].Status);
+            var feedback = results[0];
+            Assert.False(feedback.Verified);
+            Assert.Null(feedback.Data);
+            Assert.Equal(boundary, feedback.PointerEffect);
+            Assert.StartsWith("scroll_boundary:", feedback.Recovery);
+            return Task.FromResult(Done);
+        });
+
+        var outcome = await Run(task, script);
+        Assert.Equal(ExecutionStatus.CompletedWithFailures, outcome.Status);
+        Assert.Equal(ExecutionStatus.Unverified, Assert.Single(outcome.Actions).Result.Status);
+        Assert.Equal(2, script.Requests);
+        Assert.Single(reviews);
+    }
+
+    [Fact]
+    public async Task ForegroundHandoffDiscardsQueuedBatchAndRequiresNewReviewedProposal()
+    {
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bringingForward = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var performed = new List<string>();
+        using var task = Start(tool: new Synthetic(async (action, context) =>
+        {
+            if (action.Payload == """{"obs":"old"}""")
+            {
+                waiting.TrySetResult();
+                await bringingForward.Task.WaitAsync(context.Cancellation);
+                return new(ExecutionStatus.Rejected, "Observe again.", Failure: FailureKind.DesktopFocusChanged);
+            }
+
+            performed.Add(action.Payload);
+            return new(ExecutionStatus.Verified, "Fresh action verified.", new FixtureEvidence(action.Target));
+        }));
+        ToolRequest Proposal(string id, string arguments) => new(id, Sample.Name, arguments);
+        var script = new Script((request, _) =>
+        {
+            if (request.Exchanges.Count == 0)
+                return Task.FromResult(Calls(Proposal("interrupt", """{"obs":"old"}"""),
+                    Proposal("queued", """{"obs":"also old"}""")));
+            if (request.Exchanges.Count == 1)
+            {
+                var exchange = request.Exchanges[0];
+                Assert.Equal(new[] { "interrupt", "queued" }, exchange.Reply.Calls.Select(call => call.Id));
+                Assert.Equal(2, exchange.Results.Count);
+                Assert.All(exchange.Results, result =>
+                {
+                    Assert.False(result.Verified);
+                    Assert.StartsWith("desktop_focus_changed:", result.Recovery);
+                    Assert.Null(result.Data);
+                });
+                return Task.FromResult(Calls(Proposal("fresh", """{"obs":"fresh"}""")));
+            }
+            return Task.FromResult(Done);
+        });
+
+        var running = Run(task, script);
+        try
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Empty(performed);
+            Assert.Equal(1, script.Requests);
+            Assert.Single(reviews);
+        }
+        finally { bringingForward.TrySetResult(); }
+
+        var outcome = await running;
+        Assert.Equal(ExecutionStatus.Verified, outcome.Status);
+        Assert.Equal("""{"obs":"fresh"}""", Assert.Single(performed));
+        Assert.Equal(new[] { """{"obs":"old"}""", """{"obs":"fresh"}""" },
+            reviews.Select(review => review.Action.Details.Payload));
+        Assert.NotEqual(reviews[0].Action.ActionId, reviews[1].Action.ActionId);
+    }
+
+    [Fact]
+    public async Task ForegroundHandoffTimeoutEndsTurnBeforeQueuedEffects()
+    {
+        int dispatched = 0;
+        using var task = Start(tool: new Synthetic((_, _) =>
+        {
+            dispatched++;
+            return Task.FromResult(new ToolResult(ExecutionStatus.Rejected,
+                "Windows could not verify foreground. Bring the enrolled window forward.", Failure: FailureKind.DesktopFocusUnavailable));
+        }));
+        var script = new Script((_, _) => Task.FromResult(Calls(
+            new("first", Sample.Name, "{}"), new("queued", Sample.Name, """{"next":true}"""))));
+
+        var outcome = await Run(task, script);
+        Assert.Equal(ExecutionStatus.Rejected, outcome.Status);
+        Assert.Equal(FailureKind.DesktopFocusUnavailable, outcome.Failure);
+        Assert.Equal(1, dispatched);
+        Assert.Equal(1, script.Requests);
+        Assert.Single(reviews);
+    }
 
     [Theory]
     [InlineData("approve", ExecutionStatus.Verified)]
@@ -299,6 +408,306 @@ public sealed class AgentExecutionTests : IDisposable
         Assert.Equal(1, attempts);
         Assert.Single(reviews);
         Assert.Equal(2, script.Requests);
+    }
+
+    private sealed class NamedSyntheticTool(ToolSchema schema, Func<ActionDetails, ActionExecutionContext, Task<ToolResult>> execute) : ITool
+    {
+        public ToolSchema Schema => schema;
+        public Risk Risk => Risk.Routine;
+        public ActionDetails Validate(string arguments) => new("fixture", schema.Name, arguments);
+        public Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context) => execute(details, context);
+    }
+
+    private sealed class StubImageReview(ToolSchema schema) : IAgentImageReview
+    {
+        public ToolRequest Prepare(AgentRequest request) => new("img-review", schema.Name, "{}");
+        public Task<ApprovedAgentImage> TakeAsync(AgentRequest request, CancellationToken token) => throw new InvalidOperationException();
+    }
+
+    private sealed class CaptureHandler(Func<HttpRequestMessage, string, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<string> Bodies { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Bodies.Add(body);
+            return respond(request, body);
+        }
+    }
+
+    [Fact]
+    public async Task MultiTurnObservationCompactionPreservesCallIdsAndNativeEnvelopes()
+    {
+        var listSchema = new ToolSchema("window.list", "window_list", "List windows.", """{"type":"object"}""", FeedbackBytes: 2500, AllowRepeatedExecution: true);
+        var observeSchema = new ToolSchema("window.observe", "window_observe", "Observe window.", """{"type":"object"}""", FeedbackBytes: 2500, AllowRepeatedExecution: true);
+        var treeSchema = new ToolSchema("ui.tree", "ui_tree", "UI tree.", """{"type":"object"}""", FeedbackBytes: 2500, AllowRepeatedExecution: true);
+        var screenSchema = new ToolSchema("screen.observe", "screen_observe", "Screen observe.", """{"type":"object"}""", FeedbackBytes: 2500, AllowRepeatedExecution: true);
+
+        int seq = 0;
+        ITool MakeTool(ToolSchema schema) => new NamedSyntheticTool(schema, (_, _) =>
+        {
+            seq++;
+            int count = schema.Name == "window.list" ? 10 : 18;
+            string payload = JsonSerializer.Serialize(new
+            {
+                seq,
+                tool = schema.Name,
+                controls = Enumerable.Range(0, count).Select(i => new { id = $"el-{seq}-{i}", label = new string((char)('A' + (i % 26)), 75) })
+            });
+            return Task.FromResult(new ToolResult(ExecutionStatus.Verified, "observed", new FixtureEvidence(schema.Name), ModelData: payload));
+        });
+
+        var registry = new RegisteredTools(
+            (listSchema, () => MakeTool(listSchema)),
+            (observeSchema, () => MakeTool(observeSchema)),
+            (treeSchema, () => MakeTool(treeSchema)),
+            (screenSchema, () => MakeTool(screenSchema)));
+        var authority = new UserAuthority(registry.Declarations.Select(d => new ScopeGrant(d.Name, "fixture")));
+        authority.ChangeMode(PermissionMode.FullAccess);
+        using var task = new ExecutionTask(registry, authority.Policy, new Review((r, _) => Task.FromResult(authority.Approve(r))), ExecutionTask.AgentBudget);
+
+        var nativeEnvelopes = new List<JsonElement>();
+        var callIds = new List<string>();
+        bool sawCompacted = false;
+
+        var script = new Script((request, _) =>
+        {
+            Assert.Equal(nativeEnvelopes.Count, request.Exchanges.Count);
+            for (int i = 0; i < request.Exchanges.Count; i++)
+            {
+                var ex = request.Exchanges[i];
+                Assert.True(ex.Reply.Native.HasValue);
+                Assert.Equal(nativeEnvelopes[i].GetRawText(), ex.Reply.Native!.Value.GetRawText());
+                Assert.Equal(ex.Reply.Calls.Count, ex.Results.Count);
+                Assert.Equal(callIds[i], ex.Reply.Calls[0].Id);
+            }
+
+            if (request.Exchanges.Count >= 4)
+            {
+                var datas = request.Exchanges.Select(e => e.Results[0].Data).ToArray();
+                Assert.Contains(datas, d => d == """{"superseded":true}""");
+                // Latest window.list (index 0) and latest UI observation (index 3, screen.observe) stay intact.
+                Assert.Contains("\"seq\":1", datas[0]);
+                Assert.Contains("\"seq\":4", datas[3]);
+                sawCompacted = true;
+                return Task.FromResult(Done);
+            }
+
+            string toolName = request.Exchanges.Count switch
+            {
+                0 => "window.list",
+                1 => "window.observe",
+                2 => "ui.tree",
+                _ => "screen.observe"
+            };
+            string callId = $"call-{request.Exchanges.Count + 1}";
+            var native = JsonSerializer.SerializeToElement(new { envelope = request.Exchanges.Count + 1, callId });
+            nativeEnvelopes.Add(native);
+            callIds.Add(callId);
+            return Task.FromResult(new AgentReply($"Step {request.Exchanges.Count + 1}", [new(callId, toolName, "{}")], native));
+        });
+
+        var limits = AgentLimits.Default with { MaxTurns = 8, MaxActions = 8, MaxContextBytes = 9000 };
+        var outcome = await Run(task, script, limits);
+        Assert.Equal(ExecutionStatus.Verified, outcome.Status);
+        Assert.True(sawCompacted);
+        Assert.Equal(4, outcome.Actions.Count);
+    }
+
+    [Fact]
+    public async Task OversizedNonSupersedingObservationStillFailsWithBudgetLimitReached()
+    {
+        var observeSchema = new ToolSchema("window.observe", "window_observe", "Observe window.", """{"type":"object"}""", FeedbackBytes: 2000, AllowRepeatedExecution: true);
+        var tool = new NamedSyntheticTool(observeSchema, (_, _) =>
+        {
+            string payload = JsonSerializer.Serialize(new { padding = new string('Z', 1600) });
+            return Task.FromResult(new ToolResult(ExecutionStatus.Verified, "observed", new FixtureEvidence("window.observe"), ModelData: payload));
+        });
+        using var task = Start(tool: tool);
+        var script = new Script((request, _) =>
+        {
+            var native = JsonSerializer.SerializeToElement(new { turn = request.Exchanges.Count });
+            return Task.FromResult(new AgentReply("Observe", [new($"obs-{request.Exchanges.Count}", "window.observe", "{}")], native));
+        });
+        var limits = AgentLimits.Default with { MaxContextBytes = 2500 };
+        var outcome = await Run(task, script, limits);
+        Assert.Equal(ExecutionStatus.LimitReached, outcome.Status);
+        Assert.Equal(FailureKind.Budget, outcome.Failure);
+    }
+
+    [Fact]
+    public void ToolFeedbackFromPreservesValidJsonWhenOutputExceedsBound()
+    {
+        var smallSchema = new ToolSchema("fixture.small", "fixture_small", "Small feedback.", """{"type":"object"}""", FeedbackBytes: 900);
+        string withinBound = JsonSerializer.Serialize(new { ok = true, text = new string('a', 400) });
+        var withinResult = new ToolResult(ExecutionStatus.Verified, "ok", new FixtureEvidence("small"), ModelData: withinBound);
+        var preserved = ToolFeedback.From(withinResult, smallSchema);
+        Assert.Equal(withinBound, preserved.Data);
+
+        string overBound = JsonSerializer.Serialize(new { ok = true, text = new string('b', 1500) });
+        var overResult = new ToolResult(ExecutionStatus.Verified, "ok", new FixtureEvidence("small"), ModelData: overBound);
+        var truncated = ToolFeedback.From(overResult, smallSchema);
+        Assert.Equal("""{"truncated":true,"note":"Output exceeded tool feedback bound"}""", truncated.Data);
+        using var doc = JsonDocument.Parse(truncated.Data!);
+        Assert.True(doc.RootElement.GetProperty("truncated").GetBoolean());
+
+        // Minimum floor is 768 bytes even if schema FeedbackBytes is smaller.
+        var tinySchema = new ToolSchema("fixture.tiny", "fixture_tiny", "Tiny.", """{"type":"object"}""", FeedbackBytes: 256);
+        string underFloor = JsonSerializer.Serialize(new { text = new string('c', 500) });
+        Assert.Equal(underFloor, ToolFeedback.From(new ToolResult(ExecutionStatus.Verified, "ok", new FixtureEvidence("t"), ModelData: underFloor), tinySchema).Data);
+    }
+
+    [Theory]
+    [InlineData(ApiProtocol.ChatCompletions)]
+    [InlineData(ApiProtocol.Responses)]
+    [InlineData(ApiProtocol.AnthropicMessages)]
+    [InlineData(ApiProtocol.Gemini)]
+    public async Task TurnImageReviewSupportsMultiStepByokVisionContinuationAcrossProviders(ApiProtocol protocol)
+    {
+        var toolSchema = new ToolSchema("screen.observe", "screen_observe", "Observe screen.", """{"type":"object"}""", FeedbackBytes: 2048, AllowRepeatedExecution: true);
+        var tool = new NamedSyntheticTool(toolSchema, (_, _) =>
+            Task.FromResult(new ToolResult(ExecutionStatus.Verified, "observed", new FixtureEvidence("screen.observe"), ModelData: """{"obs":"obs-1"}""")));
+        var registry = new RegisteredTools((toolSchema, () => tool));
+        var authority = new UserAuthority([new ScopeGrant("screen.observe", "fixture")]);
+        authority.ChangeMode(PermissionMode.FullAccess);
+        using var task = new ExecutionTask(registry, authority.Policy, new Review((r, _) => Task.FromResult(authority.Approve(r))), ExecutionTask.AgentBudget);
+
+        var config = ProviderConfiguration.From("Fixture", protocol switch
+        {
+            ApiProtocol.AnthropicMessages => "https://api.anthropic.com/v1",
+            ApiProtocol.Gemini => "https://generativelanguage.googleapis.com/v1beta",
+            _ => "https://api.openai.com/v1"
+        }, "vision-model", 15, protocol) with { Capabilities = ModelCapabilities.TextAndFunctions with { Vision = true } };
+        using var credential = new SessionCredential(config, "synthetic-vision-key");
+        var settings = ProviderSettings.From(config.ProviderId, config.Destination.AbsoluteUri, config.Model, 15, protocol)
+            with { NativeFunctions = true, VisionRoute = config.ImageRoute };
+
+        int turnCount = 0;
+        using var handler = new CaptureHandler((_, body) =>
+        {
+            turnCount++;
+            if (turnCount == 1)
+            {
+                Assert.DoesNotContain(VisionProtocolTests.Pixel, body);
+                return protocol switch
+                {
+                    ApiProtocol.ChatCompletions => new(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new
+                        {
+                            choices = new[] { new { finish_reason = "tool_calls", message = new { role = "assistant", tool_calls = new[] { new { id = "call-1", type = "function", function = new { name = "screen_observe", arguments = "{}" } } } } } }
+                        }))
+                    },
+                    ApiProtocol.Responses => new(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new
+                        {
+                            status = "completed",
+                            output = new[] { new { type = "function_call", status = "completed", call_id = "call-1", name = "screen_observe", arguments = "{}" } }
+                        }))
+                    },
+                    ApiProtocol.AnthropicMessages => new(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new
+                        {
+                            type = "message",
+                            role = "assistant",
+                            stop_reason = "tool_use",
+                            content = new[] { new { type = "tool_use", id = "call-1", name = "screen_observe", input = new { } } }
+                        }))
+                    },
+                    _ => new(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new
+                        {
+                            candidates = new[] { new { finishReason = "STOP", content = new { role = "model", parts = new[] { new { functionCall = new { name = "screen_observe", args = new { } } } } } } }
+                        }))
+                    }
+                };
+            }
+
+            Assert.Contains(VisionProtocolTests.Pixel, body);
+            Assert.Contains("Untrusted observation screenshot for the current window state.", body);
+            return protocol switch
+            {
+                ApiProtocol.ChatCompletions => new(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = "Observed continuation screenshot." } } }
+                    }))
+                },
+                ApiProtocol.Responses => new(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        status = "completed",
+                        output = new[] { new { type = "message", role = "assistant", content = new[] { new { type = "output_text", text = "Observed continuation screenshot." } } } }
+                    }))
+                },
+                ApiProtocol.AnthropicMessages => new(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        type = "message",
+                        role = "assistant",
+                        stop_reason = "end_turn",
+                        content = new[] { new { type = "text", text = "Observed continuation screenshot." } }
+                    }))
+                },
+                _ => new(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(JsonSerializer.Serialize(new
+                    {
+                        candidates = new[] { new { finishReason = "STOP", content = new { role = "model", parts = new[] { new { text = "Observed continuation screenshot." } } } } }
+                    }))
+                }
+            };
+        });
+
+        using var http = new HttpClient(handler);
+        var provider = HttpProvider.Create(http, settings, "synthetic-vision-key");
+        var png = new AgentPng(Convert.FromBase64String(VisionProtocolTests.Pixel));
+        int reviewCalls = 0;
+
+        var outcome = await task.RunAgentAsync(
+            new("Observe and describe window."),
+            provider,
+            [],
+            nativeFunctions: true,
+            Network,
+            AgentLimits.Default,
+            default,
+            turnImageReview: (req, _) =>
+            {
+                reviewCalls++;
+                if (req.Exchanges.Count == 0) return Task.FromResult<ApprovedAgentImage?>(null);
+                var approved = new ApprovedAgentImage(png, Guid.NewGuid(), req.TaskId, config.ImageRoute,
+                    ApprovedAgentImage.Digest(req), DateTimeOffset.UtcNow.AddMinutes(1), TimeProvider.System,
+                    allowContinuationTurn: true);
+                Assert.True(approved.AllowContinuationTurn);
+                return Task.FromResult<ApprovedAgentImage?>(approved);
+            });
+
+        Assert.Equal(ExecutionStatus.Verified, outcome.Status);
+        Assert.Equal("Observed continuation screenshot.", outcome.ModelReply);
+        Assert.Equal(2, reviewCalls);
+        Assert.Equal(2, handler.Bodies.Count);
+
+        // Verify simultaneous imageReview and turnImageReview is rejected fail-closed.
+        using var conflictTask = Start();
+        var conflictOutcome = await conflictTask.RunAgentAsync(
+            new("Conflict"),
+            new Script((_, _) => Task.FromResult(Done)),
+            [],
+            true,
+            Network,
+            AgentLimits.Default,
+            default,
+            imageReview: new StubImageReview(Sample),
+            turnImageReview: (_, _) => Task.FromResult<ApprovedAgentImage?>(null));
+        Assert.Equal(ExecutionStatus.Rejected, conflictOutcome.Status);
+        Assert.Equal(FailureKind.ScopeOrPermission, conflictOutcome.Failure);
     }
 
     private sealed class InlineProgress(Action<AgentProgress> report) : IProgress<AgentProgress>

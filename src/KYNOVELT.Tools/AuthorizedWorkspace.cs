@@ -27,6 +27,8 @@ public sealed class AuthorizedWorkspace
             throw new RejectedRequest("Workspace folders require fixed local NTFS.");
         if (!internalArea)
         {
+            if (Root.Split('\\').Contains("AI_REFERENCES", StringComparer.OrdinalIgnoreCase))
+                throw new RejectedRequest("The owner's reference collection cannot be granted as a workspace.");
             string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (Within(profile, Root)) throw new RejectedRequest("Choose a specific workspace below the user profile.");
             foreach (string blocked in ProtectedRoots())
@@ -52,6 +54,8 @@ public sealed class AuthorizedWorkspace
     public string Resolve(string path, bool allowRoot = false)
     {
         if (allowRoot && path == ".") return Root;
+        if (ProjectIndexer.IsResearchPath(path))
+            throw new RejectedRequest("The owner's reference collection is outside the workspace tools.");
         var parts = path.Replace('/', '\\').Split('\\');
         if (parts.Length > 12 || path.Length == 0) throw new RejectedRequest("Workspace path depth exceeds the supported limit.");
         foreach (var part in parts)

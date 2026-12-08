@@ -75,15 +75,25 @@ internal sealed partial class WorkspaceViewModel
 
     public ObservableCollection<CommandCatalogEntry> CommandCatalogEntries { get; } = [];
     public ObservableCollection<ApplicationCatalogItem> ApplicationCatalogItems { get; } = [];
+    private string appFilter = "";
+    public string AppFilter
+    {
+        get => appFilter;
+        set { if (Set(ref appFilter, value)) Changed(nameof(VisibleApplications)); }
+    }
+    public IEnumerable<ApplicationCatalogItem> VisibleApplications => ApplicationCatalogItems.Where(a =>
+        a.Id.Contains(AppFilter.Trim(), StringComparison.OrdinalIgnoreCase) ||
+        a.DisplayName.Contains(AppFilter.Trim(), StringComparison.OrdinalIgnoreCase));
+
     public ObservableCollection<TrackedProcessSnapshot> TrackedProcesses { get; } = [];
 
     public Command ApprovePending { get; private set; } = null!;
     public Command DenyPending { get; private set; } = null!;
 
     public string IsolationLimitationsSummary =>
-        "Isolation limitations: Windows Job Object confinement provides session process limits and lifecycle cleanup only. It does not isolate filesystem, network, registry, or credential access.";
+        "A Windows Job Object limits process lifetime and count. It does not isolate files, network, registry or credentials.";
 
-    public string TerminalWorkingDirectoryLabel => ActiveWorkspace?.Root ?? "Session isolated root (chosen workspace or temporary root)";
+    public string TerminalWorkingDirectoryLabel => ActiveWorkspace?.Root ?? "Temporary session workspace";
     public string TerminalNotice { get => terminalNotice; private set => Set(ref terminalNotice, value); }
     public bool CanConfigureTerminal => Editable && !stopped;
     public bool CanShareTerminalOutput => CanConfigureTerminal && allowTerminalExecution;
@@ -101,6 +111,10 @@ internal sealed partial class WorkspaceViewModel
                 Changed(nameof(ShareTerminalOutput));
             }
             Changed(nameof(CanShareTerminalOutput));
+            Changed(nameof(DevToolchainCapabilityLabel));
+            Changed(nameof(HasAnyDevCapability));
+            Changed(nameof(ActiveScopeSummary));
+            Changed(nameof(HasActiveScopes));
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -151,7 +165,7 @@ internal sealed partial class WorkspaceViewModel
         selectedProcess?.ExitCode is { } code ? code.ToString() : "Running / n/a";
 
     public string SelectedProcessJobStatus =>
-        selectedProcess == null ? "" : selectedProcess.InJobObject ? "Confined in session Job Object" : "Not in Job Object";
+        selectedProcess == null ? "" : selectedProcess.InJobObject ? "In session Job Object (lifecycle only)" : "Not in Job Object";
 
     public string SelectedProcessStdoutHeader => FormatStreamHeader("Stdout",
         selectedProcess?.StdoutBytes ?? 0,
@@ -213,6 +227,7 @@ internal sealed partial class WorkspaceViewModel
         ApplicationCatalogItems.Clear();
         foreach (var entry in applicationCatalog.Entries)
             ApplicationCatalogItems.Add(new ApplicationCatalogItem(entry, SetApplicationApproval, () => CanConfigureTerminal));
+        Changed(nameof(VisibleApplications));
     }
 
     private bool SetApplicationApproval(string appId, bool approved)
@@ -221,7 +236,9 @@ internal sealed partial class WorkspaceViewModel
         try
         {
             TerminalNotice = "";
-            return applicationCatalog.SetApproval(appId, approved);
+            var updated = applicationCatalog.SetApproval(appId, approved);
+            if (updated && !approved && enrolledWindows.Any(w => !w.Identity.BuiltIn)) RevokeDesktopWindows();
+            return updated;
         }
         catch (RejectedRequest ex)
         {

@@ -21,13 +21,14 @@ public sealed partial class FilesystemTool : ITool
     public ToolSchema Schema => spec.Schema;
     public Risk Risk => spec.Risk;
     public static RegisteredTools Register(AuthorizedWorkspace scope, RecoveryJournal? journal = null,
-        string? approvedReadDestination = null, Func<string, bool>? knownCredential = null, bool includeArchives = false)
+        string? approvedReadDestination = null, Func<string, bool>? knownCredential = null, bool includeArchives = false, bool includeManifestValidation = false)
     {
         if (journal != null && (AuthorizedWorkspace.Within(journal.Root, scope.Root) ||
                                 AuthorizedWorkspace.Within(scope.Root, journal.Root)))
             throw new ArgumentException("Recovery storage and the model workspace must be disjoint.", nameof(journal));
         return new(Specs.Where(s => (!s.Write || scope.Writable) && (!s.Journal || journal != null) &&
                 (s.Schema.Name != "file.read" || approvedReadDestination != null) &&
+                (includeManifestValidation || s.Schema.Name != "file.validate_manifest") &&
                 (includeArchives || !s.Schema.Name.StartsWith("archive.", StringComparison.Ordinal)))
             .Select(s => (s.Schema, (Func<ITool>)(() => new FilesystemTool(scope, journal, s, approvedReadDestination,
                 knownCredential ?? (_ => false))))).ToArray());
@@ -52,6 +53,7 @@ public sealed partial class FilesystemTool : ITool
         Declare("file.create", "Create one new UTF-8 text file. fileName is workspace-relative.", Risk.Routine, true, false, new("fileName"), Content),
         Declare("file.read", "Read a bounded text page. Explicitly asks to share that page with the active provider.", Risk.HighImpact, false, false,
             PathArg, new("startLine", "integer", false), new("lineCount", "integer", false)),
+        Declare("file.validate_manifest", "Check JSON or MSBuild XML syntax in a bounded local file. Returns a syntax verdict without evaluating the project or sharing file content.", Risk.Routine, false, false, PathArg),
         Declare("file.metadata", "Inspect an authorized file. Returns byte count, modification time and SHA-256 for bounded plain files.", Risk.Routine, false, false, PathArg),
         Declare("file.search", "Search bounded workspace filenames. Use . for the selected root.", Risk.Routine, false, false,
             PathArg, new("name", Required: false), new("extension", Required: false), new("depth", "integer", false),
@@ -63,7 +65,7 @@ public sealed partial class FilesystemTool : ITool
         Declare("file.rename", "Rename one file in its existing parent. Destination is workspace-relative.", Risk.Sensitive, true, true, PathArg, To),
         Declare("file.trash", "Move a file into protected recoverable storage. Requires explicit review.", Risk.HighImpact, true, true, PathArg),
         Declare("directory.create", "Create one new directory whose parent exists.", Risk.Routine, true, false, PathArg),
-        Declare("directory.list", "List the immediate entries of an authorized folder. Use . for the selected root.", Risk.Routine, false, false,
+        Declare("directory.list", "List the immediate entries of an authorized folder. Use . for the selected root. Limit is optional, from 1 to 30 (default 20).", Risk.Routine, false, false,
             PathArg, new("limit", "integer", false)),
         Declare("directory.copy", "Copy a bounded tree to an unoccupied workspace-relative destination.", Risk.Sensitive, true, false, PathArg, To),
         Declare("directory.move", "Move a bounded directory tree within the workspace.", Risk.Sensitive, true, true, PathArg, To),
@@ -151,7 +153,14 @@ public sealed partial class FilesystemTool : ITool
             {
                 using var entry = Open(parent, source, directory, WindowsEntries.Read, FileShare.Read);
                 sourceInfo = EntryLease.Check(entry, source, directory);
-                if (name == "file.read" && sourceInfo.Length <= EntryContent.MaxTextFile)
+                if (name == "file.validate_manifest")
+                {
+                    WindowsEntries.RequireDefaultStream(entry);
+                    ManifestSyntax.RequireSupported(source);
+                    if (sourceInfo.Length > EntryContent.MaxTextFile) throw new RejectedRequest("Manifest exceeds the 256 KiB syntax-check limit.");
+                    preview += "\nCheck syntax locally without evaluating the project or sharing its contents.";
+                }
+                if ((name == "file.read" || name == "file.validate_manifest") && sourceInfo.Length <= EntryContent.MaxTextFile)
                     fingerprint = EntryContent.Hash(EntryContent.Read(entry, EntryContent.MaxTextFile, token));
                 if (!listing && (spec.Write || name == "archive.inspect"))
                 {

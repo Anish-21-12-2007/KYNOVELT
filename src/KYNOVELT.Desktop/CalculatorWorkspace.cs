@@ -9,8 +9,8 @@ internal sealed class CalculatorTool(CalculatorWindows target, GraphicalWorker w
 {
     private sealed record Calculation(CalculatorObservation State, string[] Buttons, int Expected, string Expression);
     internal static readonly ToolSchema Definition = new("ui.calculate", "ui_calculate",
-        "Perform one integer addition, subtraction or multiplication in the authorized Windows Calculator. Replaces its current entry.",
-        """{"type":"object","properties":{"left":{"type":"integer","minimum":0,"maximum":99},"operation":{"type":"string","enum":["add","subtract","multiply"]},"right":{"type":"integer","minimum":0,"maximum":99}},"required":["left","operation","right"],"additionalProperties":false}""");
+        "Perform one integer addition, subtraction, multiplication or exact division in the authorized Windows Calculator. Replaces its current entry.",
+        """{"type":"object","properties":{"left":{"type":"integer","minimum":0,"maximum":99},"operation":{"type":"string","enum":["add","subtract","multiply","divide"]},"right":{"type":"integer","minimum":0,"maximum":99}},"required":["left","operation","right"],"additionalProperties":false}""");
 
     public ToolSchema Schema => Definition;
     public Risk Risk => Risk.Sensitive;
@@ -25,6 +25,7 @@ internal sealed class CalculatorTool(CalculatorWindows target, GraphicalWorker w
             "add" => ("plusButton", "+", left + right),
             "subtract" => ("minusButton", "−", left - right),
             "multiply" => ("multiplyButton", "×", left * right),
+            "divide" => ("divideButton", "÷", left / right),
             _ => throw new RejectedRequest("Unsupported Calculator operation.")
         };
 
@@ -51,8 +52,10 @@ internal sealed class CalculatorTool(CalculatorWindows target, GraphicalWorker w
                 !keys.TryGetProperty("left", out var left) || left.ValueKind != JsonValueKind.Number || !left.TryGetInt32(out int a) || a is < 0 or > 99 ||
                 !keys.TryGetProperty("right", out var right) || right.ValueKind != JsonValueKind.Number || !right.TryGetInt32(out int b) || b is < 0 or > 99 ||
                 !keys.TryGetProperty("operation", out var operation) || operation.ValueKind != JsonValueKind.String ||
-                operation.GetString() is not ("add" or "subtract" or "multiply"))
-                throw new RejectedRequest("Use add, subtract or multiply with two integers from 0 to 99.");
+                operation.GetString() is not ("add" or "subtract" or "multiply" or "divide"))
+                throw new RejectedRequest("Use add, subtract, multiply or divide with two integers from 0 to 99.");
+            if (operation.GetString() == "divide" && (b == 0 || a % b != 0))
+                throw new RejectedRequest("Division requires a nonzero divisor and an exact integer result.");
             return (a, operation.GetString()!, b);
         }
         catch (JsonException) { throw new RejectedRequest("Calculator arguments must be an exact JSON object."); }

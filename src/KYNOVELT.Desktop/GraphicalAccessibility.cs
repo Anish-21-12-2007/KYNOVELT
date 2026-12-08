@@ -9,8 +9,28 @@ using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
 
+internal readonly struct ThreadDpiScope : IDisposable
+{
+    private readonly nint prior;
+
+    public ThreadDpiScope()
+    {
+        prior = SetThreadDpiAwarenessContext(new nint(-4));
+    }
+
+    public void Dispose()
+    {
+        if (prior != 0) SetThreadDpiAwarenessContext(prior);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint SetThreadDpiAwarenessContext(nint dpiContext);
+}
+
 internal sealed partial class GraphicalWindows
 {
+    internal const int MaxRawWidth = 3840;
+    internal const int MaxRawHeight = 2160;
     private sealed record Element(UiNode Node, object? Pattern);
     private const int MaxDepth = 8;
     private const int MaxElements = 96;
@@ -33,6 +53,7 @@ internal sealed partial class GraphicalWindows
 
     private IReadOnlyList<Element> Observe(UiWindow window, CancellationToken token)
     {
+        using var dpiScope = new ThreadDpiScope();
         token.ThrowIfCancellationRequested();
         RequireWindow(window);
         var root = AutomationElement.FromHandle((nint)window.Handle);
@@ -136,6 +157,7 @@ internal sealed partial class GraphicalWindows
 
     public UiReadback Apply(UiWindow window, UiNode expected, string? text, int? position, Action beforeEffect, CancellationToken token)
     {
+        using var dpiScope = new ThreadDpiScope();
         var tree = Observe(window, token);
         var target = tree.SingleOrDefault(e => e.Node.Id == expected.Id);
         if (target == null || target.Node != expected || !target.Node.Enabled || target.Node.Offscreen)
@@ -186,17 +208,18 @@ internal sealed partial class GraphicalWindows
         token.ThrowIfCancellationRequested();
         change();
 
+        // Fresh UIA readback can lag the WPF dispatcher after a successful ValuePattern action.
+        // Re-observe within the existing worker deadline. Never repeat the effect.
         var wait = Stopwatch.StartNew();
         string? verificationRuntime = tree.SingleOrDefault(e => e.Node.Id == verifyId)?.Node.Runtime;
         do
         {
             var observed = Observe(window, token).SingleOrDefault(e => e.Node.Id == verifyId && e.Node.Runtime == verificationRuntime);
-            if (observed != null && (expected.Effect == UiEffect.SetValue
-                ? observed.Pattern is ValuePattern readback && readback.Current.Value == text
-                : Matches(observed.Node.Stamp)))
+            // Observe reads the value from a newly resolved element and fingerprints that exact sample.
+            if (observed != null && Matches(observed.Node.Stamp))
                 return new UiReadback($"Verified {expected.Name} · {observed.Node.DisplayState}", "Separate UI Automation state read-back", true);
             if (token.WaitHandle.WaitOne(35)) token.ThrowIfCancellationRequested();
-        } while (wait.Elapsed < TimeSpan.FromMilliseconds(700));
+        } while (wait.Elapsed < TimeSpan.FromMilliseconds(1600));
         return new UiReadback("Windows accepted the action but the expected practice state was not verified.", "UI Automation state read-back", false);
     }
 
@@ -204,14 +227,18 @@ internal sealed partial class GraphicalWindows
         int.TryParse(tree.SingleOrDefault(value => value.Node.Id == "practice-counter")?.Node.Stamp, out int count)
             ? count : throw new RejectedRequest("The practice counter is unavailable.");
 
-    public UiPixels Capture(UiWindow window, CancellationToken token)
+    public UiPixels Capture(UiWindow window, CancellationToken token) =>
+        CaptureClient(() => CaptureGeometry(window), token);
+
+    internal static UiPixels CaptureClient(Func<UiCaptureGeometry> geometry, CancellationToken token)
     {
+        using var dpiScope = new ThreadDpiScope();
         token.ThrowIfCancellationRequested();
-        var actual = CaptureGeometry(window);
+        var actual = geometry();
         nint hwnd = (nint)actual.Window.Handle;
         int width = actual.Width, height = actual.Height;
-        if (width is < 1 or > 1600 || height is < 1 or > 1000)
-            throw new RejectedRequest("The practice client area exceeds 1600 × 1000 capture limits.");
+        if (width is < 1 or > MaxRawWidth || height is < 1 or > MaxRawHeight)
+            throw new RejectedRequest($"The client area exceeds the {MaxRawWidth} × {MaxRawHeight} capture limit.");
 
         nint dc = CreateCompatibleDC(0), bitmap = 0, previous = 0;
         if (dc == 0) throw new RejectedRequest("Windows could not allocate a local capture surface.");
@@ -222,15 +249,26 @@ internal sealed partial class GraphicalWindows
             if (bitmap == 0 || bits == 0 || (previous = SelectObject(dc, bitmap)) is 0 or -1)
                 throw new RejectedRequest("Windows could not allocate the bounded bitmap.");
             token.ThrowIfCancellationRequested();
-            RequireWindow(window);
-            if (!PrintWindow(hwnd, dc, 1)) throw new RejectedRequest("Windows did not render the authorized client area.");
+            if (actual != geometry()) throw new RejectedRequest("The authorized window changed before capture.");
+            bool rendered = PrintWindow(hwnd, dc, 1);
+            byte[] buffer = new byte[checked(width * height * 4)];
+            if (rendered) Marshal.Copy(bits, buffer, 0, buffer.Length);
+            if (!rendered || !HasColorVariation(buffer))
+            {
+                if (!PrintWindow(hwnd, dc, 3))
+                {
+                    if (!rendered) throw new RejectedRequest("Windows did not render the authorized client area.");
+                }
+                else
+                {
+                    Marshal.Copy(bits, buffer, 0, buffer.Length);
+                }
+            }
             token.ThrowIfCancellationRequested();
-            var verified = CaptureGeometry(window);
+            var verified = geometry();
             if (actual != verified)
                 throw new RejectedRequest("Window geometry, protection or DPI changed during capture.");
-            byte[] buffer = new byte[checked(width * height * 4)];
-            Marshal.Copy(bits, buffer, 0, buffer.Length);
-            if (!HasColorVariation(buffer)) throw new RejectedRequest("Windows returned a blank practice capture.");
+            if (!HasColorVariation(buffer)) throw new RejectedRequest("Windows returned a blank capture.");
             return new UiPixels(width, height, verified.Window.Dpi, buffer, verified);
         }
         finally
@@ -241,15 +279,24 @@ internal sealed partial class GraphicalWindows
         }
     }
 
-    public UiCaptureGeometry CaptureGeometry(UiWindow window)
+    public UiCaptureGeometry CaptureGeometry(UiWindow window) => DescribeClient(RequireWindow(window));
+
+    internal static UiCaptureGeometry DescribeClient(UiWindow actual)
     {
-        var actual = RequireWindow(window);
+        using var dpiScope = new ThreadDpiScope();
         nint hwnd = (nint)actual.Handle;
         var origin = new ClientPoint();
         if (!GetWindowDisplayAffinity(hwnd, out uint affinity) || affinity != 0 || !GetClientRect(hwnd, out Rect area) ||
             !ClientToScreen(hwnd, ref origin))
             throw new RejectedRequest("Windows cannot confirm that this window supports local capture.");
-        return new UiCaptureGeometry(actual with { Foreground = false }, origin.X, origin.Y, area.Right - area.Left, area.Bottom - area.Top);
+        nint monitor = MonitorFromWindow(hwnd, 2);
+        var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>(), Device = "" };
+        if (monitor == 0 || !GetMonitorInfoW(monitor, ref monitorInfo))
+            throw new RejectedRequest("Windows cannot confirm the monitor bounds for this window.");
+        uint dpi = GetDpiForWindow(hwnd);
+        var window = dpi > 0 && dpi != actual.Dpi ? actual with { Foreground = false, Dpi = (int)dpi } : actual with { Foreground = false };
+        return new UiCaptureGeometry(window, origin.X, origin.Y, area.Right - area.Left, area.Bottom - area.Top,
+            monitor.ToInt64(), monitorInfo.Monitor.Left, monitorInfo.Monitor.Top, monitorInfo.Monitor.Right, monitorInfo.Monitor.Bottom);
     }
 
     private static bool HasColorVariation(byte[] pixels)

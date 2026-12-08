@@ -485,10 +485,18 @@ public partial class WorkspaceTests
             input.TrySetResult(request.Objective);
             return Task.FromResult(new AgentReply("Checked the synthetic task.", []));
         }));
+        using var host = new SettingsCaptureWindow(new MainWindow(vm) { ShowInTaskbar = false, ShowActivated = false });
+        host.Window.Show();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        IEnumerable<WorkWindow> Bars() => Application.Current.Windows.OfType<WorkWindow>().Where(w => w.DataContext == vm && w.IsVisible);
+        Assert.Empty(Bars());
         vm.ComputerUseEnabled = true;
-        vm.Work.Execute(null);
-        var window = new WorkWindow { DataContext = vm, Width = 390 };
-        window.Show();
+        var window = Assert.Single(Bars());
+        Assert.False(window.Topmost);
+        window.Width = 390;
+        host.Window.WindowState = WindowState.Minimized;
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Same(window, Assert.Single(Bars()));
         try
         {
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -496,6 +504,9 @@ public partial class WorkspaceTests
             var editor = Assert.IsType<TextBox>(window.FindName("TaskInput"));
             var submit = Assert.IsType<Button>(window.FindName("SubmitTaskButton"));
             Assert.False(submit.IsEnabled);
+            Assert.True(window.Topmost);
+            vm.Settings.Execute(null);
+            vm.Input = "Independent main-window draft";
             editor.Text = "Check the floating Work fixture.";
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Assert.True(submit.IsVisible && submit.IsEnabled);
@@ -504,7 +515,67 @@ public partial class WorkspaceTests
             Assert.Equal("Check the floating Work fixture.", await input.Task.WaitAsync(TimeSpan.FromSeconds(5)));
             for (int attempts = 0; vm.Busy && attempts < 100; attempts++) await Task.Delay(10);
             Assert.Equal("ConversationalReply", vm.Inspected!.State);
+            Assert.Equal("Independent main-window draft", vm.Input);
+            host.Window.WindowState = WindowState.Normal;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Same(window, Assert.Single(Bars()));
+            Assert.False(window.Topmost);
             vm.Chat.Execute(null);
+            vm.OpenFloatingWork.Execute(null);
+            Assert.Same(window, Assert.Single(Bars()));
+            var pendingSummary = Assert.IsType<TextBlock>(window.FindName("PendingReviewText"));
+            var reviewButton = Assert.IsType<Button>(window.FindName("ReviewPendingButton"));
+            Assert.False(pendingSummary.IsVisible);
+            Assert.False(reviewButton.IsVisible);
+
+            // Submit a tool action while minimized and verify the floating Work bar surfaces pending review and restores MainWindow.
+            var reviewProvider = new AgentFixture((request, _) =>
+                Task.FromResult(request.Exchanges.Count == 0
+                    ? ActionReply("file.create", new { fileName = "bar-reviewed.txt", content = "via-bar" }, 0)
+                    : new AgentReply("Done.", [])));
+            var barRoot = Directory.CreateTempSubdirectory("KYNOVELT-bar-review-");
+            try
+            {
+                await using var reviewVm = AgentDesktop(reviewProvider);
+                reviewVm.ComputerUseEnabled = true;
+                Assert.True(reviewVm.GrantWorkspace(barRoot.FullName, true));
+                using var reviewHost = new SettingsCaptureWindow(new MainWindow(reviewVm) { ShowInTaskbar = false, ShowActivated = false });
+                reviewHost.Window.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                var reviewBar = Assert.Single(Application.Current.Windows.OfType<WorkWindow>(), w => w.DataContext == reviewVm && w.IsVisible);
+                try
+                {
+                    reviewHost.Window.WindowState = WindowState.Minimized;
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    reviewVm.BarInput = "Create bar-reviewed.txt";
+                    var running = reviewVm.SubmitBarAsync();
+                    await WaitForReview(reviewVm);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+                    var barSummary = Assert.IsType<TextBlock>(reviewBar.FindName("PendingReviewText"));
+                    var barButton = Assert.IsType<Button>(reviewBar.FindName("ReviewPendingButton"));
+                    Assert.True(barSummary.IsVisible);
+                    Assert.True(barButton.IsVisible);
+                    Assert.Contains("file.create", barSummary.Text);
+                    Assert.Contains("bar-reviewed.txt", barSummary.Text);
+
+                    barButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Assert.Equal(WindowState.Normal, reviewHost.Window.WindowState);
+                    Assert.Equal(WindowPresentationState.Foreground, reviewVm.PresentationState);
+                    Assert.False(reviewBar.IsVisible);
+                    Assert.True(reviewVm.Decide(reviewVm.Pending, true));
+                    await running;
+                    Assert.Equal("via-bar", File.ReadAllText(Path.Combine(barRoot.FullName, "bar-reviewed.txt")));
+                }
+                finally { reviewBar.Close(); }
+            }
+            finally { barRoot.Delete(true); }
+
+            editor.Text = "Another bar task";
+            Assert.True(submit.Command.CanExecute(null));
+            vm.ComputerUseEnabled = false;
+            Assert.Empty(Bars());
             Assert.False(submit.Command.CanExecute(null));
         }
         finally { window.Close(); }
@@ -585,11 +656,13 @@ public partial class WorkspaceTests
                 await VerifyAndCaptureTask13C2Async(app);
             await VerifyAndCaptureTerminalWorkspace(app, captureScreenshots);
             await ProjectWorkspaceTests.VerifyAndCaptureProjectsWorkspace(app, captureScreenshots);
+            await ProjectWorkspaceTests.VerifyEditorRenderingAsync(Environment.GetEnvironmentVariable("KYNOVELT_TEST_EDITOR_CAPTURE_DIRECTORY"));
             await VerifyAndCaptureBackgroundSettingsAsync(app, captureBackground);
             if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CALCULATOR") == "1")
                 await VerifyAndCaptureCalculatorWorkspaceAsync(app);
             await VerifyAndCaptureCodexWorkspace(app, captureCodex);
             await VerifyAndCaptureCodexPatchReviewAsync(captureCodex);
+            await HudWorkspaceTests.VerifyAndCaptureHudViewsAsync(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_HUD_CAPTURE_DIRECTORY"));
             await VerifyAndCaptureGraphicalWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_GRAPHICAL") == "1");
             await VerifyAndCaptureVisionWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_VISION") == "1");
             if (captureScreenshots)
@@ -601,5 +674,5 @@ public partial class WorkspaceTests
             }
         }
         finally { app.Shutdown(); }
-    }, timeoutSeconds: Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CALCULATOR") == "1" ? 60 : 40);
+    }, timeoutSeconds: 65);
 }

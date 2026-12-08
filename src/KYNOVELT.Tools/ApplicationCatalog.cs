@@ -89,10 +89,21 @@ public sealed partial class ApplicationCatalog
             .ToArray();
     }
 
-    private static string NormalizeName(string? value) =>
-        new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+    private static string NormalizeName(string? value)
+    {
+        string name = new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+        return name switch
+        {
+            "VSCODE" => "VISUALSTUDIOCODE",
+            "GOOGLECHROME" => "CHROME",
+            "CLAUDECLI" => "CLAUDECODE",
+            _ => name
+        };
+    }
 
-    public bool SetApproval(string appId, bool approved)
+    public bool SetApproval(string appId, bool approved) => SetApproval(appId, approved, allowArguments: null);
+
+    public bool SetApproval(string appId, bool approved, bool? allowArguments)
     {
         if (string.IsNullOrWhiteSpace(appId)) return false;
         string trimmed = appId.Trim();
@@ -103,7 +114,13 @@ public sealed partial class ApplicationCatalog
             var current = entries[idx];
             if (approved && !current.Available)
                 throw new RejectedRequest($"Application '{current.DisplayName}' is not available on this machine.");
-            entries[idx] = current with { ApprovedByUser = approved };
+            if (approved && allowArguments == true && !current.AllowArguments)
+                throw new RejectedRequest("Approving an application cannot grant arguments to a launch-only entry.");
+            entries[idx] = current with
+            {
+                ApprovedByUser = approved,
+                AllowArguments = current.AllowArguments && allowArguments != false
+            };
             return true;
         }
     }

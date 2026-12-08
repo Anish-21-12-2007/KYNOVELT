@@ -36,10 +36,16 @@ internal sealed record Message(string Author, string Text)
 {
     public string Time { get; init; } = DateTime.Now.ToString("HH:mm");
     public ConversationRole? ContextRole { get; init; }
+    public string? ContextSummary { get; init; }
+    public bool IsUser => string.Equals(Author, "You", StringComparison.Ordinal);
+    public bool IsModel => Author.EndsWith(" · model", StringComparison.Ordinal);
+    public bool IsExecution => !IsUser && !IsModel;
 }
 internal sealed class ThreadItem : Observable
 {
     private string title = "New conversation";
+    public AgentSession Session { get; init; } = new();
+    public string BarDraft { get; set; } = "";
     public string Title { get => title; set => Set(ref title, value); }
     public ObservableCollection<Message> Messages { get; } = [];
     public ObservableCollection<RunItem> Runs { get; } = [];
@@ -50,6 +56,8 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
 {
     public string Title { get; } = title;
     public string Model { get; } = model;
+    public string Plan { get; init; } = "";
+    public bool HasPlan => Plan.Length != 0;
     public Guid Id { get; } = id;
     public string Time { get; init; } = DateTime.Now.ToString("HH:mm");
     public DateTimeOffset? Started { get; init; } = DateTimeOffset.UtcNow;
@@ -68,7 +76,21 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
     }
     private string state = "Requesting provider", detail = "", evidence = "", proposal = "";
     public string State { get => state; set { if (Set(ref state, value)) Changed(nameof(DisplayState)); } }
-    public string DisplayState => Describe(State);
+    private ObjectiveState? objectiveStatus;
+    public ObjectiveState? ObjectiveStatus
+    {
+        get => objectiveStatus;
+        set { if (Set(ref objectiveStatus, value)) Changed(nameof(DisplayState)); }
+    }
+    public string DisplayState => ObjectiveStatus switch
+    {
+        ObjectiveState.PartiallyCompleted => "Partially completed",
+        ObjectiveState.Completed => "Objective verified",
+        ObjectiveState.Blocked => "Blocked",
+        ObjectiveState.Failed when State is "Verified" or "CompletedWithFailures" => "Objective failed",
+        ObjectiveState.Unverified => "Objective unverified",
+        _ => Describe(State)
+    };
     public static string Describe(string value) => value switch
     {
         "AwaitingApproval" => "Awaiting approval",
@@ -112,7 +134,22 @@ internal sealed class ActionCard(Guid id, string name) : Observable
     public Guid Id { get; } = id;
     public string Name { get; } = name;
     public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
-    public string State { get => state; set => Set(ref state, value); }
+    public string State
+    {
+        get => state;
+        set
+        {
+            if (Set(ref state, value))
+            {
+                Changed(nameof(IsVerified));
+                Changed(nameof(IsFailed));
+                Changed(nameof(IsAwaitingApproval));
+            }
+        }
+    }
+    public bool IsVerified => State is "Verified" or "Completed" or "Answered" or "Action verified";
+    public bool IsFailed => State is "Failed" or "Denied" or "Rejected" or "Cancelled" or "Blocked" or "File operation failed" or "Execution failed" or "Approval timed out";
+    public bool IsAwaitingApproval => State is "Awaiting approval" or "AwaitingApproval";
     public string Target { get => target; set => Set(ref target, value); }
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string Evidence { get => evidence; set => Set(ref evidence, value); }
@@ -218,11 +255,13 @@ internal interface IDesktopConnection : IAiProvider, IDisposable
 {
     Task CheckAsync(CancellationToken token);
 }
-internal sealed class DesktopConnection(ProviderConnection connection) : IDesktopConnection, IAgentProvider
+internal sealed class DesktopConnection(ProviderConnection connection) : IDesktopConnection, IStreamingAgentProvider
 {
     public Task<ProviderReply> RequestAsync(string text, CancellationToken token) => connection.RequestAsync(text, token);
     public Task CheckAsync(CancellationToken token) => connection.CheckConnectionAsync(token);
     public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken token) => connection.ContinueAsync(request, token);
+    public Task<AgentReply> ContinueStreamingAsync(AgentRequest request, Action<ProviderTextDelta> onDelta, CancellationToken token) =>
+        connection.ContinueStreamingAsync(request, onDelta, token);
     public void Dispose() => connection.Dispose();
 }
 internal sealed class SessionProfile : IDisposable
@@ -295,6 +334,13 @@ internal sealed class ProjectContextSelectionItem : Observable
     {
         get => endLine;
         set { if (Set(ref endLine, Math.Max(StartLine, value))) onChanged(); }
+    }
+
+    internal void RestoreSelection(int first, int last)
+    {
+        startLine = first;
+        endLine = last;
+        isSelected = true;
     }
 }
 

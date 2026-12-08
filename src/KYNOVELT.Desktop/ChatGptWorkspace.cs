@@ -61,6 +61,7 @@ internal sealed partial class WorkspaceViewModel
         {
             if (!Editable || chatGptModel == value) return;
             chatGptModel = value;
+            SyncReasoningEffortFromModel(value?.SupportedEfforts, value?.DefaultEffort);
             Refresh();
         }
     }
@@ -209,6 +210,7 @@ internal sealed partial class WorkspaceViewModel
             ResetPlanModel();
             foreach (var model in models) ChatGptModels.Add(model);
             chatGptModel = ChatGptModels.FirstOrDefault();
+            SyncReasoningEffortFromModel(chatGptModel?.SupportedEfforts, chatGptModel?.DefaultEffort);
             chatGptOAuth.Diagnostics.Picker(ChatGptModels.Count, chatGptModel != null);
             selected.VerifiedModel = null;
             if (ChatGptModels.Count > 0)
@@ -242,9 +244,9 @@ internal sealed partial class WorkspaceViewModel
         if (!WriteLocal(Snapshot() with { ActiveProfile = null })) return;
         RemovePlanProfile();
         var config = ProviderConfiguration.From("ChatGPT plan", ChatGptOAuth.Resource, model.Slug, 120, ApiProtocol.Responses)
-            with { Capabilities = new(true, EnableChatGptTools, []) };
+            with { Capabilities = new(true, EnableChatGptTools, []) { Vision = model.SupportsVision } };
         var runtime = new SavedProfile(Guid.NewGuid(), "ChatGPT plan", ProviderKind.Custom, config, false);
-        chatGptProfile = new(runtime, null, null, PlanConnection(selected, model));
+        chatGptProfile = new(runtime, null, null, PlanConnection(selected, model, config.ImageRoute));
         chatGptProfile.Status = selected.StateLabel;
         Profiles.Add(chatGptProfile);
         profile = chatGptProfile;
@@ -252,7 +254,7 @@ internal sealed partial class WorkspaceViewModel
         Refresh();
     }
 
-    private ChatGptConnection PlanConnection(ChatGptRegistration selected, ChatGptModel model) =>
+    private ChatGptConnection PlanConnection(ChatGptRegistration selected, ChatGptModel model, ImageRoute? imageRoute = null) =>
         new(selected, model, chatGptPlan,
             (action, token) => ExecuteWithChatGptRefreshAsync(selected, action, token),
             (status, failure) => ui.InvokeAsync(() =>
@@ -270,7 +272,8 @@ internal sealed partial class WorkspaceViewModel
                 Changed(nameof(CanRefreshChatGpt));
                 Changed(nameof(CanSelectChatGptModel));
                 Changed(nameof(CanUseChatGpt));
-            }).Task);
+            }).Task,
+            imageRoute ?? ChatGptPlanClient.CreateImageRoute(model.Slug));
 
     private async Task<T> ExecuteWithChatGptRefreshAsync<T>(
         ChatGptRegistration selected,

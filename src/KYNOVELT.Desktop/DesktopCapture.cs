@@ -1,0 +1,140 @@
+using System.Diagnostics;
+using System.Windows.Automation;
+using KYNOVELT.Core;
+using KYNOVELT.Tools;
+
+namespace KYNOVELT.Desktop;
+
+internal sealed partial class DesktopTarget
+{
+    internal UiCaptureGeometry VisualGeometry() => DescribeVisualGeometry().Capture;
+
+    private (UiCaptureGeometry Capture, DesktopDisplayGeometry Display) DescribeVisualGeometry()
+    {
+        using var dpiScope = new ThreadDpiScope();
+        var g = Require();
+        nint surface = g.ActivePopupHandle != 0 ? g.ActivePopupHandle : Identity.Handle;
+        var display = g.Coordinates!;
+        var capture = GraphicalWindows.DescribeClient(new UiWindow(surface, Identity.Pid, Identity.Started, Identity.Image,
+            Id, Identity.Application, Class(surface), display.WindowDpi,
+            $"{g.Left},{g.Top},{g.Right},{g.Bottom} · {g.Document}", g.Monitor.ToString(), false));
+        if (!display.Matches(capture))
+            throw new RejectedRequest("Window or display geometry changed during capture. Observe again.");
+        return (capture, display);
+    }
+
+    internal UiPixels CaptureMasked(CancellationToken token)
+    {
+        using var dpiScope = new ThreadDpiScope();
+        // Raw UIA can temporarily include an HWND from a disappearing surface. A fresh
+        // attempt must pass the complete ownership and masking checks before pixels leave here.
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try { return CaptureValidatedFrame(token); }
+            catch (UnboundCaptureControl) when (attempt == 0)
+            {
+                if (token.WaitHandle.WaitOne(120)) token.ThrowIfCancellationRequested();
+            }
+            catch (UnboundCaptureControl)
+            {
+                throw new RejectedRequest("Windows could not confirm this control is safe to capture.");
+            }
+        }
+    }
+
+    private sealed class UnboundCaptureControl : Exception;
+
+    private UiPixels CaptureValidatedFrame(CancellationToken token)
+    {
+        var (geometry, display) = DescribeVisualGeometry();
+        var masks = CaptureMasks(geometry, token);
+        var pixels = GraphicalWindows.CaptureClient(() =>
+        {
+            var (current, currentDisplay) = DescribeVisualGeometry();
+            if (currentDisplay != display)
+                throw new RejectedRequest("Display geometry changed during capture. Observe again.");
+            return current;
+        }, token);
+        try
+        {
+            if (pixels.Geometry != geometry || !CaptureMasks(geometry, token).SequenceEqual(masks) ||
+                Require().Coordinates != display)
+                throw new RejectedRequest("The protected regions changed during capture.");
+            foreach (var (left, top, right, bottom) in masks)
+            {
+                for (int y = top; y < bottom; y++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    pixels.Bgr32.AsSpan((y * pixels.Width + left) * 4, (right - left) * 4).Fill(78);
+                }
+            }
+            return pixels;
+        }
+        catch { Array.Clear(pixels.Bgr32); throw; }
+    }
+
+    private List<(int Left, int Top, int Right, int Bottom)> CaptureMasks(UiCaptureGeometry g, CancellationToken token)
+    {
+        using var dpiScope = new ThreadDpiScope();
+        var masks = new List<(int, int, int, int)>();
+        var watch = Stopwatch.StartNew();
+        var walker = TreeWalker.RawViewWalker;
+        nint surfaceRoot = (nint)g.Window.Handle;
+        nint activePopup = surfaceRoot != Identity.Handle ? surfaceRoot : 0;
+        int visited = 0;
+        Visit(AutomationElement.FromHandle(surfaceRoot), 0);
+        return masks;
+
+        void Visit(AutomationElement element, int depth)
+        {
+            token.ThrowIfCancellationRequested();
+            if (++visited > 512 || depth > 18 || watch.ElapsedMilliseconds > 1800)
+                throw new RejectedRequest("The complete window privacy scan exceeded its limit.");
+            var info = element.Current;
+            if (info.IsOffscreen && depth != 0) return;
+            if (info.ProcessId != Identity.Pid && (Identity.HostPid == 0 || info.ProcessId != Identity.HostPid))
+                throw new RejectedRequest("Capture is unavailable for protected or foreign-process surfaces.");
+            if (depth != 0 && info.ControlType == ControlType.Window && activePopup == 0 && !IsContentDialogElement(info))
+                throw new RejectedRequest("Capture is unavailable for embedded dialog surfaces.");
+            nint child = (nint)(uint)info.NativeWindowHandle;
+            if (child != 0 && !BelongsToSurface(child, surfaceRoot, activePopup))
+                throw new UnboundCaptureControl();
+
+            bool isPasswordEdit = child != 0 && Class(child).Equals("Edit", StringComparison.OrdinalIgnoreCase) &&
+                (GetWindowLongW(child, -16) & 0x20) != 0;
+            bool isStrictEditable = info.IsPassword || isPasswordEdit || IsCredentialControl(info, _ => false) ||
+                info.ControlType == ControlType.Edit || info.ControlType == ControlType.Document;
+            bool hasValuePattern = !isStrictEditable && element.TryGetCurrentPattern(ValuePattern.Pattern, out _);
+
+            if (isStrictEditable || hasValuePattern)
+            {
+                var b = info.BoundingRectangle;
+                bool finite = double.IsFinite(b.Left) && double.IsFinite(b.Top) &&
+                    double.IsFinite(b.Right) && double.IsFinite(b.Bottom) &&
+                    double.IsFinite(b.Width) && double.IsFinite(b.Height);
+
+                if (b.IsEmpty || !finite)
+                {
+                    if (isStrictEditable || !b.IsEmpty)
+                        throw new RejectedRequest("An editable region cannot be reliably masked.");
+                }
+                else if (b.Width > 0 && b.Height > 0 &&
+                    b.Right > g.ClientX && b.Left < g.ClientX + g.Width &&
+                    b.Bottom > g.ClientY && b.Top < g.ClientY + g.Height)
+                {
+                    int left = (int)Math.Clamp(Math.Floor(b.Left - g.ClientX) - 2, 0, g.Width);
+                    int top = (int)Math.Clamp(Math.Floor(b.Top - g.ClientY) - 2, 0, g.Height);
+                    int right = (int)Math.Clamp(Math.Ceiling(b.Right - g.ClientX) + 2, 0, g.Width);
+                    int bottom = (int)Math.Clamp(Math.Ceiling(b.Bottom - g.ClientY) + 2, 0, g.Height);
+                    if (right <= left || bottom <= top)
+                        throw new RejectedRequest("An editable region cannot be reliably masked.");
+                    masks.Add((left, top, right, bottom));
+                }
+            }
+
+            for (var childElement = walker.GetFirstChild(element); childElement != null; childElement = walker.GetNextSibling(childElement))
+                Visit(childElement, depth + 1);
+        }
+    }
+}

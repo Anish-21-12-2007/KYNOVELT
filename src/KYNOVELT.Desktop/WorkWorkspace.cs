@@ -5,17 +5,86 @@ namespace KYNOVELT.Desktop;
 internal sealed partial class WorkspaceViewModel
 {
     private volatile TaskCompletionSource? workPause;
+    private WorkClarification? workClarification;
+    private string clarificationDraft = "", clarificationNotice = "";
 
     public Command Work { get; }
     public Command OpenFloatingWork { get; }
     public Command SubmitWork { get; }
     public Command OpenFullWorkspace { get; }
     public event Action? FloatingWorkRequested;
-    public bool InWorkMode => page == "Work" && ComputerUseEnabled;
+    public event Action? FocusWorkInputRequested;
+    public bool InWorkMode => page == "Work" && CanOpenWorkMode;
+    public bool CanOpenWorkMode => ComputerUseEnabled || HasWorkspace;
+    private string barInput = "";
+    public string BarInput
+    {
+        get => barInput;
+        set
+        {
+            if (Set(ref barInput, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public bool WorkBarAvailable => ComputerUseEnabled && !sessionGraphicalRestricted && !closing;
+    private bool CanRunWork(string text, bool fromBar = false) => (fromBar ? WorkBarAvailable : InWorkMode) && Editable && !paused && !stopped &&
+        !string.IsNullOrWhiteSpace(text) && (text.TrimStart().StartsWith('/') ||
+        (WorkConversationReady && profile!.Connection is not ChatGptConnection { CanGenerate: false }));
+    public bool CanSubmitBar => CanSteer ? WorkBarAvailable && !string.IsNullOrWhiteSpace(BarInput) : CanRunWork(BarInput, fromBar: true);
+
+    internal async Task SubmitBarAsync()
+    {
+        if (!CanSubmitBar) return;
+        if (CanSteer) { await SubmitRevision(BarInput, fromBar: true); return; }
+        string instruction = BarInput.Trim();
+        BarInput = "";
+        if (ContainsSessionSecret(instruction)) { Feedback = "Input contained a session credential and was discarded."; return; }
+        SelectWorkMode(true);
+        if (!InWorkMode) { BarInput = instruction; return; }
+        if (instruction.StartsWith('/'))
+        {
+            await SubmitLocalCommand(instruction, fromBar: true);
+            return;
+        }
+        await (operation = RunConversationAsync(profile!, instruction, work: true, conversationOnly: !WorkProviderReady, fromBar: true));
+    }
+
+    private bool WorkConversationReady => profile?.Connection is IAgentProvider;
+    public string BarLastReply => thread.Messages.LastOrDefault(m => m.Author.EndsWith(" · model", StringComparison.Ordinal))?.Text ?? "";
+    public bool HasBarReply => IsStreamingReply || !string.IsNullOrWhiteSpace(BarLastReply);
+    public string BarDisplayReply => IsStreamingReply ? StreamingReplyText : BarLastReply;
+    public string BarReplyHeaderLabel => IsStreamingReply ? "STREAMING RESPONSE" : "ASSISTANT REPLY";
     public bool WorkProviderReady => profile?.Config.Capabilities.NativeFunctions == true && profile.Connection is IAgentProvider;
-    public string WorkModel => profile?.Label ?? "Select a model in Settings";
+    public string WorkModel => profile?.Label ?? "Local commands · no model selected";
+    public string ComposerHeading => InWorkMode ? "Assign a task" : "Start a conversation";
+    public string ComposerHint => InWorkMode ? "Describe the job for your model or run a local command in your workspace." : "Ask a question or continue an earlier conversation.";
+    public string ComposerAction => CanSteer ? "Revise task" : InWorkMode ? "Run task" : "Send";
     public string ComposerPlaceholder => InWorkMode ? "Describe a task for KYNOVELT…" : "Message KYNOVELT…";
+    public string WorkActivity => IsPaused && !stopped ? "Paused" : Activity;
     public string WorkPauseLabel => paused ? "Resume" : "Pause";
+    public bool AwaitingClarification => CanReview && pending?.Action.Tool == WorkClarification.Definition.Name;
+    public bool ShowActionReview => CanReview && !AwaitingClarification;
+    public string PendingReviewButtonLabel => AwaitingClarification ? "Answer in workspace" : "Review pending action in workspace";
+    public string ClarificationPrompt => AwaitingClarification ? pending!.Action.Details.Payload : "";
+    public string ClarificationDestination => AwaitingClarification ? pending!.Action.Details.Target : "";
+    public bool CanSendClarification => AwaitingClarification && ForegroundGraphics && !string.IsNullOrWhiteSpace(clarificationDraft);
+    public bool NeedsForegroundToClarify => AwaitingClarification && !ForegroundGraphics;
+    public string ClarificationNotice => clarificationNotice;
+    public string ClarificationDraft
+    {
+        get => clarificationDraft;
+        set
+        {
+            if (!AwaitingClarification || !Set(ref clarificationDraft, value)) return;
+            clarificationNotice = "";
+            Changed(nameof(ClarificationNotice));
+            Changed(nameof(CanSendClarification));
+        }
+    }
+
+    internal bool SendClarification(ApprovalRequest? displayed) =>
+        CanSendClarification && ReferenceEquals(pending, displayed) &&
+        CompleteReview(displayed, approve: true, clarificationDraft);
     public bool ExtendedWorkBudget
     {
         get => behavior.ExtendedWorkBudget;
@@ -36,7 +105,7 @@ internal sealed partial class WorkspaceViewModel
 
     private void SelectWorkMode(bool work)
     {
-        if (!Editable || (work && !ComputerUseEnabled)) return;
+        if (!Editable || (work && !CanOpenWorkMode)) return;
         if (behavior.PreferWorkMode != work && !UpdateBehavior(behavior with { PreferWorkMode = work })) return;
         if (InWorkMode != work) visionIntent = graphicalIntent = calculatorIntent = false;
         Navigate(work ? "Work" : "Conversation");
@@ -44,9 +113,9 @@ internal sealed partial class WorkspaceViewModel
 
     private void RequestFloatingWork()
     {
-        if (!ComputerUseEnabled || closing) return;
-        if (Editable) SelectWorkMode(true);
+        if (!WorkBarAvailable) return;
         FloatingWorkRequested?.Invoke();
+        FocusWorkInputRequested?.Invoke();
     }
 
     private async Task WaitForWorkAvailabilityAsync(CancellationToken cancellation)

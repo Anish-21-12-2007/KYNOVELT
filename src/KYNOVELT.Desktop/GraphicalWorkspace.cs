@@ -194,6 +194,49 @@ internal sealed partial class WorkspaceViewModel
         Refresh();
     }
 
+    public ComputerUseCapabilities ApplyComputerUseCapabilityToggles(
+        bool allowTakeControl,
+        bool allowClick,
+        bool allowType,
+        bool allowScroll,
+        bool viewOnly)
+    {
+        ui.VerifyAccess();
+        if (viewOnly)
+        {
+            allowTakeControl = false;
+            allowClick = false;
+            allowType = false;
+            allowScroll = false;
+        }
+
+        bool changed =
+            Set(ref this.allowTakeControl, allowTakeControl, nameof(AllowTakeControl)) |
+            Set(ref allowPointerClick, allowClick, nameof(AllowPointerClick)) |
+            Set(ref allowKeyboardType, allowType, nameof(AllowKeyboardType)) |
+            Set(ref this.allowScroll, allowScroll, nameof(AllowScroll)) |
+            Set(ref viewOnlyMode, viewOnly, nameof(ViewOnlyMode));
+
+        if (changed)
+            OnComputerUseCapabilitiesChanged();
+        else
+            Changed(nameof(ComputerUseCapabilitySummary));
+
+        Changed(nameof(CapabilityBadgeLabel));
+        Changed(nameof(CanBeginGraphicalObjective));
+        return CurrentComputerUseCapabilities;
+    }
+
+    internal static IReadOnlySet<string> AllowedBrowserActionsFor(ComputerUseCapabilities capabilities)
+    {
+        ArgumentNullException.ThrowIfNull(capabilities);
+        var actions = new HashSet<string>(StringComparer.Ordinal);
+        if (capabilities.CanClick) actions.UnionWith(["click", "select"]);
+        if (capabilities.CanType) actions.UnionWith(["type", "press_enter"]);
+        if (capabilities.CanScroll) actions.Add("scroll");
+        return actions;
+    }
+
     private async Task GraphicalOperationAsync(string label, Func<CancellationToken, Task> body)
     {
         activeGraphicalWork = true;
@@ -203,7 +246,7 @@ internal sealed partial class WorkspaceViewModel
         catch (OperationCanceledException) { graphicalStatus = "Graphical operation cancelled."; }
         catch (Exception e) when (e is RejectedRequest or TimeoutException) { graphicalStatus = e.Message; }
         catch (Exception e) when (e is IOException or Win32Exception or InvalidOperationException or UnauthorizedAccessException or COMException)
-        { graphicalStatus = "Windows could not complete the requested practice operation."; }
+        { graphicalStatus = "Windows could not complete the requested graphical operation."; }
         finally { activeGraphicalWork = false; dedicatedGraphicalWork = false; End(); }
     }
 }

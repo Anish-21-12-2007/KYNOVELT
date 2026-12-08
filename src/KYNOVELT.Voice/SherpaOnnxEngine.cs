@@ -1,0 +1,695 @@
+using System.Runtime.InteropServices;
+using KYNOVELT.Core;
+using SherpaOnnx;
+
+namespace KYNOVELT.Voice;
+
+/// <summary>
+/// Offline CPU SenseVoiceSmall speech recognizer using <c>org.k2fsa.sherpa.onnx</c>.
+/// Extracts clean transcript text as well as vocal emotion, language, and acoustic event tags.
+/// </summary>
+public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, IDisposable
+{
+    private readonly string? modelPath;
+    private readonly string? tokensPath;
+    private readonly int numThreads;
+    private readonly string language;
+    private readonly bool useInverseTextNormalization;
+    private readonly object gate = new();
+    private OfflineRecognizer? recognizer;
+    private bool disposed;
+
+    public SherpaOnnxSpeechRecognizer(VoiceModelManager modelManager, int numThreads = 2, string language = "auto", bool useInverseTextNormalization = true)
+    {
+        ArgumentNullException.ThrowIfNull(modelManager);
+        (string ModelPath, string TokensPath)? paths = modelManager.ResolveSenseVoicePaths();
+        modelPath = paths?.ModelPath;
+        tokensPath = paths?.TokensPath;
+        this.numThreads = Math.Clamp(numThreads, 1, Environment.ProcessorCount);
+        this.language = string.IsNullOrWhiteSpace(language) ? "auto" : language;
+        this.useInverseTextNormalization = useInverseTextNormalization;
+    }
+
+    public SherpaOnnxSpeechRecognizer(string modelPath, string tokensPath, int numThreads = 2, string language = "auto", bool useInverseTextNormalization = true)
+    {
+        this.modelPath = modelPath;
+        this.tokensPath = tokensPath;
+        this.numThreads = Math.Clamp(numThreads, 1, Environment.ProcessorCount);
+        this.language = string.IsNullOrWhiteSpace(language) ? "auto" : language;
+        this.useInverseTextNormalization = useInverseTextNormalization;
+    }
+
+    public string BackendName => "Sherpa-ONNX SenseVoiceSmall";
+
+    public bool IsAvailable =>
+        !string.IsNullOrWhiteSpace(modelPath) &&
+        !string.IsNullOrWhiteSpace(tokensPath) &&
+        File.Exists(modelPath) &&
+        File.Exists(tokensPath);
+
+    public async Task<string> TranscribeAsync(EncodedAudio speech, CancellationToken cancellation)
+    {
+        SenseVoiceTranscript detailed = await TranscribeDetailedAsync(speech, cancellation).ConfigureAwait(false);
+        return detailed.Text;
+    }
+
+    public Task<SenseVoiceTranscript> TranscribeDetailedAsync(EncodedAudio speech, CancellationToken cancellation = default)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentNullException.ThrowIfNull(speech);
+        cancellation.ThrowIfCancellationRequested();
+
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException(
+                "SenseVoiceSmall ONNX model files are not installed. Use VoiceModelManager to download 'sense-voice' first.");
+        }
+
+        return Task.Run(() =>
+        {
+            float[] samples = PcmAudioUtilities.DecodeToMono16kFloat(speech);
+            if (samples.Length == 0)
+                return new SenseVoiceTranscript(string.Empty, string.Empty, VoiceEmotion.Unknown, "unknown", []);
+
+            OfflineRecognizer rec = EnsureRecognizer();
+            cancellation.ThrowIfCancellationRequested();
+
+            lock (gate)
+            {
+                using OfflineStream stream = rec.CreateStream();
+                stream.AcceptWaveform(PcmAudioUtilities.TargetSampleRate, samples);
+                rec.Decode(stream);
+
+                OfflineRecognizerResult result = stream.Result;
+                string? json = ReadStreamResultJson(stream.Handle);
+                return SenseVoiceTagParser.Parse(result.Text, json);
+            }
+        }, cancellation);
+    }
+
+    private OfflineRecognizer EnsureRecognizer()
+    {
+        if (recognizer is not null)
+            return recognizer;
+
+        lock (gate)
+        {
+            if (recognizer is not null)
+                return recognizer;
+
+            var config = new OfflineRecognizerConfig();
+            config.FeatConfig.SampleRate = PcmAudioUtilities.TargetSampleRate;
+            config.FeatConfig.FeatureDim = 80;
+            config.ModelConfig.SenseVoice.Model = modelPath!;
+            config.ModelConfig.SenseVoice.Language = language;
+            config.ModelConfig.SenseVoice.UseInverseTextNormalization = useInverseTextNormalization ? 1 : 0;
+            config.ModelConfig.Tokens = tokensPath!;
+            config.ModelConfig.NumThreads = numThreads;
+            config.ModelConfig.Provider = "cpu";
+            config.ModelConfig.Debug = 0;
+
+            recognizer = new OfflineRecognizer(config);
+            return recognizer;
+        }
+    }
+
+    private static string? ReadStreamResultJson(IntPtr streamHandle)
+    {
+        if (streamHandle == IntPtr.Zero)
+            return null;
+
+        IntPtr jsonPtr = SherpaNativeInterop.SherpaOnnxGetOfflineStreamResultAsJson(streamHandle);
+        if (jsonPtr == IntPtr.Zero)
+            return null;
+
+        try
+        {
+            return Marshal.PtrToStringUTF8(jsonPtr);
+        }
+        finally
+        {
+            SherpaNativeInterop.SherpaOnnxDestroyOfflineStreamResultJson(jsonPtr);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        lock (gate)
+        {
+            recognizer?.Dispose();
+            recognizer = null;
+        }
+    }
+}
+
+/// <summary>
+/// Offline CPU Kokoro-82M text-to-speech synthesizer using <c>org.k2fsa.sherpa.onnx</c>.
+/// </summary>
+public sealed class SherpaOnnxSpeechSynthesizer : ISpeechSynthesisProvider, IDisposable
+{
+    private readonly string? modelPath;
+    private readonly string? voicesPath;
+    private readonly string? tokensPath;
+    private readonly string lexiconPath;
+    private readonly string dataDir;
+    private readonly int numThreads;
+    private readonly string voiceId;
+    private readonly int speakerId;
+    private readonly float speed;
+    private readonly object gate = new();
+    private OfflineTts? tts;
+    private bool disposed;
+
+    public static IReadOnlyList<VoiceOption> KokoroVoices { get; } =
+    [
+        new("af_heart", "Kokoro Heart (US Female)", "Sherpa-ONNX Kokoro", 0, "en-US"),
+        new("af_bella", "Kokoro Bella (US Female)", "Sherpa-ONNX Kokoro", 1, "en-US"),
+        new("af_nicole", "Kokoro Nicole (US Female)", "Sherpa-ONNX Kokoro", 2, "en-US"),
+        new("af_sarah", "Kokoro Sarah (US Female)", "Sherpa-ONNX Kokoro", 3, "en-US"),
+        new("af_sky", "Kokoro Sky (US Female)", "Sherpa-ONNX Kokoro", 4, "en-US"),
+        new("am_adam", "Kokoro Adam (US Male)", "Sherpa-ONNX Kokoro", 5, "en-US"),
+        new("am_michael", "Kokoro Michael (US Male)", "Sherpa-ONNX Kokoro", 6, "en-US"),
+        new("bf_emma", "Kokoro Emma (UK Female)", "Sherpa-ONNX Kokoro", 7, "en-GB"),
+        new("bf_isabella", "Kokoro Isabella (UK Female)", "Sherpa-ONNX Kokoro", 8, "en-GB"),
+        new("bm_george", "Kokoro George (UK Male)", "Sherpa-ONNX Kokoro", 9, "en-GB"),
+        new("bm_lewis", "Kokoro Lewis (UK Male)", "Sherpa-ONNX Kokoro", 10, "en-GB")
+    ];
+
+    public SherpaOnnxSpeechSynthesizer(
+        VoiceModelManager modelManager,
+        string? voiceId = null,
+        int? speakerId = null,
+        float speed = 1.0f,
+        int numThreads = 2)
+    {
+        ArgumentNullException.ThrowIfNull(modelManager);
+        var resolved = modelManager.ResolveKokoroPaths();
+        modelPath = resolved?.ModelPath;
+        voicesPath = resolved?.VoicesPath;
+        tokensPath = resolved?.TokensPath;
+        lexiconPath = resolved?.LexiconPath ?? string.Empty;
+        dataDir = resolved?.DataDir ?? string.Empty;
+        this.numThreads = Math.Clamp(numThreads, 1, Environment.ProcessorCount);
+        this.speakerId = ResolveSpeakerId(voiceId, speakerId);
+        this.voiceId = !string.IsNullOrWhiteSpace(voiceId)
+            ? voiceId.Trim()
+            : KokoroVoices.FirstOrDefault(v => v.SpeakerId == this.speakerId)?.Id ?? "af_heart";
+        this.speed = Math.Clamp(speed, 0.5f, 2.0f);
+    }
+
+    public SherpaOnnxSpeechSynthesizer(
+        string modelPath,
+        string voicesPath,
+        string tokensPath,
+        string lexiconPath = "",
+        string dataDir = "",
+        int speakerId = 0,
+        float speed = 1.0f,
+        int numThreads = 2)
+    {
+        this.modelPath = modelPath;
+        this.voicesPath = voicesPath;
+        this.tokensPath = tokensPath;
+        this.lexiconPath = lexiconPath;
+        this.dataDir = dataDir;
+        this.numThreads = Math.Clamp(numThreads, 1, Environment.ProcessorCount);
+        this.speakerId = Math.Max(0, speakerId);
+        voiceId = KokoroVoices.FirstOrDefault(v => v.SpeakerId == this.speakerId)?.Id ?? this.speakerId.ToString();
+        this.speed = Math.Clamp(speed, 0.5f, 2.0f);
+    }
+
+    public string VoiceId => voiceId;
+    public int SpeakerId => speakerId;
+    public float Speed => speed;
+
+    public bool IsAvailable =>
+        !string.IsNullOrWhiteSpace(modelPath) &&
+        !string.IsNullOrWhiteSpace(voicesPath) &&
+        !string.IsNullOrWhiteSpace(tokensPath) &&
+        File.Exists(modelPath) &&
+        File.Exists(voicesPath) &&
+        File.Exists(tokensPath);
+
+    public static int ResolveSpeakerId(string? voiceId, int? explicitSpeakerId = null)
+    {
+        if (explicitSpeakerId is >= 0)
+            return explicitSpeakerId.Value;
+
+        if (!string.IsNullOrWhiteSpace(voiceId))
+        {
+            string trimmed = voiceId.Trim();
+            VoiceOption? match = KokoroVoices.FirstOrDefault(v =>
+                v.Id.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+            if (match?.SpeakerId is int sid)
+                return sid;
+
+            if (int.TryParse(trimmed, out int parsedId) && parsedId >= 0)
+                return parsedId;
+        }
+
+        return 0;
+    }
+
+    public Task<EncodedAudio> SynthesizeAsync(string text, CancellationToken cancellation)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        cancellation.ThrowIfCancellationRequested();
+
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException(
+                "Kokoro-82M ONNX model files are not installed. Use VoiceModelManager to download 'kokoro' first.");
+        }
+
+        return Task.Run(() =>
+        {
+            OfflineTts engine = EnsureTts();
+            cancellation.ThrowIfCancellationRequested();
+
+            lock (gate)
+            {
+                var genConfig = new OfflineTtsGenerationConfig
+                {
+                    Sid = speakerId,
+                    Speed = speed,
+                    SilenceScale = 0.2f
+                };
+
+                OfflineTtsGeneratedAudio generated = engine.GenerateWithConfig(
+                    text,
+                    genConfig,
+                    (_, _, _, _) => cancellation.IsCancellationRequested ? 0 : 1);
+
+                try
+                {
+                    cancellation.ThrowIfCancellationRequested();
+
+                    int sampleRate = generated.SampleRate > 0 ? generated.SampleRate : engine.SampleRate;
+                    byte[] wav = PcmAudioUtilities.Float32ToWav(generated.Samples, sampleRate);
+                    return new EncodedAudio("audio/wav", wav);
+                }
+                finally
+                {
+                    generated.Dispose();
+                }
+            }
+        }, cancellation);
+    }
+
+    private OfflineTts EnsureTts()
+    {
+        if (tts is not null)
+            return tts;
+
+        lock (gate)
+        {
+            if (tts is not null)
+                return tts;
+
+            var config = new OfflineTtsConfig();
+            config.Model.Kokoro.Model = modelPath!;
+            config.Model.Kokoro.Voices = voicesPath!;
+            config.Model.Kokoro.Tokens = tokensPath!;
+            config.Model.Kokoro.Lexicon = lexiconPath;
+            config.Model.Kokoro.DataDir = dataDir;
+            config.Model.Kokoro.Lang = "en";
+            config.Model.NumThreads = numThreads;
+            config.Model.Provider = "cpu";
+            config.Model.Debug = 0;
+
+            tts = new OfflineTts(config);
+            return tts;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        lock (gate)
+        {
+            tts?.Dispose();
+            tts = null;
+        }
+    }
+}
+
+/// <summary>
+/// Local Silero-VAD wrapper using <c>SherpaOnnx.VoiceActivityDetector</c>. Consumes zero AI tokens while listening.
+/// </summary>
+public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
+{
+    private const int WindowSize = 512;
+    private readonly VoiceActivityDetector? vad;
+    private readonly List<float> pendingBuffer = new(WindowSize * 2);
+    private readonly float[] windowScratch = new float[WindowSize];
+    private readonly object gate = new();
+    private bool disposed;
+
+    public SherpaOnnxSileroVad(string sileroVadModelPath, float threshold = 0.5f, float minSilenceSeconds = 0.6f, float minSpeechSeconds = 0.25f, int numThreads = 1)
+    {
+        if (string.IsNullOrWhiteSpace(sileroVadModelPath) || !File.Exists(sileroVadModelPath))
+            return;
+
+        var config = new VadModelConfig
+        {
+            SampleRate = PcmAudioUtilities.TargetSampleRate,
+            NumThreads = Math.Clamp(numThreads, 1, 4),
+            Provider = "cpu",
+            Debug = 0
+        };
+        config.SileroVad.Model = sileroVadModelPath;
+        config.SileroVad.Threshold = Math.Clamp(threshold, 0.05f, 0.95f);
+        config.SileroVad.MinSilenceDuration = Math.Max(0.1f, minSilenceSeconds);
+        config.SileroVad.MinSpeechDuration = Math.Max(0.05f, minSpeechSeconds);
+        config.SileroVad.WindowSize = WindowSize;
+        config.SileroVad.MaxSpeechDuration = 20.0f;
+
+        vad = new VoiceActivityDetector(config, bufferSizeInSeconds: 30.0f);
+    }
+
+    public bool IsAvailable => vad is not null;
+
+    public bool AcceptFrame(ReadOnlySpan<float> samples16kHz)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (vad is null || samples16kHz.IsEmpty)
+            return false;
+
+        lock (gate)
+        {
+            for (int i = 0; i < samples16kHz.Length; i++)
+                pendingBuffer.Add(samples16kHz[i]);
+
+            while (pendingBuffer.Count >= WindowSize)
+            {
+                pendingBuffer.CopyTo(0, windowScratch, 0, WindowSize);
+                pendingBuffer.RemoveRange(0, WindowSize);
+                vad.AcceptWaveform(windowScratch);
+            }
+
+            return vad.IsSpeechDetected();
+        }
+    }
+
+    public bool TryPopSpeechSegment(out float[] samples)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (vad is null)
+        {
+            samples = [];
+            return false;
+        }
+
+        lock (gate)
+        {
+            if (vad.IsEmpty())
+            {
+                samples = [];
+                return false;
+            }
+
+            SpeechSegment seg = vad.Front();
+            vad.Pop();
+            samples = seg.Samples;
+            return samples.Length > 0;
+        }
+    }
+
+    public void Flush()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (vad is null)
+            return;
+
+        lock (gate)
+        {
+            if (pendingBuffer.Count > 0)
+            {
+                var padded = new float[WindowSize];
+                pendingBuffer.CopyTo(0, padded, 0, Math.Min(pendingBuffer.Count, WindowSize));
+                pendingBuffer.Clear();
+                vad.AcceptWaveform(padded);
+            }
+
+            vad.Flush();
+        }
+    }
+
+    public void Reset()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        lock (gate)
+        {
+            pendingBuffer.Clear();
+            vad?.Reset();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        lock (gate)
+        {
+            vad?.Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// Zero-setup CPU RMS energy voice activity detector used when Silero-VAD ONNX weights are not yet downloaded.
+/// Consumes zero AI tokens.
+/// </summary>
+public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
+{
+    private readonly float rmsThreshold;
+    private readonly int silenceFramesToCommit;
+    private readonly int minSpeechSamples;
+    private readonly List<float> activeSpeech = [];
+    private readonly Queue<float[]> completedSegments = new();
+    private readonly object gate = new();
+    private float[]? preRollFrame;
+    private bool inSpeech;
+    private int silenceFrames;
+
+    public EnergyVoiceActivityDetector(
+        float rmsThreshold = 0.025f,
+        int silenceTimeoutMs = 700,
+        int minSpeechMs = 200,
+        int frameDurationMs = 50)
+    {
+        this.rmsThreshold = Math.Clamp(rmsThreshold, 0.002f, 0.5f);
+        silenceFramesToCommit = Math.Max(1, silenceTimeoutMs / Math.Max(10, frameDurationMs));
+        minSpeechSamples = PcmAudioUtilities.TargetSampleRate * Math.Max(50, minSpeechMs) / 1000;
+    }
+
+    public bool IsAvailable => true;
+
+    public bool AcceptFrame(ReadOnlySpan<float> samples16kHz)
+    {
+        if (samples16kHz.IsEmpty)
+            return inSpeech;
+
+        float rms = PcmAudioUtilities.CalculateRms(samples16kHz);
+        lock (gate)
+        {
+            if (rms >= rmsThreshold)
+            {
+                if (!inSpeech && preRollFrame is not null)
+                {
+                    activeSpeech.AddRange(preRollFrame);
+                    preRollFrame = null;
+                }
+
+                inSpeech = true;
+                silenceFrames = 0;
+                for (int i = 0; i < samples16kHz.Length; i++)
+                    activeSpeech.Add(samples16kHz[i]);
+            }
+            else if (inSpeech)
+            {
+                silenceFrames++;
+                for (int i = 0; i < samples16kHz.Length; i++)
+                    activeSpeech.Add(samples16kHz[i]);
+
+                if (silenceFrames >= silenceFramesToCommit)
+                    CommitActiveSegment();
+            }
+            else
+            {
+                preRollFrame = samples16kHz.ToArray();
+            }
+
+            return inSpeech;
+        }
+    }
+
+    public bool TryPopSpeechSegment(out float[] samples)
+    {
+        lock (gate)
+        {
+            if (completedSegments.Count > 0)
+            {
+                samples = completedSegments.Dequeue();
+                return true;
+            }
+
+            samples = [];
+            return false;
+        }
+    }
+
+    public void Flush()
+    {
+        lock (gate)
+        {
+            if (inSpeech)
+                CommitActiveSegment();
+        }
+    }
+
+    public void Reset()
+    {
+        lock (gate)
+        {
+            activeSpeech.Clear();
+            completedSegments.Clear();
+            preRollFrame = null;
+            inSpeech = false;
+            silenceFrames = 0;
+        }
+    }
+
+    private void CommitActiveSegment()
+    {
+        if (activeSpeech.Count >= minSpeechSamples)
+            completedSegments.Enqueue(activeSpeech.ToArray());
+
+        activeSpeech.Clear();
+        preRollFrame = null;
+        inSpeech = false;
+        silenceFrames = 0;
+    }
+
+    public void Dispose()
+    {
+        Reset();
+    }
+}
+
+/// <summary>
+/// Local Sherpa-ONNX streaming keyword spotter (wake-word detector). Consumes zero AI tokens while waiting.
+/// </summary>
+public sealed class SherpaOnnxKeywordSpotter : IWakeWordDetector
+{
+    private readonly KeywordSpotter? spotter;
+    private OnlineStream? stream;
+    private readonly object gate = new();
+    private bool disposed;
+
+    public SherpaOnnxKeywordSpotter(
+        VoiceModelManager modelManager,
+        string? customKeywords = null,
+        float keywordsScore = 1.0f,
+        float keywordsThreshold = 0.25f,
+        int numThreads = 1)
+    {
+        ArgumentNullException.ThrowIfNull(modelManager);
+        var paths = modelManager.ResolveKeywordSpotterPaths();
+        if (paths is null)
+            return;
+
+        var config = new KeywordSpotterConfig();
+        config.FeatConfig.SampleRate = PcmAudioUtilities.TargetSampleRate;
+        config.FeatConfig.FeatureDim = 80;
+        config.ModelConfig.Transducer.Encoder = paths.Value.EncoderPath;
+        config.ModelConfig.Transducer.Decoder = paths.Value.DecoderPath;
+        config.ModelConfig.Transducer.Joiner = paths.Value.JoinerPath;
+        config.ModelConfig.Tokens = paths.Value.TokensPath;
+        config.ModelConfig.Provider = "cpu";
+        config.ModelConfig.NumThreads = Math.Clamp(numThreads, 1, 4);
+        config.KeywordsScore = keywordsScore;
+        config.KeywordsThreshold = keywordsThreshold;
+
+        if (!string.IsNullOrWhiteSpace(customKeywords))
+            config.KeywordsBuf = customKeywords;
+        else if (!string.IsNullOrWhiteSpace(paths.Value.KeywordsFile))
+            config.KeywordsFile = paths.Value.KeywordsFile;
+        else
+            return;
+
+        spotter = new KeywordSpotter(config);
+        stream = spotter.CreateStream();
+    }
+
+    public bool IsAvailable => spotter is not null && stream is not null;
+
+    public string? Detect(ReadOnlySpan<float> samples16kHz)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (spotter is null || stream is null || samples16kHz.IsEmpty)
+            return null;
+
+        lock (gate)
+        {
+            stream.AcceptWaveform(PcmAudioUtilities.TargetSampleRate, samples16kHz.ToArray());
+            while (spotter.IsReady(stream))
+            {
+                spotter.Decode(stream);
+                KeywordResult res = spotter.GetResult(stream);
+                if (!string.IsNullOrWhiteSpace(res.Keyword))
+                {
+                    spotter.Reset(stream);
+                    return res.Keyword.Trim();
+                }
+            }
+
+            return null;
+        }
+    }
+
+    public void Reset()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        lock (gate)
+        {
+            if (spotter is not null && stream is not null)
+                spotter.Reset(stream);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+
+        disposed = true;
+        lock (gate)
+        {
+            stream?.Dispose();
+            stream = null;
+            spotter?.Dispose();
+        }
+    }
+}
+
+internal static class SherpaNativeInterop
+{
+    private const string Library = "sherpa-onnx-c-api";
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern IntPtr SherpaOnnxGetOfflineStreamResultAsJson(IntPtr stream);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SherpaOnnxDestroyOfflineStreamResultJson(IntPtr s);
+}

@@ -6,8 +6,16 @@ using KYNOVELT.Core;
 
 namespace KYNOVELT.Providers;
 
-public sealed record ChatGptModel(string Slug, string DisplayName)
+public sealed record ChatGptModel(
+    string Slug,
+    string DisplayName,
+    IReadOnlyList<string>? SupportedEfforts = null,
+    string? DefaultEffort = null,
+    IReadOnlyList<string>? InputModalities = null)
 {
+    public bool SupportsVision => InputModalities == null || InputModalities.Count == 0 ||
+        InputModalities.Contains("image", StringComparer.OrdinalIgnoreCase);
+
     public override string ToString() => DisplayName;
 }
 
@@ -15,6 +23,10 @@ public sealed class ChatGptPlanClient : IDisposable
 {
     public const string ModelsDestination = ChatGptOAuth.Resource + "/models";
     public const string ResponsesDestination = ChatGptOAuth.Resource + "/responses";
+    public static readonly Guid PlanImageCredentialId = new("4B594E4F-5645-4C54-504C-414E494D4147");
+
+    public static ImageRoute CreateImageRoute(string modelSlug, Guid? credentialId = null) =>
+        new(credentialId ?? PlanImageCredentialId, "ChatGPT plan", modelSlug, ResponsesDestination);
     private const int ModelCatalogByteLimit = 2 * 1024 * 1024;
     private const int EncryptedReasoningEventLimit = 256 * 1024;
     private static readonly TimeSpan ModelsTimeout = TimeSpan.FromSeconds(20);
@@ -38,7 +50,7 @@ public sealed class ChatGptPlanClient : IDisposable
             {
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
                 Diagnostics.Http(ChatGptStage.ModelRequest, response);
-                await CheckStatusAsync(response, tokens, budget.Token);
+                await CheckStatusAndLogAsync(response, tokens, budget.Token);
                 return await ChatGptOAuth.ReadJsonAsync(response, ModelCatalogByteLimit, budget.Token, Diagnostics);
             });
             return Diagnostics.Run(ChatGptStage.ModelCatalog, () =>
@@ -58,7 +70,12 @@ public sealed class ChatGptPlanClient : IDisposable
                         slug.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ':' or '/') &&
                         name is { Length: > 0 and <= 180 } && !name.Any(char.IsControl) &&
                         !tokens.ContainsSecret(slug) && !tokens.ContainsSecret(name) && models.All(m => m.Slug != slug))
-                        models.Add(new(slug, name));
+                    {
+                        var efforts = ParseSupportedEfforts(item, tokens);
+                        var defaultEffort = ParseDefaultEffort(item, efforts, tokens);
+                        var modalities = ParseInputModalities(item, tokens);
+                        models.Add(new(slug, name, efforts, defaultEffort, modalities));
+                    }
                 }
                 Diagnostics.Catalog(list.GetArrayLength(), models.Count);
                 return models.AsReadOnly();
@@ -71,7 +88,22 @@ public sealed class ChatGptPlanClient : IDisposable
     }
 
     public Task<AgentReply> ContinueAsync(ChatGptTokens tokens, ChatGptModel model, AgentRequest turn, CancellationToken token) =>
-        Diagnostics.RunAsync(ChatGptStage.Inference, () => RequestTurnAsync(tokens, model, turn, token));
+        ContinueAsync(tokens, model, turn, imageRoute: null, token);
+
+    public Task<AgentReply> ContinueAsync(ChatGptTokens tokens, ChatGptModel model, AgentRequest turn,
+        ImageRoute? imageRoute, CancellationToken token) =>
+        Diagnostics.RunAsync(ChatGptStage.Inference, () => RequestTurnAsync(tokens, model, turn, token, imageRoute: imageRoute));
+
+    public Task<AgentReply> ContinueStreamingAsync(ChatGptTokens tokens, ChatGptModel model, AgentRequest turn,
+        Action<ProviderTextDelta> onDelta, CancellationToken token) =>
+        ContinueStreamingAsync(tokens, model, turn, onDelta, imageRoute: null, token);
+
+    public Task<AgentReply> ContinueStreamingAsync(ChatGptTokens tokens, ChatGptModel model, AgentRequest turn,
+        Action<ProviderTextDelta> onDelta, ImageRoute? imageRoute, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(onDelta);
+        return Diagnostics.RunAsync(ChatGptStage.Inference, () => RequestTurnAsync(tokens, model, turn, token, minimal: false, onDelta, imageRoute));
+    }
 
     public Task<AgentReply> CheckAsync(ChatGptTokens tokens, ChatGptModel model, CancellationToken token) =>
         Diagnostics.RunAsync(ChatGptStage.Inference, () => RequestTurnAsync(tokens, model,
@@ -79,21 +111,28 @@ public sealed class ChatGptPlanClient : IDisposable
             token, minimal: true));
 
     private async Task<AgentReply> RequestTurnAsync(ChatGptTokens tokens, ChatGptModel model, AgentRequest turn,
-        CancellationToken token, bool minimal = false)
+        CancellationToken token, bool minimal = false, Action<ProviderTextDelta>? onDelta = null, ImageRoute? imageRoute = null)
     {
-        if (turn.Image != null) throw new ProviderFailure("Image input is disabled for the ChatGPT plan connection.", FailureKind.Capability);
+        if (turn.Image != null && !model.SupportsVision)
+            throw new ProviderFailure($"Model '{model.DisplayName}' does not advertise image input.", FailureKind.Capability);
         if (turn.Exchanges.Any(x => x.Reply.Native == null || x.Reply.Calls.Count == 0 || x.Reply.Calls.Count != x.Results.Count))
             throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "Continuation requires a complete result for each native call.");
         using var request = Authenticated(HttpMethod.Post, ResponsesDestination, tokens);
-        var payload = ResponsesProvider.BuildPayload(model.Slug, turn, legacy: false, plan: true);
+        string? image = turn.Image == null ? null : turn.Image.Consume(imageRoute ?? CreateImageRoute(model.Slug), turn);
+        string? requestedEffort = turn.ReasoningEffort?.Trim();
+        string? supportedEffort = model.SupportedEfforts?.FirstOrDefault(e =>
+            string.Equals(e, requestedEffort, StringComparison.OrdinalIgnoreCase));
+        var payload = ResponsesProvider.BuildPayload(model.Slug, turn with { ReasoningEffort = supportedEffort }, legacy: false, plan: true, image: image);
         if (minimal)
         {
             // The documented connectivity request needs only model, input, store and stream.
             payload.Remove("instructions");
             payload.Remove("include");
+            payload.Remove("reasoning");
         }
         var requestBody = JsonSerializer.SerializeToUtf8Bytes(payload, Wire);
-        if (requestBody.Length > turn.MaxContextBytes) throw new AgentLimitException("Serialized ChatGPT request exceeded the context limit.");
+        int imageBytes = image == null ? 0 : JsonEncodedText.Encode(image).EncodedUtf8Bytes.Length;
+        if (requestBody.Length - imageBytes > turn.MaxContextBytes) throw new AgentLimitException("Serialized ChatGPT request exceeded the context limit.");
         using (var json = JsonDocument.Parse(requestBody)) Protect(json.RootElement, tokens);
         request.Content = new ByteArrayContent(requestBody);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
@@ -102,12 +141,20 @@ public sealed class ChatGptPlanClient : IDisposable
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(ResponsesTimeout);
         JsonElement terminal;
+        bool sawOutputDelta = false;
+        Action<ProviderTextDelta>? wrappedDelta = onDelta == null ? null : delta =>
+        {
+            if (!delta.IsReasoning && !string.IsNullOrEmpty(delta.TextDelta))
+                sawOutputDelta = true;
+            onDelta(delta);
+        };
         try
         {
+            turn.Image?.BeginTransport(budget.Token);
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, budget.Token);
             Diagnostics.Http(ChatGptStage.Inference, response);
             Diagnostics.InferenceResponse(response);
-            await CheckStatusAsync(response, tokens, budget.Token);
+            await CheckStatusAndLogAsync(response, tokens, budget.Token);
             var headers = response.Content.Headers;
             // The direct plan endpoint can omit Content-Type. In that case the bounded SSE parser
             // still requires a valid completed event before it yields any output or tool call.
@@ -115,7 +162,7 @@ public sealed class ChatGptPlanClient : IDisposable
                 !string.Equals(headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
                 throw RejectInference(ChatGptInferenceRejection.ContentType);
             await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
-            terminal = await ReadCompletedAsync(stream, turn.MaxOutputBytes, tokens, budget.Token);
+            terminal = await ReadCompletedAsync(stream, turn.MaxOutputBytes, tokens, wrappedDelta, budget.Token);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         { throw ChatGptOAuth.ConnectionFailed("The ChatGPT request timed out."); }
@@ -123,7 +170,7 @@ public sealed class ChatGptPlanClient : IDisposable
         { throw ChatGptOAuth.ConnectionFailed("Could not connect to the ChatGPT service."); }
         try
         {
-            return ResponsesProvider.ParseCompleted(terminal, (id, name, arguments) =>
+            var reply = ResponsesProvider.ParseCompleted(terminal, (id, name, arguments) =>
             {
                 if (string.IsNullOrWhiteSpace(id) || id.Length > 256 || string.IsNullOrWhiteSpace(name) || arguments == null ||
                     Encoding.UTF8.GetByteCount(arguments) > FileCreationSchema.MaxArgumentsBytes || tokens.ContainsSecret(arguments))
@@ -135,6 +182,9 @@ public sealed class ChatGptPlanClient : IDisposable
                 if (local == null) throw new ChatGptFailure(ChatGptStatus.Unsupported, "ChatGPT requested an undeclared tool.");
                 return new(id, local.Name, arguments);
             }, plan: true);
+            if (onDelta != null && !sawOutputDelta && !string.IsNullOrEmpty(reply.Text))
+                onDelta(new ProviderTextDelta(reply.Text));
+            return reply;
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException ||
             ex is ProviderFailure and not ChatGptFailure)
@@ -164,19 +214,31 @@ public sealed class ChatGptPlanClient : IDisposable
         return request;
     }
 
+    private async Task CheckStatusAndLogAsync(HttpResponseMessage response, ChatGptTokens tokens, CancellationToken token)
+    {
+        try { await CheckStatusAsync(response, tokens, token); }
+        catch (ChatGptFailure ex)
+        {
+            Diagnostics.InferenceFailure(ex.HttpStatus, ex.SafeCode, ex.SafeType);
+            throw;
+        }
+    }
+
     private static async Task CheckStatusAsync(HttpResponseMessage response, ChatGptTokens tokens, CancellationToken token)
     {
         if (response.IsSuccessStatusCode) return;
         int status = (int)response.StatusCode;
         int? retryAfter = ExtractRetryAfter(response);
         string? requestId = SafeRequestId(response, tokens);
-        try
+        JsonDocument? body = null;
+        try { body = await ChatGptOAuth.ReadJsonAsync(response, 64 * 1024, token); }
+        catch (ChatGptFailure error) when (error.Status == ChatGptStatus.InvalidResponse) { }
+        using (body)
         {
-            using var body = await ChatGptOAuth.ReadJsonAsync(response, 64 * 1024, token);
-            throw ParseFailure(status, body.RootElement, retryAfter, requestId);
+            throw body != null
+                ? ParseFailure(status, body.RootElement, retryAfter, requestId)
+                : ParseFailure(status, null, null, null, retryAfter, requestId);
         }
-        catch (ChatGptFailure error) when (error.Status == ChatGptStatus.InvalidResponse)
-        { throw ParseFailure(status, null, null, null, retryAfter, requestId); }
     }
 
     internal static int? ExtractRetryAfter(HttpResponseMessage response)
@@ -225,7 +287,9 @@ public sealed class ChatGptPlanClient : IDisposable
             ?? (detailObj is { } det2 ? ChatGptOAuth.Text(det2, "type") : null)
             ?? ChatGptOAuth.Text(root, "type");
         string? detail = ChatGptOAuth.Text(root, "detail")
-            ?? (detailObj is { } det3 ? ChatGptOAuth.Text(det3, "message") ?? ChatGptOAuth.Text(det3, "detail") : null);
+            ?? (errorObj is { } err3 ? ChatGptOAuth.Text(err3, "message") ?? ChatGptOAuth.Text(err3, "detail") : null)
+            ?? (detailObj is { } det3 ? ChatGptOAuth.Text(det3, "message") ?? ChatGptOAuth.Text(det3, "detail") : null)
+            ?? ChatGptOAuth.Text(root, "message");
         return ParseFailure(httpStatus, code, type, detail, retryAfterSeconds, requestId);
     }
 
@@ -270,6 +334,28 @@ public sealed class ChatGptPlanClient : IDisposable
                 StartsWithAny(type, "workspace_", "entitlement_", "plan_", "account_") ||
                 ContainsAny(detail, "subscription_sharing_", "chatpass_v2_", "not eligible", "ineligible", "entitlement")));
 
+        bool isContextLimit =
+            httpStatus == 413 ||
+            EqualsAny(code, "context_length_exceeded") ||
+            EqualsAny(type, "context_length_exceeded") ||
+            ContainsAny(detail, "context_length_exceeded", "maximum context length");
+
+        bool isMaxOutputTokens =
+            EqualsAny(code, "max_output_tokens", "max_tokens") ||
+            EqualsAny(type, "max_output_tokens", "max_tokens");
+
+        bool isContentFilter =
+            EqualsAny(code, "content_filter") ||
+            EqualsAny(type, "content_filter");
+
+        bool isInvalidRequest =
+            EqualsAny(code, "invalid_request_error", "previous_response_not_found") ||
+            EqualsAny(type, "invalid_request_error", "previous_response_not_found");
+
+        bool isServerError =
+            EqualsAny(code, "server_error", "model_error") ||
+            EqualsAny(type, "server_error", "model_error");
+
         bool isRateLimited =
             EqualsAny(code, "rate_limit_exceeded", "slow_down", "rate_limit_error", "too_many_requests") ||
             EqualsAny(type, "rate_limit_exceeded", "slow_down", "rate_limit_error", "too_many_requests") ||
@@ -277,21 +363,33 @@ public sealed class ChatGptPlanClient : IDisposable
 
         var (status, message) = true switch
         {
-            _ when isUsageLimit => (ChatGptStatus.LimitReached, "ChatGPT usage limit reached. Review the applicable limit in Manage usage."),
+            _ when isUsageLimit => (ChatGptStatus.LimitReached, "ChatGPT usage limit reached. Review the applicable limit in Manage usage. No automatic fallback to paid API keys will occur."),
             _ when isRevoked => (ChatGptStatus.Revoked, "OpenAI rejected this plan permission. Review the grant or sign in again."),
-            _ when isUnsupported => (ChatGptStatus.Unsupported, "The selected ChatGPT model or route does not support this operation."),
+            _ when isUnsupported => (ChatGptStatus.Unsupported, "The selected ChatGPT model or route does not support this operation. No automatic fallback to paid API keys will occur."),
             _ when isUsageUnavailable => (ChatGptStatus.Unavailable, "ChatGPT could not authorize usage for this request. Review Manage usage or try again later."),
             _ when isIneligible => (ChatGptStatus.Ineligible, "The selected account or workspace is ineligible for ChatGPT plan inference."),
             _ when httpStatus == 401 => (ChatGptStatus.Expired, "OpenAI rejected the ChatGPT authentication. Sign in again."),
             _ when isRateLimited => (ChatGptStatus.RateLimited, retryAfterSeconds is > 0
                 ? $"OpenAI rate-limited this request. Try again in {retryAfterSeconds}s."
                 : "OpenAI rate-limited this request. Try again shortly."),
+            _ when isContextLimit => (ChatGptStatus.InvalidResponse, "The ChatGPT request exceeded the model's context length limit."),
+            _ when isMaxOutputTokens => (ChatGptStatus.InvalidResponse, "The ChatGPT response reached the maximum output token limit."),
+            _ when isContentFilter => (ChatGptStatus.Unavailable, "OpenAI content policy filtered the ChatGPT response."),
+            _ when isInvalidRequest => (ChatGptStatus.Unsupported, "OpenAI rejected the ChatGPT request parameters or tool format."),
+            _ when isServerError => (ChatGptStatus.Unavailable, "OpenAI reported a temporary server error while processing the ChatGPT request."),
             _ when httpStatus == 403 => (ChatGptStatus.Unavailable, "OpenAI policy prevented this ChatGPT request."),
             _ => (ChatGptStatus.Unavailable, "The ChatGPT request could not complete.")
         };
         string details = httpStatus is { } http ? $" (HTTP {http})" : "";
         if (requestId != null) details += $" Request {requestId}.";
-        return new(status, message + details, httpStatus, requestId, retryAfterSeconds);
+        var safeCode = ChatGptDiagnostics.KnownInferenceError(code) ?? (isContextLimit ? "context_length_exceeded" : null);
+        return new(status, message + details, httpStatus, requestId, retryAfterSeconds)
+        {
+            SafeCode = safeCode,
+            SafeType = ChatGptDiagnostics.KnownInferenceError(type),
+            ErrorCode = safeCode,
+            IsQuotaExhausted = isUsageLimit
+        };
     }
 
     private static string TrimSingleLeadingSpace(string value) =>
@@ -314,7 +412,8 @@ public sealed class ChatGptPlanClient : IDisposable
         return false;
     }
 
-    private async Task<JsonElement> ReadCompletedAsync(Stream stream, int outputLimit, ChatGptTokens tokens, CancellationToken token)
+    private async Task<JsonElement> ReadCompletedAsync(Stream stream, int outputLimit, ChatGptTokens tokens,
+        Action<ProviderTextDelta>? onDelta, CancellationToken token)
     {
         var buffer = new byte[4096];
         int total = 0;
@@ -376,18 +475,56 @@ public sealed class ChatGptPlanClient : IDisposable
                             if (type == null || (eventName != null && eventName != type)) throw RejectInference(ChatGptInferenceRejection.EventType);
                             if (eventBytes > outputLimit && !(type == "response.completed" && HasEncryptedReasoning(root)))
                                 throw RejectInferenceLimit(ChatGptInferenceRejection.EventLimit, "ChatGPT stream event exceeded its output budget.");
+                            if (type is "response.output_text.delta" or "response.reasoning_summary_text.delta" or "response.reasoning_text.delta" &&
+                                onDelta != null &&
+                                root.TryGetProperty("delta", out var deltaProp) && deltaProp.ValueKind == JsonValueKind.String)
+                            {
+                                string deltaText = deltaProp.GetString()!;
+                                if (tokens.ContainsSecret(deltaText))
+                                    throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "ChatGPT authentication material was detected in model data.");
+                                if (deltaText.Length > 0)
+                                    onDelta(new ProviderTextDelta(deltaText, IsReasoning: type != "response.output_text.delta"));
+                            }
                             if (type is "response.completed" or "response.failed" or "response.incomplete" or "response.cancelled")
                             {
                                 Protect(root, tokens);
                                 var result = root.GetProperty("response");
                                 if (type == "response.completed" && ChatGptOAuth.Text(result, "status") == "completed") return result.Clone();
                                 if (result.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
-                                    throw ParseFailure(null, ChatGptOAuth.Text(error, "code"), ChatGptOAuth.Text(error, "type"));
+                                {
+                                    string? errCode = ChatGptOAuth.Text(error, "code");
+                                    string? errType = ChatGptOAuth.Text(error, "type");
+                                    string? errMsg = ChatGptOAuth.Text(error, "message") ?? ChatGptOAuth.Text(error, "detail");
+                                    var failure = ParseFailure(null, errCode, errType, errMsg);
+                                    Diagnostics.InferenceFailure(null, failure.SafeCode ?? errCode, failure.SafeType ?? errType);
+                                    throw failure;
+                                }
+                                string? incompleteReason = result.TryGetProperty("incomplete_details", out var inc) && inc.ValueKind == JsonValueKind.Object
+                                    ? ChatGptOAuth.Text(inc, "reason") : null;
+                                if (type == "response.incomplete" && incompleteReason != null &&
+                                    (string.Equals(incompleteReason, "max_output_tokens", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(incompleteReason, "max_tokens", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(incompleteReason, "content_filter", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    Diagnostics.InferenceFailure(null, incompleteReason, null, incompleteReason);
+                                    throw ParseFailure(null, incompleteReason, null, incompleteReason);
+                                }
+                                Diagnostics.InferenceFailure(null, null, null, incompleteReason);
                                 Diagnostics.InferenceRejected(ChatGptInferenceRejection.TerminalStatus);
                                 throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "ChatGPT inference ended without completed output.");
                             }
                             if (type == "error")
-                                throw ParseFailure(null, ChatGptOAuth.Text(root, "code"), ChatGptOAuth.Text(root, "type"), ChatGptOAuth.Text(root, "detail"));
+                            {
+                                Protect(root, tokens);
+                                var errObj = root.TryGetProperty("error", out var nested) && nested.ValueKind == JsonValueKind.Object ? nested : (JsonElement?)null;
+                                string? errCode = (errObj is { } eo ? ChatGptOAuth.Text(eo, "code") : null) ?? ChatGptOAuth.Text(root, "code");
+                                string? errType = (errObj is { } eo2 ? ChatGptOAuth.Text(eo2, "type") : null) ?? ChatGptOAuth.Text(root, "type");
+                                string? errMsg = (errObj is { } eo3 ? ChatGptOAuth.Text(eo3, "message") ?? ChatGptOAuth.Text(eo3, "detail") : null)
+                                    ?? ChatGptOAuth.Text(root, "detail") ?? ChatGptOAuth.Text(root, "message");
+                                var failure = ParseFailure(null, errCode, errType, errMsg);
+                                Diagnostics.InferenceFailure(null, failure.SafeCode ?? errCode, failure.SafeType ?? errType);
+                                throw failure;
+                            }
                         }
                         eventName = null;
                     }
@@ -423,6 +560,63 @@ public sealed class ChatGptPlanClient : IDisposable
                 break;
         }
     }
+
+    private static IReadOnlyList<string>? ParseSupportedEfforts(JsonElement item, ChatGptTokens tokens)
+    {
+        if (!item.TryGetProperty("supported_reasoning_levels", out var levelsEl) || levelsEl.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in levelsEl.EnumerateArray().Take(16))
+        {
+            string? effort = entry.ValueKind switch
+            {
+                JsonValueKind.String => entry.GetString(),
+                JsonValueKind.Object => ChatGptOAuth.Text(entry, "effort")
+                    ?? ChatGptOAuth.Text(entry, "reasoning_effort")
+                    ?? ChatGptOAuth.Text(entry, "level")
+                    ?? ChatGptOAuth.Text(entry, "slug")
+                    ?? ChatGptOAuth.Text(entry, "id"),
+                _ => null
+            };
+            if (IsSafeModelTag(effort, maxLength: 24, tokens) && seen.Add(effort!))
+                list.Add(effort!);
+        }
+        return list.Count > 0 ? list.AsReadOnly() : Array.Empty<string>();
+    }
+
+    private static string? ParseDefaultEffort(JsonElement item, IReadOnlyList<string>? supportedEfforts, ChatGptTokens tokens)
+    {
+        string? raw = ChatGptOAuth.Text(item, "default_reasoning_level");
+        if (!IsSafeModelTag(raw, maxLength: 24, tokens))
+            return null;
+        if (supportedEfforts is { Count: > 0 })
+            return supportedEfforts.FirstOrDefault(e => string.Equals(e, raw, StringComparison.OrdinalIgnoreCase));
+        return raw;
+    }
+
+    private static IReadOnlyList<string>? ParseInputModalities(JsonElement item, ChatGptTokens tokens)
+    {
+        if (!item.TryGetProperty("input_modalities", out var modalitiesEl) || modalitiesEl.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in modalitiesEl.EnumerateArray().Take(16))
+        {
+            if (entry.ValueKind != JsonValueKind.String) continue;
+            string? mod = entry.GetString();
+            if (IsSafeModelTag(mod, maxLength: 32, tokens) && seen.Add(mod!))
+                list.Add(mod!);
+        }
+        return list.Count > 0 ? list.AsReadOnly() : Array.Empty<string>();
+    }
+
+    private static bool IsSafeModelTag(string? value, int maxLength, ChatGptTokens tokens) =>
+        value is { Length: > 0 } && value.Length <= maxLength &&
+        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.') &&
+        !tokens.ContainsSecret(value);
 
     public void Dispose() => http.Dispose();
 }

@@ -19,7 +19,7 @@ internal sealed class CalculatorWindows : IDisposable
     private const string ContentClass = "Windows.UI.Core.CoreWindow";
     private const string ResultsId = "CalculatorResults";
     private const string ExpressionId = "CalculatorExpression";
-    private static readonly string[] ButtonIds = ["clearButton", "plusButton", "minusButton", "multiplyButton", "equalButton",
+    private static readonly string[] ButtonIds = ["clearButton", "plusButton", "minusButton", "multiplyButton", "divideButton", "equalButton",
         .. Enumerable.Range(0, 10).Select(n => $"num{n}Button")];
     private readonly SafeProcessHandle app;
     private readonly SafeProcessHandle host;

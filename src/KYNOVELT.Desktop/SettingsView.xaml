@@ -170,7 +170,7 @@
                         <TextBlock Text="{Binding LifecycleSummary}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
                         <TextBlock Text="{Binding CloseBehaviorDescription}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" />
                         <CheckBox Content="Close to system tray instead of exiting" IsChecked="{Binding CloseToTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,5" AutomationProperties.Name="Close to system tray instead of exiting" />
-                        <CheckBox Content="Enable Computer Use for authorized desktop targets" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding Editable}" Margin="0,0,0,5" AutomationProperties.Name="Enable Computer Use preference" />
+                        <CheckBox Content="Enable Computer Use for authorized desktop targets" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding CanChangeComputerUse}" Margin="0,0,0,5" AutomationProperties.Name="Enable Computer Use preference" />
                         <CheckBox Content="Show generic notifications when hidden and awaiting approval" IsChecked="{Binding EnableApprovalNotifications}" IsEnabled="{Binding Editable}" Margin="0,0,0,5" AutomationProperties.Name="Show generic approval notifications" />
                         <CheckBox Content="Launch KYNOVELT when I sign in to Windows" IsChecked="{Binding LaunchAtStartup}" IsEnabled="{Binding Editable}" Margin="0,0,0,3" AutomationProperties.Name="Launch KYNOVELT when I sign in to Windows" />
                         <TextBlock Text="{Binding StartupStatus}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="20,0,0,6" />

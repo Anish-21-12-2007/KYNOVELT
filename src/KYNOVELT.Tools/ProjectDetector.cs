@@ -247,6 +247,8 @@ public static class ProjectDetector
 
                 string name = Path.GetFileName(entryPath);
                 string relative = Path.GetRelativePath(scope.Root, entryPath);
+                if (ProjectIndexer.IsResearchPath(relative))
+                    continue;
 
                 try
                 {
@@ -649,7 +651,7 @@ public static class ProjectDetector
         };
     }
 
-    private static IReadOnlyList<(string Leaf, string Content)> BuildStarterFiles(string folderName, string templateKind)
+    public static IReadOnlyList<(string Leaf, string Content)> BuildStarterFiles(string folderName, string templateKind)
     {
         string readme = $"# {folderName}\n\nCreated inside an authorized KYNOVELT workspace.\n";
         string safePackage = folderName.ToLowerInvariant().Replace(' ', '-');

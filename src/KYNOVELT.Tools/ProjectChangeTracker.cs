@@ -47,6 +47,7 @@ public static class ProjectChangeTracker
         "file.create",
         "file.edit",
         "project.patch",
+        "editor.save",
         "file.copy",
         "file.move",
         "file.rename",

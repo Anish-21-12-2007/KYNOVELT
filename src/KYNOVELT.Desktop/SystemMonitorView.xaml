@@ -1,0 +1,113 @@
+<UserControl x:Class="KYNOVELT.Desktop.SystemMonitorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,18" MaxWidth="1040">
+            <TextBlock Text="HARDWARE TELEMETRY &amp; RESOURCE BUDGETS" Style="{StaticResource HudHeaderTag}" />
+            <TextBlock Text="System Monitor" Style="{StaticResource Heading}" Margin="0,2,0,0" />
+            <TextBlock Text="Real-time Windows diagnostics and Intel UHD iGPU / 16GB RAM adaptive Performance Profile."
+                       Foreground="{DynamicResource Muted}" Margin="0,4,0,14" />
+
+            <!-- Performance Profile Selector -->
+            <Border Style="{StaticResource HudGlowCard}" Margin="0,0,0,14">
+                <DockPanel>
+                    <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button Content="Lite" Command="{Binding SetLiteProfileCommand}" Margin="0,0,6,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsLiteProfile}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                            <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Content="Balanced" Command="{Binding SetBalancedProfileCommand}" Margin="0,0,6,0">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsBalancedProfile}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                            <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                        <Button Content="Ultra" Command="{Binding SetUltraProfileCommand}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsUltraProfile}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                            <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </WrapPanel>
+                    <StackPanel>
+                        <TextBlock Text="PERFORMANCE PROFILE" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding PerformanceProfileLabel}" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,2" />
+                        <TextBlock Text="{Binding PerformanceBudgetSummary}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Metrics Grid -->
+            <UniformGrid Columns="3">
+                <Border Style="{StaticResource HudCard}" Margin="0,0,10,10">
+                    <StackPanel>
+                        <TextBlock Text="SYSTEM LOAD" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding SystemLoadPercent,StringFormat='{}{0}%'}" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource Accent}" Margin="0,4,0,6" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Value="{Binding SystemLoadPercent,Mode=OneWay}" Maximum="100" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource HudCard}" Margin="0,0,10,10">
+                    <StackPanel>
+                        <TextBlock Text="CPU UTILIZATION" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding CpuPercent,StringFormat='{}{0}%'}" FontSize="26" FontWeight="Bold" Margin="0,4,0,6" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Value="{Binding CpuPercent,Mode=OneWay}" Maximum="100" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource HudCard}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="MEMORY (RAM)" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding RamPercent,StringFormat='{}{0}%'}" FontSize="26" FontWeight="Bold" Margin="0,4,0,2" />
+                        <TextBlock Text="{Binding RamUsedText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,6" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Value="{Binding RamPercent,Mode=OneWay}" Maximum="100" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource HudCard}" Margin="0,0,10,10">
+                    <StackPanel>
+                        <TextBlock Text="DISPLAY / GPU" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding GpuPercent,StringFormat='{}{0}% est.'}" FontSize="22" FontWeight="Bold" Margin="0,4,0,2" />
+                        <TextBlock Text="{Binding GpuName}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,0,6" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Value="{Binding GpuPercent,Mode=OneWay}" Maximum="100" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource HudCard}" Margin="0,0,10,10">
+                    <StackPanel>
+                        <TextBlock Text="SYSTEM STORAGE" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding DiskPercent,StringFormat='{}{0}% used'}" FontSize="22" FontWeight="Bold" Margin="0,4,0,2" />
+                        <TextBlock Text="{Binding DiskText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,6" />
+                        <ProgressBar Style="{StaticResource HudProgressBar}" Value="{Binding DiskPercent,Mode=OneWay}" Maximum="100" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource HudCard}" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="NETWORK &amp; POWER" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="{Binding NetworkText}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource HudOnline}" Margin="0,4,0,2" />
+                        <TextBlock Text="{Binding PowerText,StringFormat='Power: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -2,6 +2,13 @@ namespace KYNOVELT.Core;
 
 public sealed record BuildTestPolicyStatus(bool BuildEnabled, bool TestEnabled, string Summary);
 
+public enum ProjectCommandKind
+{
+    Overview, Search, GitStatus, GitDiff, GitDiffStaged, ValidateManifest
+}
+
+public sealed record ProjectCommand(ProjectCommandKind Kind, string? Argument = null);
+
 public sealed record ProjectContextItem(string RelativePath, int StartLine, int EndLine, long Bytes, string Content);
 
 public sealed record ProjectContextSnapshot(

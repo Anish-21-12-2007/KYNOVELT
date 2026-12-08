@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -9,6 +11,7 @@ namespace KYNOVELT.Desktop.Tests;
 public partial class WorkspaceTests
 {
     [Theory]
+    [InlineData("{\"left\":7,\"operation\":\"divide\",\"right\":2}")]
     [InlineData("{}")]
     [InlineData("{\"left\":-1,\"operation\":\"add\",\"right\":0}")]
     [InlineData("{\"left\":100,\"operation\":\"multiply\",\"right\":0}")]
@@ -39,23 +42,50 @@ public partial class WorkspaceTests
     public Task CalculatorUsesTheAuthorizedWindowsControlAndReadsItsResult() => OnDesktop(async () =>
     {
         var worker = new GraphicalWorker();
-        using var calculator = await worker.RunAsync(CalculatorWindows.Discover, default);
-        var before = await worker.RunAsync(calculator.Observe, default);
-        int result = await worker.RunAsync(ct => calculator.Calculate(before,
-            ["clearButton", "num2Button", "plusButton", "num3Button", "equalButton"], 5, "2+3=", () => { }, ct), default);
-        Assert.Equal(5, result);
-        Assert.Contains("5", (await worker.RunAsync(calculator.Observe, default)).Display);
-        var positive = await worker.RunAsync(calculator.Observe, default);
-        int negative = await worker.RunAsync(ct => calculator.Calculate(positive,
-            ["clearButton", "num2Button", "minusButton", "num5Button", "equalButton"], -3, "2-5=", () => { }, ct), default);
-        Assert.Equal(-3, negative);
+        var existing = DesktopTarget.Discover([], default).Where(candidate => candidate.Application == "Calculator").ToArray();
+        using var launched = existing.Length == 0
+            ? Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false })
+            : null;
+        DesktopCandidate? scratch = null;
+        try
+        {
+            if (launched != null)
+            {
+                using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                while (scratch == null)
+                {
+                    scratch = DesktopTarget.Discover([], startup.Token).SingleOrDefault(candidate => candidate.Application == "Calculator");
+                    if (scratch == null) await Task.Delay(100, startup.Token);
+                }
+            }
+            using var calculator = await worker.RunAsync(CalculatorWindows.Discover, default);
+            var before = await worker.RunAsync(calculator.Observe, default);
+            int result = await worker.RunAsync(ct => calculator.Calculate(before,
+                ["clearButton", "num2Button", "plusButton", "num3Button", "equalButton"], 5, "2+3=", () => { }, ct), default);
+            Assert.Equal(5, result);
+            Assert.Contains("5", (await worker.RunAsync(calculator.Observe, default)).Display);
+            var positive = await worker.RunAsync(calculator.Observe, default);
+            int negative = await worker.RunAsync(ct => calculator.Calculate(positive,
+                ["clearButton", "num2Button", "minusButton", "num5Button", "equalButton"], -3, "2-5=", () => { }, ct), default);
+            Assert.Equal(-3, negative);
+            var dividend = await worker.RunAsync(calculator.Observe, default);
+            int quotient = await worker.RunAsync(ct => calculator.Calculate(dividend,
+                ["clearButton", "num8Button", "num4Button", "divideButton", "num7Button", "equalButton"], 12, "84÷7=", () => { }, ct), default);
+            Assert.Equal(12, quotient);
 
-        foreach (string scenario in new[] { "approve", "deny", "stale", "minimize", "lock", "emergency" })
-            await RunCalculatorFixture(scenario, worker, calculator);
+            foreach (string scenario in new[] { "approve", "deny", "stale", "minimize", "lock", "emergency" })
+                await RunCalculatorFixture(scenario, worker, calculator);
 
-        await using var fresh = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
-        Assert.False(fresh.CanStartCalculator);
-        Assert.False(fresh.CanRevokeCalculator);
+            await using var fresh = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
+            Assert.False(fresh.CanStartCalculator);
+            Assert.False(fresh.CanRevokeCalculator);
+        }
+        finally
+        {
+            if (scratch != null && DesktopTarget.Discover([], default).Any(candidate =>
+                candidate.Handle == scratch.Handle && candidate.Pid == scratch.Pid && candidate.Started == scratch.Started))
+                PostMessageW(scratch.Handle, 0x0010, 0, 0);
+        }
     });
 
     private static AgentReply CalculatorProposal(AgentRequest request)

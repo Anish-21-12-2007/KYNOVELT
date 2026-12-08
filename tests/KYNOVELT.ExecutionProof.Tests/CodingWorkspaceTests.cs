@@ -250,6 +250,45 @@ public sealed class CodingWorkspaceTests
     // -------------------------------------------------------------------------
 
     [Fact]
+    public async Task RootResearchCollectionIsSkippedByProjectDiscoveryAndSearch()
+    {
+        using var scratch = new CodingTestScope();
+        const string researchFile = "AI_REFERENCES/package.json";
+        const string ordinaryFile = @"src\AI_REFERENCES\example.txt";
+        scratch.WriteWorkspaceFile(@"ai_references\package.json", """{"name":"fixture-text"}""");
+        scratch.WriteWorkspaceFile(ordinaryFile, "ordinary fixture-text in nested directory");
+        var scope = scratch.OpenWorkspace(false);
+
+        var detection = ProjectDetector.Detect(scope);
+        Assert.DoesNotContain("JavaScript", detection.Languages);
+        var index = ProjectIndexer.BuildIndex(scope);
+        Assert.Contains("ai_references", index.ExcludedDirectories);
+        Assert.Equal(ordinaryFile, Assert.Single(index.Files).RelativePath);
+
+        Assert.Equal(ordinaryFile, Assert.Single(ProjectIndexer.SearchText(scope, "fixture-text").Matches).RelativePath);
+        Assert.Throws<RejectedRequest>(() => ProjectIndexer.SearchText(scope, "fixture-text", "AI_REFERENCES"));
+        Assert.Throws<RejectedRequest>(() => ProjectIndexer.SearchText(scope, "fixture-text", researchFile));
+        Assert.Throws<RejectedRequest>(() => ProjectIndexer.ReadPreviewWithLineNumbers(scope, researchFile));
+        Assert.Throws<RejectedRequest>(() => AuthorizedWorkspace.Open(scratch.WorkspacePath("ai_references"), false));
+        Assert.Throws<RejectedRequest>(() => scope.Preview(researchFile));
+        Assert.Throws<RejectedRequest>(() => ProjectEditor.Open(scope, researchFile));
+        Assert.Throws<RejectedRequest>(() => ProjectCommandRouter.Prepare(ProjectCommandRouter.Parse("validate " + researchFile),
+            scope, scratch.Registry, CommandCatalog.CreateDefault(), _ => false));
+        Assert.Equal(ordinaryFile, ProjectEditor.Open(scope, ordinaryFile).RelativePath);
+
+        var context = await new ProjectContextBuilder(scope).BuildBoundedContextAsync(
+            [(researchFile, 1, 1), (ordinaryFile, 1, 1)], 1024, "https://api.openai.com/v1/responses", default);
+        Assert.Equal(ordinaryFile, Assert.Single(context.Items).RelativePath);
+        Assert.Contains(researchFile, context.ExcludedFiles);
+
+        var tools = ProjectTool.Register(scope, null, scratch.Registry, CommandCatalog.CreateDefault(),
+            approvedReadDestination: "https://api.openai.com/v1/responses");
+        var search = await DispatchAsync(tools, scope.Root, "project.search_text",
+            new { query = "fixture-text", path = researchFile }, onReview: _ => Assert.Fail("Excluded paths must be rejected before review."));
+        Assert.Equal(ExecutionStatus.Rejected, search.Status);
+    }
+
+    [Fact]
     public void ProjectDetector_RecognizesAllSupportedEcosystemsAndEmptyUnknown()
     {
         // Empty -> Unknown
@@ -1333,8 +1372,16 @@ public sealed class CodingWorkspaceTests
         await RunRawGitAsync(git, scratch.WorkspaceRoot, "init");
         File.WriteAllText(Path.Combine(scratch.WorkspaceRoot, ".env"), "private fixture content without a credential format\n");
         scratch.WriteWorkspaceFile("Notes.md", "ordinary fixture content\n");
-        await RunRawGitAsync(git, scratch.WorkspaceRoot, "add", "--", ".env", "Notes.md");
-        var result = await new ProjectGitService().InspectDiffAsync(scratch.OpenWorkspace(false), scratch.Registry, null,
+        const string researchFile = "AI_REFERENCES/Fixture.md";
+        scratch.WriteWorkspaceFile(researchFile, "research fixture content\n");
+        await RunRawGitAsync(git, scratch.WorkspaceRoot, "add", "--", ".env", "Notes.md", researchFile);
+        var scope = scratch.OpenWorkspace(false);
+        var gitService = new ProjectGitService();
+        var status = await gitService.InspectStatusAsync(scope, scratch.Registry, default);
+        Assert.Equal("Notes.md", Assert.Single(status.Changes).RelativePath);
+        await Assert.ThrowsAsync<RejectedRequest>(() => gitService.InspectDiffAsync(scope, scratch.Registry, researchFile,
+            staged: true, knownCredential: null, token: default));
+        var result = await gitService.InspectDiffAsync(scope, scratch.Registry, null,
             staged: true, knownCredential: null, token: default);
         Assert.Null(result.Error);
         Assert.True(result.RootVerified);
@@ -1342,6 +1389,8 @@ public sealed class CodingWorkspaceTests
         Assert.Contains("ordinary fixture content", result.DiffText);
         Assert.DoesNotContain("private fixture content", result.DiffText);
         Assert.DoesNotContain(".env", result.DiffText);
+        Assert.DoesNotContain("research fixture content", result.DiffText);
+        Assert.DoesNotContain("AI_REFERENCES", result.DiffText);
     }
 
     [Fact]

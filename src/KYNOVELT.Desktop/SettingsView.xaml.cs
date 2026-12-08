@@ -114,7 +114,7 @@ public partial class SettingsView : UserControl
         if (Confirm("Clear stored app data?", "Delete KYNOVELT's profiles, saved credentials, conversations, task history and preferences on this PC? Files in the recovery journal are retained."))
         {
             KeyInput.Clear();
-            if (Vm.ClearLocal()) ((App)Application.Current).SetDark(false);
+            if (Vm.ClearLocal()) ((App)Application.Current).SetDark(Vm.Dark);
         }
     }
 }

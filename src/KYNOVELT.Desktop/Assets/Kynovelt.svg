@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kynovelt">
+  <path fill="#132630" d="M 13,0 H 51 Q 64,0 64,13 V 51 Q 64,64 51,64 H 13 Q 0,64 0,51 V 13 Q 0,0 13,0 Z"/>
+  <path fill="#59DFCA" d="M 13,16 L 24,12 V 38 L 13,49 Z"/>
+  <path fill="#B5FFEA" d="M 17,41 L 39,14 H 52 L 24,49 H 14 Z"/>
+  <path fill="#42AFB5" d="M 33,30 L 52,49 H 37 L 26,38 Z"/>
+</svg>

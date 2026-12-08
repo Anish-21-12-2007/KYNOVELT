@@ -90,7 +90,7 @@ public sealed class LocalStoreTests
             using (var old = new LocalStore(legacy))
                 old.Save(LocalState.Empty with { Dark = true });
             using (var currentStore = new LocalStore(current))
-                currentStore.Save(LocalState.Empty with { Behavior = new(ComputerUseEnabled: true) });
+                currentStore.Save(LocalState.Empty with { Dark = false, Behavior = new(ComputerUseEnabled: true) });
 
             using var reopened = LocalStore.OpenWithLegacyRoot(current, legacy);
             Assert.False(reopened.State.Dark);

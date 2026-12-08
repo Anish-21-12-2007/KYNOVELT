@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KYNOVELT AI Core</title>
+  <style>
+    :root {
+      --bg-void: #040A10;
+      --core-glow: rgba(0, 229, 255, 0.20);
+      --core-ring: rgba(56, 189, 248, 0.28);
+      --hud-ink: #A5F3FC;
+      --hud-muted: rgba(165, 243, 252, 0.58);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    body.is-transparent {
+      background: transparent;
+    }
+
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #backdrop-glow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 50%, var(--core-glow) 0%, rgba(4, 16, 26, 0.45) 38%, rgba(4, 10, 16, 0) 70%);
+      transition: background 260ms ease;
+    }
+
+    body.is-transparent #backdrop-glow {
+      background:
+        radial-gradient(circle at 50% 50%, var(--core-glow) 0%, rgba(0, 0, 0, 0) 64%);
+    }
+
+    #reticle {
+      position: absolute;
+      width: min(88vw, 88vh);
+      height: min(88vw, 88vh);
+      border-radius: 50%;
+      border: 1px dashed var(--core-ring);
+      box-shadow:
+        inset 0 0 28px rgba(0, 229, 255, 0.06),
+        0 0 18px rgba(0, 229, 255, 0.05);
+      pointer-events: none;
+      opacity: 0.55;
+      transition: border-color 260ms ease, transform 220ms ease-out;
+    }
+
+    #reticle::before {
+      content: '';
+      position: absolute;
+      inset: 9%;
+      border-radius: 50%;
+      border: 1px solid var(--core-ring);
+      opacity: 0.35;
+    }
+
+    #core-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #hud-overlay {
+      position: absolute;
+      inset: 10px 12px;
+      pointer-events: none;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      font-family: 'Cascadia Mono', 'Consolas', monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--hud-ink);
+    }
+
+    body.show-hud #hud-overlay {
+      display: flex;
+    }
+
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hud-chip {
+      padding: 2px 8px;
+      border: 1px solid rgba(0, 229, 255, 0.32);
+      background: rgba(4, 12, 18, 0.65);
+      border-radius: 999px;
+      color: var(--hud-ink);
+    }
+
+    .hud-muted {
+      color: var(--hud-muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="backdrop-glow"></div>
+    <div id="reticle"></div>
+    <canvas id="core-canvas"></canvas>
+    <div id="hud-overlay" aria-hidden="true">
+      <div class="hud-row">
+        <span class="hud-chip" id="hud-state">CORE // IDLE</span>
+        <span class="hud-muted" id="hud-quality">BALANCED</span>
+      </div>
+      <div class="hud-row">
+        <span class="hud-muted" id="hud-renderer">WEBGL</span>
+        <span class="hud-muted" id="hud-level">LVL 0.00</span>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./core.js"></script>
+</body>
+</html>

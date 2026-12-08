@@ -47,6 +47,8 @@ Enabling terminal execution (`AllowTerminalExecution`) or application control (`
 
 ## Coding and project workspace grants
 
+The [local Editor and typed CLI](EDITOR_AND_TYPED_CLI.md) derive authorization from an already-picked, session-only workspace. A save is HighImpact in every mode, with an immutable diff, before/after digests and revalidation at the journal boundary. The typed CLI registers only its selected read/static diagnostic and cancels through the same objective. Local CLI search and Git diff retain HighImpact review; an unattended command cannot choose its own grant or network destination.
+
 Opening a project uses the same session-only `AuthorizedWorkspace` grant (`Open read-only` or `Open read/write`), bringing the full desktop tool surface to 29 workspace/terminal/project tools (16 filesystem + 8 terminal/application + 5 `ProjectTool` actions). `LocalState.RecentProjects` persists non-secret `SavedProject` metadata only; startup grants no project access, and reopening a recent project always requires a fresh user selection of read-only or read/write access.
 
 - **Risk levels**: `project.overview` and `project.git_status` are `Routine`; `project.patch` is `Sensitive` (omitted when read-only or when `RecoveryJournal` is unavailable, and committed exclusively through `FilesystemTool`'s journaled edit path); `project.search_text` and `project.git_diff` are `HighImpact` (omitted unless an `approvedReadDestination` is configured) because they send workspace content to the named provider destination and therefore always require explicit approval, even in `FullAccess`.

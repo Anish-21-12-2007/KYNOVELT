@@ -16,7 +16,8 @@ public enum ExecutionLifecycleState
     WaitingForApproval,
     Paused,
     Stopped,
-    ShuttingDown
+    ShuttingDown,
+    WaitingForWindowFocus
 }
 
 internal sealed record ShortcutBinding(uint Modifiers, uint VirtualKey, string Canonical);

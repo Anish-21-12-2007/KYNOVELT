@@ -123,6 +123,29 @@ public sealed class ChatGptDiagnostics
         _ => "other"
     };
 
+    internal static string? KnownInferenceError(string? code) => code?.ToLowerInvariant() switch
+    {
+        "server_error" or "model_error" or "invalid_request_error" or "context_length_exceeded"
+            or "previous_response_not_found" or "rate_limit_exceeded" or "slow_down" or "rate_limit_error"
+            or "too_many_requests" or "insufficient_quota" or "usage_limit" or "usage_limit_reached"
+            or "usage_limit_exceeded" or "quota_exceeded" or "billing_hard_limit_reached"
+            or "subscription_sharing_usage_limit_exceeded" or "subscription_sharing_usage_unavailable"
+            or "subscription_sharing_user_not_eligible" or "subscription_sharing_unsupported_capability"
+            or "subscription_sharing_route_not_supported" or "chatpass_v2_scope_not_authorized"
+            or "chatpass_v2_invalid_authorization_context" or "unsupported_capability" or "route_not_supported"
+            or "model_not_found" or "unsupported_model" or "unsupported_tools" or "tool_use_not_supported"
+            or "max_output_tokens" or "max_tokens" or "content_filter" or "not_eligible" or "ineligible"
+            or "workspace_not_eligible" or "user_not_eligible" or "subscription_required" => code.ToLowerInvariant(),
+        _ => null
+    };
+
+    internal void InferenceFailure(int? httpStatus, string? code, string? type, string? incompleteReason = null)
+    {
+        string safeCode = KnownInferenceError(code) ?? KnownInferenceError(type) ?? KnownInferenceError(incompleteReason) ?? "unclassified";
+        string source = httpStatus is { } http ? $"http={http}" : "sse";
+        Add($"Inference error {source} code={safeCode}");
+    }
+
     internal void InferenceEvent(string safeType, long bytes) => Add($"Inference event={safeType} eventBytes={bytes}");
     internal void InferenceStream(int bytes, int events, long maxEventBytes) =>
         Add($"Inference streamBytes={bytes} events={events} maxEventBytes={maxEventBytes}");

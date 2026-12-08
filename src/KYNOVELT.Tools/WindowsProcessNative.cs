@@ -68,7 +68,12 @@ public static class WindowsProcessNative
         "PROCESSOR_ARCHITECTURE",
         "ProgramFiles",
         "ProgramFiles(x86)",
-        "ProgramW6432"
+        "ProgramW6432",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HOMEDRIVE",
+        "HOMEPATH"
     ];
 
     private static readonly HashSet<string> ProtectedProcessNames = new(StringComparer.OrdinalIgnoreCase)

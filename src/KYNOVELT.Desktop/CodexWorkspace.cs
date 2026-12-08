@@ -52,7 +52,10 @@ internal sealed partial class WorkspaceViewModel
     public string? SelectedCodexEffort
     {
         get => selectedCodexEffort;
-        set { if (value != null && CodexEfforts.Contains(value)) Set(ref selectedCodexEffort, value); }
+        set
+        {
+            if (value != null && CodexEfforts.Contains(value)) Set(ref selectedCodexEffort, value);
+        }
     }
 
     internal Task InspectCodexAsync()

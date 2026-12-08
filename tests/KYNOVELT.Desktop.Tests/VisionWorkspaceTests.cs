@@ -38,7 +38,7 @@ public partial class WorkspaceTests
         string? reviewed = null;
         try
         {
-            await WaitForReview(vm);
+            await WaitForFirstVisionReview(vm, run);
             var request = Assert.IsType<ApprovalRequest>(vm.Pending);
             Assert.Equal(VisionShareTool.Definition.Name, request.Action.Tool);
             Assert.Equal(Risk.HighImpact, request.Action.Risk);
@@ -126,7 +126,7 @@ public partial class WorkspaceTests
         var run = vm.SubmitAsync();
         try
         {
-            await WaitForReview(vm);
+            await WaitForFirstVisionReview(vm, run);
             var firstImage = Assert.IsType<ApprovalRequest>(vm.Pending);
             string firstDigest = ReviewPng(vm, firstImage);
             Assert.True(vm.Decide(firstImage, true));
@@ -174,6 +174,16 @@ public partial class WorkspaceTests
         return vm;
     }
 
+    private static async Task WaitForFirstVisionReview(WorkspaceViewModel vm, Task run)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (vm.Pending == null && !run.IsCompleted && !deadline.IsCancellationRequested)
+            await Task.WhenAny(run, Task.Delay(10, deadline.Token));
+        if (run.IsCompleted) await run;
+        Assert.True(vm.Pending != null,
+            $"First image review missing (submission: {run.Status}). Vision: {vm.VisionStatus}; feedback: {vm.Feedback}; run: {vm.Inspected?.Detail}");
+    }
+
     private static string ReviewPng(WorkspaceViewModel vm, ApprovalRequest request)
     {
         Assert.Contains("https://api.openai.com/v1/chat/completions", request.Action.Details.ReviewPreview);
@@ -213,7 +223,14 @@ public partial class WorkspaceTests
             var run = vm.SubmitAsync();
             try
             {
-                await WaitForReview(vm);
+                // The native capture and image encoding have their own deadlines. Report
+                // a definite early rejection as soon as the host completes the run.
+                using var imageReviewDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (vm.Pending == null && !run.IsCompleted && !imageReviewDeadline.IsCancellationRequested)
+                    await Task.WhenAny(Task.Delay(30), run);
+                if (run.IsCompleted) await run;
+                Assert.True(vm.Pending != null,
+                    $"The first image review did not open. Vision: {vm.VisionStatus} Feedback: {vm.Feedback} Task: {vm.Inspected?.Detail}");
                 string digest = ReviewPng(vm, vm.Pending!);
                 await RenderCodexWindowAsync(view);
                 var inspector = Assert.IsType<InspectorView>(view.FindName("Inspector"));

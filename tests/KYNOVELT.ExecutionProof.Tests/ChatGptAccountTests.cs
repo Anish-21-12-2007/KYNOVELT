@@ -783,6 +783,137 @@ public sealed class ChatGptAccountTests
         }
     }
 
+    [Theory]
+    [InlineData("""{"type":"error","error":{"code":"server_error","type":"server_error","message":"private-upstream-detail"}}""", ChatGptStatus.Unavailable, "code=server_error")]
+    [InlineData("""{"type":"error","error":{"code":"context_length_exceeded","message":"private-upstream-detail"}}""", ChatGptStatus.InvalidResponse, "code=context_length_exceeded")]
+    [InlineData("""{"type":"error","error":{"code":"invalid_request_error","message":"private-upstream-detail"}}""", ChatGptStatus.Unsupported, "code=invalid_request_error")]
+    [InlineData("""{"type":"error","code":"rate_limit_exceeded","detail":"private-upstream-detail"}""", ChatGptStatus.RateLimited, "code=rate_limit_exceeded")]
+    [InlineData("""{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","type":"server_error","message":"private-upstream-detail"}},"output":[]}""", ChatGptStatus.Unavailable, "code=server_error")]
+    [InlineData("""{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}}""", ChatGptStatus.InvalidResponse, "code=max_output_tokens")]
+    [InlineData("""{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_tokens"},"output":[]}}""", ChatGptStatus.InvalidResponse, "code=max_tokens")]
+    [InlineData("""{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}""", ChatGptStatus.Unavailable, "code=content_filter")]
+    public async Task SseErrorEventsAndIncompleteResponsesLogSanitizedCodeWithoutLeakingProviderText(
+        string eventJson, ChatGptStatus expectedStatus, string expectedDiagnostic)
+    {
+        using var client = new ChatGptPlanClient(new Handler((_, _) => Task.FromResult(Sse("data: " + eventJson + "\n\n"))));
+        var failure = await Assert.ThrowsAsync<ChatGptFailure>(() => client.ContinueAsync(Tokens(), new("fixture-model", "Fixture"), Turn(), default));
+        Assert.Equal(expectedStatus, failure.Status);
+        var report = client.Diagnostics.Report();
+        Assert.Contains("Inference error sse " + expectedDiagnostic, report);
+        Assert.DoesNotContain("private-upstream-detail", failure.Message + report, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("max_output_tokens", ChatGptStatus.InvalidResponse, "maximum output token limit")]
+    [InlineData("max_tokens", ChatGptStatus.InvalidResponse, "maximum output token limit")]
+    [InlineData("content_filter", ChatGptStatus.Unavailable, "content policy filtered")]
+    public async Task ResponseIncompleteReasonsPreserveActionableStatusAndSafeCode(
+        string reason, ChatGptStatus expectedStatus, string expectedMessageFragment)
+    {
+        string payload = JsonSerializer.Serialize(new
+        {
+            type = "response.incomplete",
+            response = new { status = "incomplete", incomplete_details = new { reason }, output = Array.Empty<object>() }
+        });
+        using var client = new ChatGptPlanClient(new Handler((_, _) => Task.FromResult(Sse("data: " + payload + "\n\n"))));
+        var failure = await Assert.ThrowsAsync<ChatGptFailure>(() => client.ContinueAsync(Tokens(), new("fixture-model", "Fixture"), Turn(), default));
+        Assert.Equal(expectedStatus, failure.Status);
+        Assert.Equal(reason, failure.SafeCode);
+        Assert.Contains(expectedMessageFragment, failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains($"Inference error sse code={reason}", client.Diagnostics.Report(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":"context_length_exceeded","message":"secret-upstream-detail-400"}}""", 400)]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"message":"This model's maximum context length is 128000 tokens. secret-upstream-detail-400"}}""", 400)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, """{"error":{"message":"Payload too large secret-upstream-detail-413"}}""", 413)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge, "", 413)]
+    public async Task HttpContextLengthAndPayloadLimitErrorsPreserveInvalidResponseAndSanitizedDiagnostics(
+        HttpStatusCode statusCode, string rawBody, int expectedHttpStatus)
+    {
+        var tokens = Tokens();
+        using var client = new ChatGptPlanClient(new Handler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(statusCode)
+            {
+                Content = new StringContent(rawBody, System.Text.Encoding.UTF8, "application/json")
+            })));
+        var failure = await Assert.ThrowsAsync<ChatGptFailure>(() => client.ContinueAsync(tokens, new("fixture-model", "Fixture"), Turn(), default));
+        Assert.Equal(ChatGptStatus.InvalidResponse, failure.Status);
+        Assert.Equal(expectedHttpStatus, failure.HttpStatus);
+        Assert.Equal("context_length_exceeded", failure.SafeCode);
+        Assert.Contains("context length limit", failure.Message, StringComparison.OrdinalIgnoreCase);
+        string report = client.Diagnostics.Report();
+        Assert.Contains($"Inference error http={expectedHttpStatus} code=context_length_exceeded", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-upstream-detail", failure.Message + report, StringComparison.Ordinal);
+        Assert.DoesNotContain(tokens.AccessToken!, failure.Message + report, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(400, """{"error":{"code":"context_length_exceeded","message":"remote-secret-payload"}}""")]
+    [InlineData(400, """{"error":{"message":"This model's maximum context length is exceeded remote-secret-payload"}}""")]
+    [InlineData(400, """{"error":{"message":"prompt is too long: 210000 tokens remote-secret-payload"}}""")]
+    [InlineData(400, """{"error":{"status":"RESOURCE_EXHAUSTED","message":"remote-secret-payload"}}""")]
+    [InlineData(413, """{"error":{"message":"Entity too large remote-secret-payload"}}""")]
+    [InlineData(413, "<html>Request Entity Too Large remote-secret-payload</html>")]
+    public async Task ByokHttpProviderContextAndPayloadLimitsReturnBudgetFailureWithoutEchoingRemoteText(int status, string rawBody)
+    {
+        string apiKey = "sk-byok-context-secret-" + Guid.NewGuid().ToString("N");
+        var settings = ProviderSettings.From("OpenAI", "https://provider.invalid/v1", "fixture-model", 10);
+        int sends = 0;
+        string bodyWithKey = rawBody.Contains("remote-secret-payload", StringComparison.Ordinal)
+            ? rawBody.Replace("remote-secret-payload", "remote-secret-payload " + apiKey, StringComparison.Ordinal)
+            : rawBody + " " + apiKey;
+        using var http = new HttpClient(new Handler((_, _) =>
+        {
+            sends++;
+            return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+            {
+                Content = new StringContent(bodyWithKey, System.Text.Encoding.UTF8, "application/json")
+            });
+        }));
+        var provider = HttpProvider.Create(http, settings, apiKey);
+        var failure = await Assert.ThrowsAsync<ProviderFailure>(() => provider.ContinueAsync(Turn(), default));
+        Assert.Equal(FailureKind.Budget, failure.Kind);
+        Assert.Equal($"HTTP {status}. Request exceeded the model's context or payload limit.", failure.Message);
+        Assert.DoesNotContain("remote-secret-payload", failure.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(apiKey, failure.ToString(), StringComparison.Ordinal);
+        Assert.Equal(1, sends);
+    }
+
+    [Fact]
+    public async Task ChatGptPlanClientRejectsImageInputWithCapabilityFailureAndZeroFallbackCalls()
+    {
+        int calls = 0;
+        using var client = new ChatGptPlanClient(new Handler((_, _) =>
+        {
+            calls++;
+            return Task.FromResult(Sse(TextEvent()));
+        }));
+        var png = new AgentPng(Convert.FromBase64String(VisionProtocolTests.Pixel));
+        var draft = Turn() with { TaskId = Guid.NewGuid() };
+        var route = new ImageRoute(Guid.NewGuid(), "ChatGPT plan", "fixture-model", ChatGptPlanClient.ResponsesDestination);
+        var approved = new ApprovedAgentImage(png, Guid.NewGuid(), draft.TaskId, route, ApprovedAgentImage.Digest(draft),
+            DateTimeOffset.UtcNow.AddMinutes(1), TimeProvider.System);
+        var requestWithImage = draft with { Image = approved };
+
+        var failure = await Assert.ThrowsAsync<ProviderFailure>(() =>
+            client.ContinueAsync(Tokens(), new("fixture-model", "Fixture", InputModalities: ["text"]), requestWithImage, default));
+        Assert.Equal(FailureKind.Capability, failure.Kind);
+        Assert.Contains("does not advertise image input", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task SseErrorEventEchoingSecretIsRejectedWithoutLeaking()
+    {
+        var tokens = Tokens();
+        string leaked = JsonSerializer.Serialize(new { type = "error", error = new { code = "server_error", message = "echo " + tokens.AccessToken } });
+        using var client = new ChatGptPlanClient(new Handler((_, _) => Task.FromResult(Sse("data: " + leaked + "\n\n"))));
+        var failure = await Assert.ThrowsAsync<ChatGptFailure>(() => client.ContinueAsync(tokens, new("fixture-model", "Fixture"), Turn(), default));
+        Assert.Equal(ChatGptStatus.InvalidResponse, failure.Status);
+        Assert.DoesNotContain(tokens.AccessToken!, failure.Message + client.Diagnostics.Report(), StringComparison.Ordinal);
+    }
+
     private static AgentRequest Turn() => new("Make a fixture", [], [FileCreationSchema.Definition], [],
         AgentLimits.Default.MaxContextBytes, AgentLimits.Default.MaxOutputBytes);
     private static string Event(object data) => "data: " + JsonSerializer.Serialize(data) + "\r\n\r\n";

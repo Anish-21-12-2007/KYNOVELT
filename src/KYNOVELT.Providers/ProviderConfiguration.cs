@@ -85,7 +85,7 @@ public sealed class SessionCredential : IDisposable
 }
 
 // Disposable, process-local connection for one exact provider destination.
-public sealed class ProviderConnection : IAiProvider, IAgentProvider, IDisposable
+public sealed class ProviderConnection : IStreamingAiProvider, IStreamingAgentProvider, IDisposable
 {
     private readonly HttpClient client;
     private HttpProvider? adapter;
@@ -111,9 +111,18 @@ public sealed class ProviderConnection : IAiProvider, IAgentProvider, IDisposabl
         return await Adapter.RequestAsync(instruction, network.Token);
     }
 
+    public async Task<ProviderReply> RequestStreamingAsync(ProviderRequest request, Action<ProviderTextDelta> onDelta, CancellationToken cancellation)
+    {
+        using var network = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        network.CancelAfter(timeout);
+        return await Adapter.RequestStreamingAsync(request, onDelta, network.Token);
+    }
+
     private HttpProvider Adapter => Volatile.Read(ref adapter) ?? throw new ObjectDisposedException(nameof(ProviderConnection));
     public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken cancellation) =>
         Adapter.ContinueAsync(request, cancellation);
+    public Task<AgentReply> ContinueStreamingAsync(AgentRequest request, Action<ProviderTextDelta> onDelta, CancellationToken cancellation) =>
+        Adapter.ContinueStreamingAsync(request, onDelta, cancellation);
     public Task CheckConnectionAsync(CancellationToken cancellation) => Adapter.CheckConnectionAsync(cancellation);
     public void Dispose()
     {

@@ -227,7 +227,7 @@ public sealed class ProjectGitService
         string? normalizedRelative = null;
         if (!string.IsNullOrWhiteSpace(relativePath) && relativePath.Trim() != ".")
         {
-            string resolved = scope.Resolve(relativePath.Trim(), allowRoot: false);
+            string resolved = ProjectIndexer.ResolveProjectPath(scope, relativePath.Trim());
             normalizedRelative = Path.GetRelativePath(scope.Root, resolved).Replace('\\', '/');
             if (!ShareablePath(scope, normalizedRelative, credentialFilter))
                 throw new RejectedRequest("The selected Git path is outside the shareable project surface.");
@@ -353,7 +353,7 @@ public sealed class ProjectGitService
         if (path.Contains('\uFFFD') || ProjectIndexer.IsSecretFileName(path) || credentialFilter(path) || EntryContent.LooksSecret(path)) return false;
         try
         {
-            scope.Resolve(path);
+            ProjectIndexer.ResolveProjectPath(scope, path);
             CommandCatalog.ValidateSingleArgument(path);
             return true;
         }

@@ -18,6 +18,7 @@ public sealed class ProjectTool : ITool
     private readonly CommandCatalog commands;
     private readonly Spec spec;
     private readonly string? approvedReadDestination;
+    private readonly bool localInspection;
     private readonly Func<string, bool> knownCredential;
     private readonly ProjectGitService gitService;
 
@@ -28,7 +29,8 @@ public sealed class ProjectTool : ITool
         CommandCatalog commands,
         Spec spec,
         string? approvedReadDestination,
-        Func<string, bool> knownCredential)
+        Func<string, bool> knownCredential,
+        bool localInspection)
     {
         this.scope = scope;
         this.journal = journal;
@@ -37,6 +39,7 @@ public sealed class ProjectTool : ITool
         this.spec = spec;
         this.approvedReadDestination = approvedReadDestination;
         this.knownCredential = knownCredential;
+        this.localInspection = localInspection;
         gitService = new ProjectGitService(commands, knownCredential);
     }
 
@@ -49,7 +52,16 @@ public sealed class ProjectTool : ITool
         ProcessSessionRegistry registry,
         CommandCatalog commands,
         string? approvedReadDestination = null,
-        Func<string, bool>? knownCredential = null)
+        Func<string, bool>? knownCredential = null) =>
+        RegisterCore(scope, journal, registry, commands, approvedReadDestination, knownCredential, localInspection: false);
+
+    internal static RegisteredTools RegisterLocalInspection(AuthorizedWorkspace scope, ProcessSessionRegistry registry,
+        CommandCatalog commands, Func<string, bool> knownCredential) =>
+        RegisterCore(scope, null, registry, commands, null, knownCredential, localInspection: true);
+
+    private static RegisteredTools RegisterCore(AuthorizedWorkspace scope, RecoveryJournal? journal,
+        ProcessSessionRegistry registry, CommandCatalog commands, string? approvedReadDestination,
+        Func<string, bool>? knownCredential, bool localInspection)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(registry);
@@ -65,9 +77,9 @@ public sealed class ProjectTool : ITool
         return new RegisteredTools(
             Specs.Where(s =>
                     (!s.RequiresWrite || (scope.Writable && journal != null)) &&
-                    (!s.RequiresDestination || approvedReadDestination != null))
+                    (!s.RequiresDestination || localInspection || approvedReadDestination != null))
                 .Select(s => (s.Schema, (Func<ITool>)(() => new ProjectTool(
-                    scope, journal, registry, commands, s, approvedReadDestination, credentialFilter))))
+                    scope, journal, registry, commands, s, approvedReadDestination, credentialFilter, localInspection))))
                 .ToArray());
     }
 
@@ -252,7 +264,7 @@ public sealed class ProjectTool : ITool
 
     private ActionDetails ValidateSearchText(string query, string relativePath, string? extension, int limit)
     {
-        if (approvedReadDestination == null)
+        if (!localInspection && approvedReadDestination == null)
             throw new RejectedRequest("Sharing search results requires an explicit approved provider destination.");
 
         if (string.IsNullOrWhiteSpace(query) || query.Length > 256)
@@ -267,7 +279,7 @@ public sealed class ProjectTool : ITool
         if (extension != null && (extension.Trim().Length > 16 || extension.IndexOfAny(['\\', '/', ':', '*']) >= 0))
             throw new RejectedRequest("Search extension filter is invalid.");
 
-        string resolved = scope.Resolve(string.IsNullOrWhiteSpace(relativePath) ? "." : relativePath, allowRoot: true);
+        string resolved = ProjectIndexer.ResolveProjectPath(scope, string.IsNullOrWhiteSpace(relativePath) ? "." : relativePath, allowRoot: true);
         string normalizedRel = resolved.Equals(scope.Root, StringComparison.OrdinalIgnoreCase)
             ? "."
             : Path.GetRelativePath(scope.Root, resolved);
@@ -284,7 +296,7 @@ public sealed class ProjectTool : ITool
             $"\nExpected operation: Bounded local text search (up to {limit} scrubbed matches, max 16 MiB scanned)" +
             $"\nQuery: {query}" +
             (extension != null ? $"\nExtension filter: {extension.Trim()}" : "") +
-            $"\nRecipient: {approvedReadDestination}" +
+            $"\nRecipient: {approvedReadDestination ?? "This local workspace only; nothing is sent to a model"}" +
             $"\nWorkspace: {scope.Root}";
 
         return new ActionDetails(scope.Root, plan.Target, JsonSerializer.Serialize(plan), preview);
@@ -306,14 +318,14 @@ public sealed class ProjectTool : ITool
 
     private ActionDetails ValidateGitDiff(string? relativePath, bool staged)
     {
-        if (approvedReadDestination == null)
+        if (!localInspection && approvedReadDestination == null)
             throw new RejectedRequest("Sharing Git diffs requires an explicit approved provider destination.");
 
         string target = scope.Root;
         string? normalizedRel = null;
         if (!string.IsNullOrWhiteSpace(relativePath) && relativePath.Trim() != ".")
         {
-            target = scope.Resolve(relativePath.Trim(), allowRoot: false);
+            target = ProjectIndexer.ResolveProjectPath(scope, relativePath.Trim());
             normalizedRel = Path.GetRelativePath(scope.Root, target);
             if (normalizedRel.Replace('\\', '/').Split('/').Any(s => s.StartsWith('-')))
                 throw new RejectedRequest("Git diff path segments cannot begin with '-'.");
@@ -326,7 +338,7 @@ public sealed class ProjectTool : ITool
         string preview =
             $"Target: {normalizedRel ?? "."}" +
             $"\nExpected operation: Hardened read-only Git diff ({(staged ? "staged" : "working tree")})" +
-            $"\nRecipient: {approvedReadDestination} (best-effort secret scrubbing applied)" +
+            $"\nRecipient: {approvedReadDestination ?? "This local workspace only; nothing is sent to a model"} (best-effort secret scrubbing applied)" +
             $"\nWorkspace: {scope.Root}";
 
         return new ActionDetails(scope.Root, plan.Target, JsonSerializer.Serialize(plan), preview);
@@ -370,7 +382,7 @@ public sealed class ProjectTool : ITool
                 throw new RejectedRequest("oldText cannot contain a session credential.");
         }
 
-        string source = scope.Resolve(path, allowRoot: false);
+        string source = ProjectIndexer.ResolveProjectPath(scope, path);
         string relative = Path.GetRelativePath(scope.Root, source);
         if (ProjectIndexer.IsSecretFileName(relative))
             throw new RejectedRequest("Files with secret-looking names are outside the patch surface.");
@@ -399,6 +411,8 @@ public sealed class ProjectTool : ITool
 
         string afterSha = EntryContent.Hash(afterBytes);
         var diff = ProjectDiff.Compute(relative, beforeText, afterText, beforeSha, afterSha);
+        if (diff.Truncated || diff.UnifiedText.Length == 0 || diff.UnifiedText.Length > ProjectDiff.MaxUnifiedTextChars)
+            throw new RejectedRequest("The patch cannot fit a complete diff review. Propose a smaller change with a visible effect.");
 
         var plan = new Plan(
             "project.patch",
@@ -422,8 +436,8 @@ public sealed class ProjectTool : ITool
             $"\nPatch mode: {modeLabel}" +
             $"\nBefore SHA-256: {beforeSha}" +
             $"\nAfter SHA-256: {afterSha}" +
-            $"\nDiff (+{diff.AddedCount} / -{diff.RemovedCount}):\n{EntryContent.Limit(diff.UnifiedText, 2400)}" +
-            $"\nExact replacement:\n{EntryContent.Limit(replacement, 1200)}" +
+            $"\nDiff (+{diff.AddedCount} / -{diff.RemovedCount}):\n{diff.UnifiedText}" +
+            $"\nExact replacement:\n{replacement}" +
             $"\nWorkspace: {scope.Root}\nAccess: Read/write";
 
         return new ActionDetails(scope.Root, plan.Target, JsonSerializer.Serialize(plan), preview);
@@ -502,7 +516,7 @@ public sealed class ProjectTool : ITool
 
     private ToolResult ExecuteSearchText(ActionDetails details, Plan plan, CancellationToken cancellation)
     {
-        if (approvedReadDestination == null)
+        if (!localInspection && approvedReadDestination == null)
             return Fail("Sharing search results requires an explicit approved provider destination.");
 
         var search = ProjectIndexer.SearchText(
@@ -601,7 +615,7 @@ public sealed class ProjectTool : ITool
 
     private async Task<ToolResult> ExecuteGitDiffAsync(ActionDetails details, Plan plan, CancellationToken cancellation)
     {
-        if (approvedReadDestination == null)
+        if (!localInspection && approvedReadDestination == null)
             return Fail("Sharing Git diffs requires an explicit approved provider destination.");
 
         var diff = await gitService.InspectDiffAsync(
@@ -718,23 +732,25 @@ public sealed class ProjectTool : ITool
         string? oldText)
     {
         var (beforeText, encoding, bom) = EntryContent.Decode(beforeBytes);
-        string newline = beforeText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        string? newline = ProjectEditor.UniformNewline(beforeText);
 
         string afterText;
         int linesReplaced;
 
         if (startLine.HasValue && endLine.HasValue)
         {
+            if (newline == null)
+                throw new RejectedRequest("A line-range patch would normalize mixed line endings. Use a unique exact oldText instead.");
             string[] lines = beforeText.Length == 0
                 ? [string.Empty]
-                : beforeText.ReplaceLineEndings("\n").Split('\n');
+                : ProjectEditor.NormalizeNewline(beforeText, "\n").Split('\n');
 
             if (endLine.Value > lines.Length)
                 throw new RejectedRequest($"Patch endLine {endLine.Value} exceeds file line count ({lines.Length}).");
 
             string[] replacementLines = replacement.Length == 0
                 ? []
-                : replacement.ReplaceLineEndings("\n").Split('\n');
+                : ProjectEditor.NormalizeNewline(replacement, "\n").Split('\n');
 
             var updated = new List<string>(lines.Length - (endLine.Value - startLine.Value + 1) + replacementLines.Length);
             for (int i = 0; i < startLine.Value - 1; i++)
@@ -749,26 +765,18 @@ public sealed class ProjectTool : ITool
         else
         {
             string searchTarget = oldText!;
-            string effectiveReplacement = replacement;
+            string effectiveReplacement = newline == null ? replacement : ProjectEditor.NormalizeNewline(replacement, newline);
             int firstIdx = beforeText.IndexOf(searchTarget, StringComparison.Ordinal);
-            if (firstIdx < 0 &&
-                newline == "\r\n" &&
-                !searchTarget.Contains('\r') &&
-                searchTarget.Contains('\n'))
+            if (firstIdx < 0 && newline != null)
             {
-                searchTarget = searchTarget.Replace("\n", "\r\n", StringComparison.Ordinal);
-                effectiveReplacement = effectiveReplacement.ReplaceLineEndings("\r\n");
+                searchTarget = ProjectEditor.NormalizeNewline(searchTarget, newline);
                 firstIdx = beforeText.IndexOf(searchTarget, StringComparison.Ordinal);
-            }
-            else if (newline == "\r\n" && !effectiveReplacement.Contains('\r') && effectiveReplacement.Contains('\n'))
-            {
-                effectiveReplacement = effectiveReplacement.Replace("\n", "\r\n", StringComparison.Ordinal);
             }
 
             if (firstIdx < 0)
                 throw new RejectedRequest("Target oldText was not found in the file.");
 
-            int secondIdx = beforeText.IndexOf(searchTarget, firstIdx + searchTarget.Length, StringComparison.Ordinal);
+            int secondIdx = beforeText.IndexOf(searchTarget, firstIdx + 1, StringComparison.Ordinal);
             if (secondIdx >= 0)
                 throw new RejectedRequest("Target oldText matched multiple locations; provide a unique snippet or line range.");
 
@@ -779,7 +787,12 @@ public sealed class ProjectTool : ITool
             linesReplaced = searchTarget.ReplaceLineEndings("\n").Split('\n').Length;
         }
 
-        byte[] encoded = encoding.GetBytes(afterText);
+        ProjectEditor.DemandSafeText(afterText, null);
+        if (afterText.Contains('\u2028') || afterText.Contains('\u2029'))
+            throw new RejectedRequest("Patching does not support Unicode line or paragraph separators.");
+        byte[] encoded;
+        try { encoded = encoding.GetBytes(afterText); }
+        catch (EncoderFallbackException) { throw new RejectedRequest("Patched text contains incomplete Unicode."); }
         byte[] afterBytes = bom ? [.. encoding.GetPreamble(), .. encoded] : encoded;
         if (afterBytes.Length > EntryContent.MaxTextFile)
             throw new RejectedRequest("Patched text exceeds 256 KiB.");

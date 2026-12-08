@@ -29,12 +29,23 @@ public enum ChatGptStatus
 }
 
 public sealed class ChatGptFailure(ChatGptStatus status, string message, int? httpStatus = null, string? requestId = null, int? retryAfterSeconds = null)
-    : ProviderFailure(message)
+    : ProviderFailure(message, MapFailureKind(status))
 {
     public ChatGptStatus Status { get; } = status;
-    public int? HttpStatus { get; } = httpStatus;
+    public override int? HttpStatus { get; init; } = httpStatus;
     public string? RequestId { get; } = requestId;
-    public int? RetryAfterSeconds { get; } = retryAfterSeconds;
+    public override int? RetryAfterSeconds { get; init; } = retryAfterSeconds;
+    internal string? SafeCode { get; init; }
+    internal string? SafeType { get; init; }
+
+    private static FailureKind MapFailureKind(ChatGptStatus status) => status switch
+    {
+        ChatGptStatus.LimitReached => FailureKind.Budget,
+        ChatGptStatus.Unsupported => FailureKind.Capability,
+        ChatGptStatus.Ineligible or ChatGptStatus.Revoked or ChatGptStatus.Expired or ChatGptStatus.ConsentDeclined => FailureKind.ScopeOrPermission,
+        ChatGptStatus.ConnectionFailed => FailureKind.Network,
+        _ => FailureKind.Provider
+    };
 }
 
 public sealed record ChatGptTokens(string? IdToken, string? AccessToken, string? RefreshToken,

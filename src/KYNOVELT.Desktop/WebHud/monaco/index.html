@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KYNOVELT Editor</title>
+  <style>
+    :root {
+      --ed-bg: #07111A;
+      --ed-gutter: #050C12;
+      --ed-panel: #0B1926;
+      --ed-line: rgba(0, 229, 255, 0.24);
+      --ed-accent: #00E5FF;
+      --ed-ink: #E6F4F8;
+      --ed-muted: #7DA3B5;
+      --ed-green: #10B981;
+      --ed-red: #EF4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--ed-bg);
+      color: var(--ed-ink);
+      font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    #workspace {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      background: var(--ed-bg);
+    }
+
+    #diff-header {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 30px;
+      padding: 0 12px;
+      background: var(--ed-gutter);
+      border-bottom: 1px solid var(--ed-line);
+      font-family: 'Cascadia Mono', 'Consolas', monospace;
+      font-size: 11px;
+    }
+
+    #diff-header.visible {
+      display: flex;
+    }
+
+    .diff-labels {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .diff-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 38vw;
+    }
+
+    .diff-pill.original {
+      color: #FCA5A5;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+    }
+
+    .diff-pill.modified {
+      color: #6EE7B7;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .diff-arrow {
+      color: var(--ed-muted);
+    }
+
+    #diff-toggle-btn {
+      padding: 2px 8px;
+      background: rgba(0, 229, 255, 0.1);
+      color: var(--ed-ink);
+      border: 1px solid var(--ed-line);
+      border-radius: 3px;
+      font-family: 'Cascadia Mono', 'Consolas', monospace;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    #diff-toggle-btn:hover {
+      background: rgba(0, 229, 255, 0.22);
+      border-color: var(--ed-accent);
+    }
+
+    #editor-stage {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+    }
+
+    .monaco-host {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .monaco-host.hidden {
+      display: none;
+    }
+
+    #loading-banner {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--ed-bg);
+      color: var(--ed-muted);
+      font-family: 'Cascadia Mono', 'Consolas', monospace;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      z-index: 10;
+    }
+
+    #loading-banner.hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="workspace">
+    <div id="diff-header">
+      <div class="diff-labels">
+        <span id="diff-original-label" class="diff-pill original">Original</span>
+        <span class="diff-arrow">-&gt;</span>
+        <span id="diff-modified-label" class="diff-pill modified">Modified</span>
+      </div>
+      <button id="diff-toggle-btn" type="button">Inline</button>
+    </div>
+    <div id="editor-stage">
+      <div id="loading-banner">INITIALIZING MONACO HUD...</div>
+      <div id="code-host" class="monaco-host"></div>
+      <div id="diff-host" class="monaco-host hidden"></div>
+    </div>
+  </div>
+  <script src="./vs/loader.js"></script>
+  <script src="./editor.js"></script>
+</body>
+</html>

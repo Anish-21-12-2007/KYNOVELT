@@ -5,6 +5,7 @@ namespace KYNOVELT.Core;
 public enum InteractionChannel { Text, Voice }
 public sealed record UserInstruction(string Text, InteractionChannel Channel = InteractionChannel.Text);
 public sealed record ProviderRequest(string Text);
+public sealed record ProviderTextDelta(string TextDelta, bool IsReasoning = false, int Turn = 0);
 public abstract record ProviderReply;
 public sealed record Conversation(string Text) : ProviderReply;
 public sealed record ToolRequest(string Id, string Name, string Arguments) : ProviderReply;
@@ -14,6 +15,10 @@ public interface IAiProvider
     Task<ProviderReply> RequestAsync(ProviderRequest request, CancellationToken cancellation)
         => RequestAsync(request.Text, cancellation);
 }
+public interface IStreamingAiProvider : IAiProvider
+{
+    Task<ProviderReply> RequestStreamingAsync(ProviderRequest request, Action<ProviderTextDelta> onDelta, CancellationToken cancellation);
+}
 
 public enum Risk { Routine, Sensitive, HighImpact }
 public enum PermissionMode { AskMe, ApproveForMe, FullAccess }
@@ -21,7 +26,9 @@ public enum PermissionDecision { Denied, Approved }
 public enum PolicyDecision { Deny, Review, Permit }
 
 public sealed record ToolSchema(string Name, string WireName, string Description, string ParametersJson,
-    string RequiredCapability = "native-functions", int FeedbackBytes = 768, bool AllowRepeatedExecution = false);
+    string RequiredCapability = "native-functions", int FeedbackBytes = 768, bool AllowRepeatedExecution = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool RequiresExclusiveTurn = false);
 public static class FileCreationSchema
 {
     public const int MaxArgumentsBytes = 128 * 1024;
@@ -90,8 +97,10 @@ public enum ExecutionStatus
     ProviderFailed, FileFailed, Unverified, ConversationalReply, ApprovalTimedOut, LimitReached, CompletedWithFailures,
     ExecutionFailed
 }
-public enum FailureKind { None, Provider, Validation, ScopeOrPermission, ApprovalExpired, Duplicate, Cancelled, Budget, Execution, Verification, UserDenied, Network, Capability }
+public enum FailureKind { None, Provider, Validation, ScopeOrPermission, ApprovalExpired, Duplicate, Cancelled, Budget, Execution, Verification, UserDenied, Network, Capability, DesktopFocusChanged, DesktopFocusUnavailable }
 public abstract record VerificationEvidence(string Method, string Target);
+public sealed record ClarificationEvidence(string Destination)
+    : VerificationEvidence("Single-use user clarification bound to the active action", Destination);
 public sealed record FileReadbackEvidence(string Path, long BytesCompared, string Sha256)
     : VerificationEvidence("Independent file read-back", Path);
 public sealed record FilesystemEvidence(string Path, string Checked, string Identity, string? Fingerprint = null,
@@ -133,14 +142,33 @@ public sealed record ProjectGitDiffEvidence(string Target, bool Staged, long Dif
 public sealed record ProjectPatchEvidence(string Target, string Checked, string Identity, string Sha256,
     Guid? RecoveryId, int LinesReplaced)
     : VerificationEvidence(Checked, Target);
+public sealed record BrowserVerificationEvidence(string Target, string Operation, string? Url, string? Title,
+    int? StatusCode = null)
+    : VerificationEvidence(Operation, Target);
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PointerDelivery>))]
+public enum PointerDelivery { None, PartialOrUnknown, Submitted }
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<PointerEffectOutcome>))]
+public enum PointerEffectOutcome { Unknown, Changed, Boundary, Unchanged, UnexpectedChange }
+public sealed record PointerEffect(PointerDelivery Delivery, PointerEffectOutcome Outcome,
+    double? Before = null, double? After = null);
 public sealed record ToolResult(ExecutionStatus Status, string Message, VerificationEvidence? Evidence = null,
-    FailureKind Failure = FailureKind.None, ActionIdentity? Identity = null, string? ModelData = null);
+    FailureKind Failure = FailureKind.None, ActionIdentity? Identity = null, string? ModelData = null)
+{
+    public PointerEffect? PointerEffect { get; init; }
+}
 public sealed record ActionIdentity(Guid TaskId, Guid ActionId);
 public sealed record ActionExecutionContext(ActionIdentity Identity, DateTimeOffset TaskDeadline, CancellationToken Cancellation);
-public sealed class RejectedRequest(string reason) : Exception(reason);
+public sealed class RejectedRequest(string reason, FailureKind failure = FailureKind.Validation) : Exception(reason)
+{
+    public FailureKind Failure { get; } = failure;
+}
 public class ProviderFailure(string safeReason, FailureKind kind = FailureKind.Provider) : Exception(safeReason)
 {
     public FailureKind Kind { get; } = kind;
+    public string? ErrorCode { get; init; }
+    public virtual int? HttpStatus { get; init; }
+    public virtual int? RetryAfterSeconds { get; init; }
+    public bool IsQuotaExhausted { get; init; }
 }
 public interface IEmergencyStop { void Stop(); }
 

@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using KYNOVELT.Desktop.Controls;
 using KYNOVELT.Storage;
 
 namespace KYNOVELT.Desktop;
@@ -12,6 +15,7 @@ public partial class MainWindow : Window
     private readonly WorkspaceViewModel vm;
     private bool exiting, disposed;
     private WorkWindow? workWindow;
+    private VoiceModeWindow? voiceWindow;
 
     public MainWindow() : this(null) { }
 
@@ -22,19 +26,43 @@ public partial class MainWindow : Window
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         vm = workspace ?? OpenWorkspace();
         DataContext = vm;
-        if (vm.Dark && Application.Current is App app) app.SetDark(true);
+        if (Application.Current is App app) app.SetDark(vm.Dark);
 
         vm.RestoreRequested += RestoreFromBackground;
         vm.FloatingWorkRequested += ShowFloatingWork;
+        vm.FocusWorkInputRequested += FocusWorkInput;
+        vm.VoiceModeWindowRequested += ShowVoiceModeWindow;
+        vm.VoiceDraftPlaced += ReturnFromVoiceDraft;
+        vm.BrowserNavigateRequested += NavigateWorkbenchBrowser;
+        vm.TerminalOutputPosted += OnTerminalOutputPosted;
+        vm.PropertyChanged += OnWorkspaceChanged;
+
+        WorkbenchXterm.InputReceived += OnWorkbenchXtermInput;
+        WorkbenchXterm.Resized += OnWorkbenchXtermResized;
+        if (!string.IsNullOrEmpty(vm.TerminalBufferText))
+            WorkbenchXterm.WriteOutput(vm.TerminalBufferText);
+
+        Loaded += (_, _) =>
+        {
+            SyncWorkBar();
+            ApplyResponsiveLayout();
+            SyncMonacoHost();
+        };
         vm.HideRequested += HideToTray;
         vm.ExitRequested += RequestExplicitExit;
         vm.ChatGptWelcomeRequested += ShowChatGptWelcome;
         StateChanged += OnStateChanged;
-        SizeChanged += (_, _) =>
-        {
-            RailWidth.Width = new GridLength(ActualWidth < 1000 ? 184 : 214);
-            Inspector.Width = ActualWidth < 880 ? 213 : ActualWidth < 1000 ? 280 : 310;
-        };
+        SizeChanged += (_, _) => ApplyResponsiveLayout();
+    }
+
+    private void ApplyResponsiveLayout()
+    {
+        RailWidth.Width = new GridLength(ActualWidth < 1000 ? 184 : 214);
+        Inspector.Width = ActualWidth < 880 ? 213 : ActualWidth < 1000 ? 280 : 310;
+        HeaderTelemetryChips.Visibility = ActualWidth >= 1400 ? Visibility.Visible : Visibility.Collapsed;
+        RailDiagnosticsCard.Visibility = ActualHeight >= 630 ? Visibility.Visible : Visibility.Collapsed;
+        bool workbenchFits = ActualHeight >= 650;
+        WorkbenchDock.Visibility = vm.IsWorkbenchOpen && workbenchFits ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal static WorkspaceViewModel OpenWorkspace(BackgroundServices? background = null)
@@ -82,16 +110,155 @@ public partial class MainWindow : Window
         vm.SetPresentationState(WindowPresentationState.Foreground);
     }
 
+    private bool barAvailable;
+    private void OnWorkspaceChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.WorkBarAvailable)) SyncWorkBar();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.CanReview) && vm.CanReview) SurfacePendingReview();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.ShowWorkbench) or nameof(WorkspaceViewModel.IsWorkbenchOpen) or nameof(WorkspaceViewModel.Page)) ApplyResponsiveLayout();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.SelectedEditorTab) or nameof(WorkspaceViewModel.SelectedProjectChange) or nameof(WorkspaceViewModel.ProjectGitDiffText))
+            SyncMonacoHost();
+    }
+
+    private void SyncMonacoHost()
+    {
+        if (disposed || exiting) return;
+        if (vm.SelectedEditorTab is { } tab)
+        {
+            if (tab.Prepared != null)
+                WorkbenchMonaco.ShowDiff(tab.Original.Text, tab.Buffer.Text, $"{tab.RelativePath} (Disk)", $"{tab.RelativePath} (Draft)");
+            else
+                WorkbenchMonaco.OpenFile(tab.RelativePath, tab.Buffer.Text, readOnly: true);
+        }
+        else if (vm.SelectedProjectChange?.Diff is { UnifiedText.Length: > 0 } diff)
+        {
+            WorkbenchMonaco.ShowRawDiffLines(diff.UnifiedText.Split('\n').Select(l => l.TrimEnd('\r')));
+        }
+        else if (!string.IsNullOrWhiteSpace(vm.ProjectGitDiffText))
+        {
+            WorkbenchMonaco.ShowRawDiffLines(vm.ProjectGitDiffText.Split('\n').Select(l => l.TrimEnd('\r')));
+        }
+        else
+        {
+            WorkbenchMonaco.OpenFile("untitled.txt", "", readOnly: true);
+        }
+    }
+
+    private void NavigateWorkbenchBrowser(string url)
+    {
+        if (disposed || exiting) return;
+        vm.SelectedWorkbenchTab = 2;
+        if (!vm.ShowWorkbench) vm.ShowWorkbench = true;
+        _ = WorkbenchBrowser.NavigateAsync(url);
+    }
+
+    private void OnTerminalOutputPosted(string text)
+    {
+        if (!disposed && !exiting)
+            WorkbenchXterm.WriteOutput(text);
+    }
+
+    private void OnWorkbenchXtermInput(string data)
+    {
+        if (!disposed && !exiting && IsActive && WorkbenchXterm.IsVisible)
+            _ = vm.SendPtyInputAsync(data);
+    }
+
+    private void OnWorkbenchXtermResized(int cols, int rows)
+    {
+        if (!disposed && !exiting)
+            vm.ResizePty(cols, rows);
+    }
+
+    private void ClearWorkbenchTerminal(object sender, RoutedEventArgs e)
+    {
+        vm.TerminalBufferText = "";
+        WorkbenchXterm.Clear();
+    }
+
+    private void StartWorkbenchShell(object sender, RoutedEventArgs e)
+    {
+        vm.StartInteractivePtyShell(() => MessageBox.Show(this,
+            $"Open PowerShell in {vm.InteractiveShellDirectory}?\n\nCommands you enter run with your Windows permissions. The starting directory does not restrict what the shell can access.",
+            "Open interactive PowerShell", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+    }
+
+    private void ShowVoiceModeWindow()
+    {
+        if (disposed || exiting) return;
+        if (voiceWindow == null)
+        {
+            voiceWindow = new VoiceModeWindow { DataContext = vm, Owner = this };
+            voiceWindow.Closed += (_, _) => voiceWindow = null;
+        }
+        if (!voiceWindow.IsVisible) voiceWindow.Show();
+        if (voiceWindow.WindowState == WindowState.Minimized) voiceWindow.WindowState = WindowState.Normal;
+        voiceWindow.Activate();
+    }
+
+    private void ReturnFromVoiceDraft()
+    {
+        voiceWindow?.Close();
+        Activate();
+    }
+
+    private void SurfacePendingReview()
+    {
+        if (!IsLoaded || disposed || exiting || !vm.CanReview) return;
+        if ((WindowState == WindowState.Minimized || !IsVisible) && vm.WorkBarAvailable)
+            ShowFloatingWork();
+        if (IsVisible)
+        {
+            nint hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != 0 && (WindowState == WindowState.Minimized || GetForegroundWindow() != hwnd))
+            {
+                var info = new FlashInfo { Size = (uint)Marshal.SizeOf<FlashInfo>(), Hwnd = hwnd, Flags = 0x0E, Count = 3, Timeout = 0 };
+                FlashWindowEx(ref info);
+            }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FlashInfo { public uint Size; public nint Hwnd; public uint Flags, Count, Timeout; }
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool FlashWindowEx(ref FlashInfo info);
+
+    private void SyncWorkBar()
+    {
+        if (!IsLoaded || disposed || exiting) return;
+        if (workWindow != null)
+        {
+            workWindow.Topmost = vm.PresentationState != WindowPresentationState.Foreground;
+            if (workWindow.IsVisible) workWindow.ClampToActiveMonitor();
+        }
+        if (barAvailable == vm.WorkBarAvailable) return;
+        barAvailable = vm.WorkBarAvailable;
+        if (barAvailable) ShowFloatingWork();
+        else workWindow?.Hide();
+    }
+
     private void ShowFloatingWork()
     {
         if (disposed || exiting) return;
+        if (!vm.WorkBarAvailable) return;
         if (workWindow == null)
         {
             workWindow = new WorkWindow { DataContext = vm };
-            workWindow.Closed += (_, _) => workWindow = null;
+            workWindow.Closed += (_, _) =>
+            {
+                workWindow = null;
+                if (!exiting && !disposed) vm.OnWorkBarHidden();
+            };
         }
+        workWindow.Topmost = vm.PresentationState != WindowPresentationState.Foreground;
         if (!workWindow.IsVisible) workWindow.Show();
         if (workWindow.WindowState == WindowState.Minimized) workWindow.WindowState = WindowState.Normal;
+        workWindow.ClampToActiveMonitor();
+    }
+
+    private void FocusWorkInput()
+    {
+        if (workWindow is { IsVisible: true } bar && bar.Activate()) bar.TaskInput.Focus();
     }
 
     private void RequestExplicitExit()
@@ -113,6 +280,7 @@ public partial class MainWindow : Window
         vm.SetPresentationState(WindowState == WindowState.Minimized
             ? WindowPresentationState.Minimized
             : WindowPresentationState.Foreground);
+        if (WindowState == WindowState.Minimized && vm.WorkBarAvailable) ShowFloatingWork();
     }
 
     private void ReturnToChat(object sender, MouseButtonEventArgs e) { if (vm.Editable) vm.Chat.Execute(null); }
@@ -128,8 +296,6 @@ public partial class MainWindow : Window
             "Delete conversation?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
             vm.DeleteConversation(target);
     }
-
-    private void OpenRun(object sender, RoutedEventArgs e) { if (((Button)sender).DataContext is RunItem run) vm.ShowRun(run); }
 
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -161,6 +327,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!exiting && vm.HasDirtyEditor)
+        {
+            var discard = MessageBox.Show(this, "Unsaved editor drafts will be lost if you exit. Exit without saving?",
+                "Unsaved editor drafts", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (discard != MessageBoxResult.Yes)
+            {
+                vm.CancelExplicitExitRequest();
+                e.Cancel = true;
+                return;
+            }
+        }
+
         if (!vm.ExplicitExitRequested && (vm.Busy || vm.CanReview))
         {
             var confirmExit = MessageBox.Show(
@@ -183,11 +361,25 @@ public partial class MainWindow : Window
         IsEnabled = false;
         vm.RestoreRequested -= RestoreFromBackground;
         vm.FloatingWorkRequested -= ShowFloatingWork;
+        vm.FocusWorkInputRequested -= FocusWorkInput;
+        vm.VoiceModeWindowRequested -= ShowVoiceModeWindow;
+        vm.VoiceDraftPlaced -= ReturnFromVoiceDraft;
+        vm.BrowserNavigateRequested -= NavigateWorkbenchBrowser;
+        vm.TerminalOutputPosted -= OnTerminalOutputPosted;
+        vm.PropertyChanged -= OnWorkspaceChanged;
+        WorkbenchXterm.InputReceived -= OnWorkbenchXtermInput;
+        WorkbenchXterm.Resized -= OnWorkbenchXtermResized;
+        WorkbenchOrb.DisposeHost();
+        WorkbenchXterm.DisposeHost();
+        WorkbenchMonaco.DisposeHost();
+        WorkbenchBrowser.DisposeHost();
+        voiceWindow?.Close();
         workWindow?.Close();
         vm.HideRequested -= HideToTray;
         vm.ExitRequested -= RequestExplicitExit;
         vm.ChatGptWelcomeRequested -= ShowChatGptWelcome;
         await vm.DisposeAsync();
+        WebHudEnvironment.CleanupCache();
         disposed = true;
         _ = Dispatcher.BeginInvoke(Close);
     }

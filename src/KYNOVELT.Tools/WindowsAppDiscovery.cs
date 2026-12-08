@@ -37,6 +37,8 @@ internal static class WindowsAppDiscovery
             Path.Combine(npm, "@anthropic-ai", "claude-code", "bin", "claude.exe"),
             Path.Combine(npm, "@anthropic-ai", "claude-code", "node_modules", "@anthropic-ai", "claude-code-win32-x64", "claude.exe")
         ]);
+        if (CommandCatalog.DiscoverBlenderExecutable() is { } blenderExe)
+            AddDirect("blender", "Blender", blenderExe, "Installed Blender 3D", ApplicationKind.Desktop);
 
         ReadPackages((name, id) =>
         {

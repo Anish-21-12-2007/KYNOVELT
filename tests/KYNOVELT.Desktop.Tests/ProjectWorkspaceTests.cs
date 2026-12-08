@@ -17,11 +17,12 @@ using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop.Tests;
 
-public sealed class ProjectWorkspaceTests
+public sealed partial class ProjectWorkspaceTests
 {
     private sealed class TempStoreFixture : IDisposable
     {
         private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("KYNOVELT-task09-store-");
+        public string Root => root.FullName;
         public LocalStore Open() => new(root.FullName);
         public void Dispose() => DeleteDirectoryRobust(root.FullName);
     }

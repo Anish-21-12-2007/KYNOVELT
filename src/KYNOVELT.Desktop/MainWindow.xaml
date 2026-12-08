@@ -1,4 +1,15 @@
-<Window x:Class="KYNOVELT.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:KYNOVELT.Desktop" Title="KYNOVELT — Workspace" Icon="Assets/Kynovelt.ico" Width="1220" Height="784" MinWidth="800" MinHeight="560" WindowStartupLocation="CenterScreen" FontFamily="Segoe UI" FontSize="13" Foreground="{DynamicResource Ink}" Background="{DynamicResource Canvas}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" Closing="OnClosing">
+<Window x:Class="KYNOVELT.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KYNOVELT.Desktop"
+        xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls"
+        Title="KYNOVELT — Command HUD" Icon="Assets/Kynovelt.ico"
+        Width="1280" Height="820" MinWidth="800" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Foreground="{DynamicResource Ink}" Background="{DynamicResource Canvas}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
+        Closing="OnClosing">
     <Window.InputBindings>
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding New}" />
         <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding Send}" />
@@ -6,126 +17,181 @@
     <Grid Background="{DynamicResource Canvas}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="214" x:Name="RailWidth" />
-            <ColumnDefinition />
+            <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-        <Border Background="{DynamicResource Rail}" TextElement.Foreground="{DynamicResource RailInk}" Padding="14,19,14,12">
-            <DockPanel>
+
+        <!-- Left Futuristic Navigation & Diagnostics Rail -->
+        <Border Background="{DynamicResource HudRailGradient}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0"
+                TextElement.Foreground="{DynamicResource RailInk}" Padding="10,12,10,10">
+            <DockPanel LastChildFill="True">
+                <!-- Top Brand & New Conversation -->
                 <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="8,0,0,22">
-                        <Border Width="36" Height="36" Background="#A898ED" CornerRadius="7">
-                            <Path Data="M6,4 H12 V13 L21,4 H29 L18,15 L29,28 H21 L12,17 V28 H6 Z" Fill="#252338" Stretch="Uniform" Margin="6" />
+                    <DockPanel Margin="4,0,2,10">
+                        <Border DockPanel.Dock="Right" Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Padding="6,1" VerticalAlignment="Center">
+                            <TextBlock Text="HUD" FontFamily="Consolas" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
                         </Border>
-                        <TextBlock Text="KYNOVELT" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0" />
-                    </StackPanel>
-                    <Button Style="{StaticResource Primary}" Command="{Binding New}" HorizontalContentAlignment="Left" Padding="11,9" AutomationProperties.Name="New conversation">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Width="28" Height="28" Source="{StaticResource BrandMark}" />
+                            <TextBlock Text="KYNOVELT" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <Button Style="{StaticResource Primary}" Command="{Binding New}" HorizontalContentAlignment="Left"
+                            Padding="10,7" Margin="0,0,0,8" AutomationProperties.Name="New conversation">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="+" FontSize="17" Margin="0,-2,10,0" />
-                            <TextBlock Text="New conversation" />
+                            <TextBlock Text="+" FontSize="15" Margin="0,-2,8,0" />
+                            <TextBlock Text="New conversation" FontSize="12" />
                         </StackPanel>
                     </Button>
-                    <TextBlock Text="CONVERSATIONS" Foreground="{DynamicResource RailMuted}" FontSize="10" FontWeight="Bold" Margin="9,24,0,7" />
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Bottom">
-                    <Border Height="1" Background="#424658" Margin="0,8" />
-                    <Button Style="{StaticResource RailButton}" Command="{Binding Settings}" AutomationProperties.Name="Settings">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
-                            <TextBlock Grid.Column="1" Text="Settings" />
-                        </Grid>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ExitAppCommand}" AutomationProperties.Name="Exit KYNOVELT">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE7E8;" />
-                            <TextBlock Grid.Column="1" Text="Exit KYNOVELT" />
-                        </Grid>
-                    </Button>
-                </StackPanel>
-                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,10">
-                    <TextBlock Text="WORKSPACE" FontWeight="Bold" FontSize="10" Foreground="{DynamicResource RailMuted}" Margin="9,8,0,6" />
-                    <Button Content="Chat" Style="{StaticResource RailButton}" Command="{Binding Chat}" />
-                    <Button Content="Work Mode" Style="{StaticResource RailButton}" Command="{Binding Work}" />
 
-                    <Button Style="{StaticResource RailButton}" Command="{Binding Workspaces}" AutomationProperties.Name="Authorized workspaces">
+                <!-- Bottom System Diagnostics Card + Settings + Exit -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                    <Border x:Name="RailDiagnosticsCard" Style="{StaticResource HudCard}" Padding="9,7" Margin="0,0,0,6"
+                            Background="{DynamicResource HudGlass}" BorderBrush="{DynamicResource HudBorderGlow}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding SystemLoadPercent,StringFormat='{}{0}%'}"
+                                           FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
+                                <TextBlock Text="SYS DIAGNOSTICS" Style="{StaticResource HudHeaderTag}" FontSize="9" />
+                            </DockPanel>
+                            <ProgressBar Style="{StaticResource HudProgressBar}" Height="4" Maximum="100" Value="{Binding SystemLoadPercent,Mode=OneWay}" Margin="0,0,0,4" />
+                            <UniformGrid Columns="3">
+                                <TextBlock Text="{Binding CpuHeaderText}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource RailMuted}" />
+                                <TextBlock Text="{Binding RamHeaderText}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource RailMuted}" HorizontalAlignment="Center" />
+                                <TextBlock Text="{Binding DiskHeaderText}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource RailMuted}" HorizontalAlignment="Right" />
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                    <Border Height="1" Background="{DynamicResource RailSelect}" Margin="0,2,0,5" />
+                    <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding Settings}" AutomationProperties.Name="Settings">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="24" />
                                 <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
-                            <TextBlock Grid.Column="1" Text="Workspaces" />
+                            <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE713;" />
+                            <TextBlock Grid.Column="1" Text="Settings" FontSize="12" />
                         </Grid>
                     </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding Projects}" AutomationProperties.Name="Projects">
+                    <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding ExitAppCommand}" AutomationProperties.Name="Exit KYNOVELT">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
+                                <ColumnDefinition Width="24" />
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE943;" />
-                            <TextBlock Grid.Column="1" Text="Projects" />
-                        </Grid>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ComputerUse}" AutomationProperties.Name="Computer use">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
-                            <TextBlock Grid.Column="1" Text="Computer use" />
-                        </Grid>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding Terminal}" AutomationProperties.Name="Terminal">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
-                            <TextBlock Grid.Column="1" Text="Terminal" />
-                        </Grid>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding History}" AutomationProperties.Name="Task history">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="28" />
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
-                            <TextBlock Grid.Column="1" Text="Task history" />
+                            <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE7E8;" />
+                            <TextBlock Grid.Column="1" Text="Exit KYNOVELT" FontSize="12" />
                         </Grid>
                     </Button>
                 </StackPanel>
-                <ListBox x:Name="ThreadList" AutomationProperties.Name="Conversations" ItemsSource="{Binding Threads}" SelectedItem="{Binding SelectedThread,Mode=TwoWay}" IsEnabled="{Binding Editable}" Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseLeftButtonUp="ReturnToChat" KeyDown="ThreadKeyDown">
+
+                <!-- Navigation Sections -->
+                <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="340">
+                    <StackPanel>
+                        <TextBlock Text="COMMAND" FontWeight="Bold" FontSize="9" Foreground="{DynamicResource RailMuted}" Margin="6,2,0,3" />
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding CommandCenter}" AutomationProperties.Name="Command Center">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE8BD;" Foreground="{DynamicResource Accent}" />
+                                <TextBlock Grid.Column="1" Text="Command Center" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding ComputerUse}" AutomationProperties.Name="Computer use">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE7F4;" />
+                                <TextBlock Grid.Column="1" Text="Computer use" FontSize="12" />
+                            </Grid>
+                        </Button>
+
+                        <TextBlock Text="APPLICATION" FontWeight="Bold" FontSize="9" Foreground="{DynamicResource RailMuted}" Margin="6,7,0,3" />
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding Projects}" AutomationProperties.Name="Projects">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE943;" />
+                                <TextBlock Grid.Column="1" Text="Projects" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding Editor}" AutomationProperties.Name="Editor">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE70F;" />
+                                <TextBlock Grid.Column="1" Text="Editor" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding Workspaces}" AutomationProperties.Name="Authorized workspaces">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE8B7;" />
+                                <TextBlock Grid.Column="1" Text="Workspaces" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding Terminal}" AutomationProperties.Name="Terminal">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE756;" />
+                                <TextBlock Grid.Column="1" Text="Terminal" FontSize="12" />
+                            </Grid>
+                        </Button>
+
+                        <TextBlock Text="INTELLIGENCE" FontWeight="Bold" FontSize="9" Foreground="{DynamicResource RailMuted}" Margin="6,7,0,3" />
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding AgentsPage}" AutomationProperties.Name="Agents">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE99A;" />
+                                <TextBlock Grid.Column="1" Text="Agents" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding MemoryPage}" AutomationProperties.Name="Memory">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE8F1;" />
+                                <TextBlock Grid.Column="1" Text="Memory" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding History}" AutomationProperties.Name="Task history">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE81C;" />
+                                <TextBlock Grid.Column="1" Text="Tasks &amp; Timeline" FontSize="12" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Padding="8,5" Command="{Binding SystemMonitorPage}" AutomationProperties.Name="System monitor">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE9D9;" />
+                                <TextBlock Grid.Column="1" Text="System Monitor" FontSize="12" />
+                            </Grid>
+                        </Button>
+
+                        <TextBlock Text="CONVERSATIONS" Foreground="{DynamicResource RailMuted}" FontSize="9" FontWeight="Bold" Margin="6,9,0,4" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Conversations List -->
+                <ListBox x:Name="ThreadList" AutomationProperties.Name="Conversations"
+                         ItemsSource="{Binding Threads}" SelectedItem="{Binding SelectedThread,Mode=TwoWay}"
+                         IsEnabled="{Binding Editable}" Background="Transparent" BorderThickness="0" Padding="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         MouseLeftButtonUp="ReturnToChat" KeyDown="ThreadKeyDown">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
                             <Setter Property="Foreground" Value="{DynamicResource RailInk}" />
-                            <Setter Property="Padding" Value="11,8" />
+                            <Setter Property="Padding" Value="8,6" />
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Row" Padding="{TemplateBinding Padding}" CornerRadius="4" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                        <Border x:Name="Row" Padding="{TemplateBinding Padding}" CornerRadius="5" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="Row" Property="Background" Value="{DynamicResource RailSelect}" />
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource HudBorderGlow}" />
                                             </Trigger>
                                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                <Setter TargetName="Row" Property="BorderBrush" Value="#BCABFF" />
+                                                <Setter TargetName="Row" Property="BorderBrush" Value="#A7F1DA" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -137,16 +203,16 @@
                         <DataTemplate>
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="25" />
+                                    <ColumnDefinition Width="20" />
                                     <ColumnDefinition />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource Glyph}" Text="" Foreground="#B9A9FC" />
-                                <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
-                                <Button Grid.Column="2" Width="24" Height="24" Margin="4,-3,-4,-3" Padding="0"
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE8BD;" Foreground="#86D6CD" />
+                                <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" VerticalAlignment="Center" />
+                                <Button Grid.Column="2" Width="22" Height="22" Margin="4,-2,-2,-2" Padding="0"
                                         Style="{StaticResource RailButton}" HorizontalContentAlignment="Center"
                                         AutomationProperties.Name="Delete conversation" ToolTip="Delete conversation" Click="DeleteConversation">
-                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;" FontSize="12" />
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;" FontSize="11" />
                                 </Button>
                             </Grid>
                         </DataTemplate>
@@ -154,91 +220,338 @@
                 </ListBox>
             </DockPanel>
         </Border>
+
+        <!-- Main Right HUD Shell -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" MinHeight="57" />
-                <RowDefinition />
-                <RowDefinition Height="30" />
+                <RowDefinition Height="Auto" MinHeight="52" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" MinHeight="28" />
             </Grid.RowDefinitions>
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="16,8">
+
+            <!-- Top HUD Header Bar -->
+            <Border Background="{DynamicResource HudHeaderBg}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="0,0,0,1" Padding="14,7">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+
+                    <!-- Breadcrumb & Status Pill -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Workspace" Foreground="{DynamicResource Muted}" />
-                        <TextBlock Text="/" Foreground="{DynamicResource Muted}" Margin="9,0" />
-                        <TextBlock Text="{Binding Page}" FontWeight="SemiBold" />
+                        <TextBlock Text="KYNOVELT" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
+                        <TextBlock Text="/" Foreground="{DynamicResource Muted}" Margin="7,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Page}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Padding="7,2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="6" Height="6" Fill="{DynamicResource HudOnline}" Margin="0,0,5,0" />
+                                <TextBlock Text="{Binding ModeLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                    <Border Grid.Column="1" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                            CornerRadius="4" Padding="8,3" Margin="12,0,10,0" VerticalAlignment="Center" HorizontalAlignment="Left"
-                            ToolTip="{Binding ActiveScopeSummary}">
-                        <TextBlock Text="{Binding ActiveScopeSummary}" FontSize="11" Foreground="{DynamicResource Muted}"
-                                   TextTrimming="CharacterEllipsis" />
+
+                    <!-- Active Scope Summary -->
+                    <Border Grid.Column="1" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1"
+                            CornerRadius="6" Padding="9,3" Margin="10,0,10,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                            MinWidth="60" MaxWidth="380" ToolTip="{Binding ActiveScopeSummary}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6" Height="6" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource Muted}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasActiveScopes}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource HudOnline}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock AutomationProperties.Name="Active scopes summary" Text="{Binding ActiveScopeSummary}" FontSize="11" Foreground="{DynamicResource Ink}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
                     </Border>
-                    <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                        <CheckBox Content="Computer Use" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding Editable}"
-                                  VerticalAlignment="Center" Margin="0,0,10,0"
+
+                    <!-- Telemetry Chips + Voice + Notifications + Computer Use + Workbench + Inspector + Emergency Stop -->
+                    <WrapPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <StackPanel x:Name="HeaderTelemetryChips" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1,8,1">
+                            <Button Style="{StaticResource Action}" Command="{Binding SystemMonitorPage}" Padding="7,3" Margin="0,0,4,0" ToolTip="Open System Monitor">
+                                <TextBlock Text="{Binding CpuHeaderText}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                            </Button>
+                            <Button Style="{StaticResource Action}" Command="{Binding SystemMonitorPage}" Padding="7,3" Margin="0,0,4,0" ToolTip="Open System Monitor">
+                                <TextBlock Text="{Binding RamHeaderText}" FontFamily="Consolas" FontSize="10" />
+                            </Button>
+                            <Button Style="{StaticResource Action}" Command="{Binding SystemMonitorPage}" Padding="7,3" ToolTip="Open System Monitor">
+                                <TextBlock Text="{Binding DiskHeaderText}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" />
+                            </Button>
+                        </StackPanel>
+
+                        <CheckBox Content="Computer Use" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding CanChangeComputerUse}"
+                                  VerticalAlignment="Center" Margin="0,1,8,1"
                                   AutomationProperties.Name="Header Computer Use toggle"
                                   ToolTip="{Binding ComputerUseBadge}" />
-                        <Button Style="{StaticResource Action}" BorderThickness="0" Command="{Binding ToggleInspector}"
-                                Visibility="{Binding InChat,Converter={StaticResource Visible}}" VerticalAlignment="Center"
-                                Margin="0,0,9,0" ToolTip="Show or hide execution inspector" AutomationProperties.Name="Toggle inspector">
-                            <TextBlock Style="{StaticResource Glyph}" Text="" />
+
+                        <Button Style="{StaticResource Action}" Command="{Binding ToggleVoiceModeCommand}" Padding="8,4" Margin="0,1,6,1"
+                                AutomationProperties.Name="Voice Mode HUD" ToolTip="Open Voice Mode HUD">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE720;" Foreground="{DynamicResource Accent}" Margin="0,0,5,0" />
+                                <TextBlock Text="{Binding VoiceStatusSummary}" FontSize="11" />
+                            </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource Action}" Foreground="{DynamicResource Alert}" Background="{DynamicResource AlertBg}"
-                                Command="{Binding Emergency}" VerticalAlignment="Center" Padding="10,5"
+
+                        <Button Style="{StaticResource Action}" Command="{Binding ToggleNotificationsCommand}" Padding="8,4" Margin="0,1,6,1"
+                                AutomationProperties.Name="Notifications" ToolTip="Toggle HUD notifications">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xEA8F;" Margin="0,0,4,0" />
+                                <TextBlock Text="{Binding UnreadNotificationCount}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding ToggleWorkbenchCommand}" Padding="8,4" Margin="0,1,6,1"
+                                AutomationProperties.Name="Toggle workbench" ToolTip="Show or hide Bottom Workbench">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Action}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWorkbenchOpen}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+                                            <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE756;" Foreground="{DynamicResource Accent}" Margin="0,0,5,0" />
+                                <TextBlock Text="Workbench" FontSize="11" />
+                            </StackPanel>
+                        </Button>
+
+                        <Button Style="{StaticResource Action}" Command="{Binding ToggleInspector}"
+                                Visibility="{Binding InChat,Converter={StaticResource Visible}}" VerticalAlignment="Center"
+                                Padding="7,4" Margin="0,1,8,1" ToolTip="Show or hide execution inspector" AutomationProperties.Name="Toggle inspector">
+                            <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE8A1;" />
+                        </Button>
+
+                        <Button Style="{StaticResource HudDangerButton}" Command="{Binding Emergency}" VerticalAlignment="Center" Padding="10,5" Margin="0,1,0,1"
                                 AutomationProperties.Name="Emergency stop" ToolTip="Stop work and block new requests">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="■" FontSize="11" Margin="0,1,6,0" />
+                                <TextBlock Text="■" FontSize="10" Margin="0,1,6,0" />
                                 <TextBlock Text="Emergency stop" />
                             </StackPanel>
                         </Button>
                     </WrapPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Row="1" Visibility="{Binding InChat,Converter={StaticResource Visible}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <local:ChatView />
-                <local:InspectorView Grid.Column="1" x:Name="Inspector" Width="267" Visibility="{Binding ShowInspector,Converter={StaticResource Visible}}" />
+
+            <!-- Center Workspace Views + Floating Notifications Drawer -->
+            <Grid Grid.Row="1">
+                <Grid Visibility="{Binding InChat,Converter={StaticResource Visible}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:ChatView />
+                    <local:InspectorView Grid.Column="1" x:Name="Inspector" Width="267" Visibility="{Binding ShowInspector,Converter={StaticResource Visible}}" />
+                </Grid>
+
+                <local:SettingsView Grid.Row="0" Visibility="{Binding InSettings,Converter={StaticResource Visible}}" />
+                <local:FilesystemView x:Name="FilesystemPanel" Visibility="{Binding InWorkspaces,Converter={StaticResource Visible}}" />
+                <local:ProjectsView x:Name="ProjectsPanel" Visibility="{Binding InProjects,Converter={StaticResource Visible}}" />
+                <Grid Visibility="{Binding InEditor,Converter={StaticResource Visible}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <local:EditorView x:Name="EditorPanel" />
+                    <local:InspectorView Grid.Column="1" Width="267" Visibility="{Binding CanReview,Converter={StaticResource Visible}}" />
+                </Grid>
+                <local:TerminalView x:Name="TerminalPanel" Visibility="{Binding InTerminal,Converter={StaticResource Visible}}" />
+                <local:GraphicalView x:Name="GraphicalPanel" Visibility="{Binding InComputerUse,Converter={StaticResource Visible}}" />
+                <local:AgentsView x:Name="AgentsPanel" Visibility="{Binding InAgents,Converter={StaticResource Visible}}" />
+                <local:MemoryView x:Name="MemoryPanel" Visibility="{Binding InMemory,Converter={StaticResource Visible}}" />
+                <local:TasksTimelineView x:Name="TasksTimelinePanel" Visibility="{Binding InHistory,Converter={StaticResource Visible}}" />
+                <local:SystemMonitorView x:Name="SystemMonitorPanel" Visibility="{Binding InSystemMonitor,Converter={StaticResource Visible}}" />
+
+                <!-- Notifications Drawer Overlay -->
+                <Border Visibility="{Binding ShowNotificationsDrawer,Converter={StaticResource Visible}}"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Width="340" MaxHeight="380" Margin="0,10,12,0"
+                        Style="{StaticResource HudGlowCard}" Background="{DynamicResource Surface}">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="Clear" Command="{Binding ClearNotificationsCommand}" Style="{StaticResource Action}" Padding="7,2" FontSize="11" Margin="0,0,5,0" />
+                                <Button Content="Close" Command="{Binding ToggleNotificationsCommand}" Style="{StaticResource Action}" Padding="7,2" FontSize="11" />
+                            </StackPanel>
+                            <TextBlock Text="HUD NOTIFICATIONS" Style="{StaticResource HudHeaderTag}" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Notifications}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,6">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource Muted}" />
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Accent}" />
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
             </Grid>
-            <local:SettingsView Grid.Row="1" Visibility="{Binding InSettings,Converter={StaticResource Visible}}" />
-            <local:FilesystemView x:Name="FilesystemPanel" Grid.Row="1" Visibility="{Binding InWorkspaces,Converter={StaticResource Visible}}" />
-            <local:ProjectsView x:Name="ProjectsPanel" Grid.Row="1" Visibility="{Binding InProjects,Converter={StaticResource Visible}}" />
-            <local:TerminalView x:Name="TerminalPanel" Grid.Row="1" Visibility="{Binding InTerminal,Converter={StaticResource Visible}}" />
-            <local:GraphicalView x:Name="GraphicalPanel" Grid.Row="1" Visibility="{Binding InComputerUse,Converter={StaticResource Visible}}" />
-            <ScrollViewer Grid.Row="1" Visibility="{Binding InHistory,Converter={StaticResource Visible}}" VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="32,28">
-                    <TextBlock Text="Task history" Style="{StaticResource Heading}" />
-                    <TextBlock Text="Requests and execution outcomes in this session." Foreground="{DynamicResource Muted}" Margin="0,6,0,24" />
-                    <TextBlock Text="No tasks yet." Visibility="{Binding NoRuns,Converter={StaticResource Visible}}" />
-                    <ItemsControl ItemsSource="{Binding Runs}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Button Style="{StaticResource Action}" HorizontalContentAlignment="Stretch" Margin="0,0,0,6" Padding="12" Click="OpenRun">
+
+            <!-- Bottom HUD Workbench (AI Core Orb + xterm.js / Monaco / Live Browser / Agents & Timeline / Logs) -->
+            <Border x:Name="WorkbenchDock" Grid.Row="2" Height="192"
+                    Visibility="{Binding IsWorkbenchOpen,Converter={StaticResource Visible}}"
+                    Background="{DynamicResource HudHeaderBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="196" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Holographic AI Core Orb & State Panel -->
+                    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Background="{DynamicResource HudVoid}" Padding="6">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <controls:AiCoreOrbControl x:Name="WorkbenchOrb"
+                                                       OrbState="{Binding AiCoreState}"
+                                                       AudioLevel="{Binding AudioLevel}"
+                                                       Quality="{Binding PerformanceQualityKey}" />
+                            <DockPanel Grid.Row="1" Margin="4,2,4,0">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding PerformanceProfileLabel}" FontFamily="Consolas" FontSize="9" Foreground="{DynamicResource Muted}" />
+                                <TextBlock Text="{Binding SystemHeaderStatus}" FontFamily="Consolas" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Multi-Tab Live Workbench -->
+                    <TabControl Grid.Column="1" Style="{StaticResource HudTabControl}" SelectedIndex="{Binding SelectedWorkbenchTab}">
+                        <TabItem Header="Terminal (ConPTY)" Style="{StaticResource HudTabItem}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="8,4">
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DisplayState}" Foreground="{DynamicResource Accent}" />
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding Model}" Style="{StaticResource Label}" />
-                                            <TextBlock Text="{Binding Time}" Foreground="{DynamicResource Muted}" FontSize="11" />
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Content="Open PowerShell" Click="StartWorkbenchShell" IsEnabled="{Binding CanStartPtyShell}"
+                                                    Style="{StaticResource Primary}" Padding="8,2" FontSize="11" Margin="0,0,5,0" />
+                                            <Button Content="Close shell" Command="{Binding StopPtyShellCommand}" Style="{StaticResource HudDangerButton}" Padding="8,2" FontSize="11" Margin="0,0,5,0" />
+                                            <Button Content="Clear" Click="ClearWorkbenchTerminal" Style="{StaticResource Action}" Padding="8,2" FontSize="11" />
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding InteractiveShellStatus}" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                            <TextBlock Text="{Binding InteractiveShellDirectory}" FontFamily="Consolas" FontSize="10"
+                                                       Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>
-                                </Button>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </ScrollViewer>
-            <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,0" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource Muted}">
+                                </Border>
+                                <controls:XtermHostControl x:Name="WorkbenchXterm" Grid.Row="1" InputEnabled="{Binding CanSendPtyInput}" />
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="Code &amp; Diff Preview" Style="{StaticResource HudTabItem}" ToolTip="Open Editor to edit and review saves.">
+                            <controls:MonacoHostControl x:Name="WorkbenchMonaco" />
+                        </TabItem>
+
+                        <TabItem Header="Live Browser" Style="{StaticResource HudTabItem}">
+                            <controls:WebBrowserControl x:Name="WorkbenchBrowser" />
+                        </TabItem>
+
+                        <TabItem Header="Agents &amp; Timeline" Style="{StaticResource HudTabItem}">
+                            <Grid Margin="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding ActiveAgents}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,0,0,5">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Role}" FontWeight="SemiBold" FontSize="12" />
+                                                            <TextBlock Text="{Binding CurrentTask}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding TimelineNodes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,0,0,5">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                                        <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="Logs" Style="{StaticResource HudTabItem}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="8,4">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Clear Logs" Command="{Binding ClearLogsCommand}" Style="{StaticResource Action}" Padding="8,2" FontSize="11" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="FILTER:" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <ComboBox ItemsSource="{Binding LogFilterChoices}" SelectedItem="{Binding LogFilter}" Width="120" FontSize="11" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                                <ListBox Grid.Row="1" ItemsSource="{Binding FilteredHudLogs}" Background="{DynamicResource HudTerminalBg}" BorderThickness="0" FontFamily="Consolas" FontSize="11">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <WrapPanel>
+                                                <TextBlock Text="{Binding Time}" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding Category}" Foreground="{DynamicResource Accent}" Width="74" />
+                                                <TextBlock Text="{Binding Level}" Foreground="{DynamicResource HudOnline}" Width="44" />
+                                                <TextBlock Text="{Binding Message}" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" />
+                                            </WrapPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </Border>
+
+            <!-- Bottom Status Footer -->
+            <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="0,1,0,0"
+                    Padding="14,5" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource Muted}">
                 <DockPanel VerticalAlignment="Center">
-                    <TextBlock DockPanel.Dock="Right" Text="Voice disabled" Margin="14,0,0,0" />
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding ModeLabel}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="{Binding PerformanceProfileLabel,StringFormat='Profile: {0}'}" FontFamily="Consolas" Margin="0,0,12,0" />
+                        <TextBlock Text="{Binding ModeLabel}" Margin="0,0,12,0" Foreground="{DynamicResource Accent}" />
+                        <TextBlock Text="{Binding VoiceStatusSummary}" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Ellipse Fill="{DynamicResource Accent}" Width="6" Height="6" Margin="0,0,7,0" />
                         <TextBlock Text="{Binding Activity}" />

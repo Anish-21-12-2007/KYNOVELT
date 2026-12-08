@@ -70,7 +70,7 @@ public sealed class ProjectContextBuilder : IProjectWorkspaceContext
             string fullPath;
             try
             {
-                fullPath = scope.Resolve(rawPath);
+                fullPath = ProjectIndexer.ResolveProjectPath(scope, rawPath);
             }
             catch (RejectedRequest)
             {

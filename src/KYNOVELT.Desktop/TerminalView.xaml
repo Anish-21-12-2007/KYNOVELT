@@ -2,27 +2,35 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer x:Name="TerminalScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="24,20" MaxWidth="920">
-            <TextBlock Text="Terminal &amp; Windows apps" Style="{StaticResource Heading}" />
-            <TextBlock Text="Session-scoped command execution and approved local application control." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,5,0,12" />
-
-            <Border Background="{DynamicResource AlertBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="12,10" Margin="0,0,0,12">
+        <StackPanel Margin="24,18" MaxWidth="980">
+            <DockPanel Margin="0,0,0,12">
+                <Border DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Margin="12,0,0,0">
+                    <TextBlock Text="{Binding ModeLabel}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
+                </Border>
                 <StackPanel>
-                    <TextBlock Text="Isolation limitations" Foreground="{DynamicResource Alert}" FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding IsolationLimitationsSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}" Margin="0,3,0,0" />
+                    <TextBlock Text="SESSION TOOLS" Style="{StaticResource HudHeaderTag}" />
+                    <TextBlock Text="Terminal &amp; Windows apps" Style="{StaticResource Heading}" Margin="0,2,0,0" />
+                    <TextBlock Text="Models can request fixed diagnostics and open approved apps. The separate PowerShell workbench is for commands you enter." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </DockPanel>
+
+            <Border Background="{DynamicResource HudDangerBg}" BorderBrush="{DynamicResource HudDanger}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+                <StackPanel>
+                    <TextBlock Text="ISOLATION LIMITATIONS" Style="{StaticResource HudHeaderTag}" Foreground="{DynamicResource Alert}" />
+                    <TextBlock Text="{Binding IsolationLimitationsSummary}" TextWrapping="Wrap" Foreground="{DynamicResource Ink}" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
 
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12">
+            <Border Style="{StaticResource HudGlowCard}" Padding="14" Margin="0,0,0,12">
                 <StackPanel>
-                    <TextBlock Text="Session permissions &amp; scope" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="SESSION PERMISSIONS &amp; SCOPE" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
                     <WrapPanel Margin="0,0,0,6">
                         <TextBlock Text="Permission mode: " Foreground="{DynamicResource Muted}" />
                         <TextBlock Text="{Binding ModeLabel}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,16,0" />
-                        <TextBlock Text="Working directory: " Foreground="{DynamicResource Muted}" />
+                        <TextBlock Text="Task workspace: " Foreground="{DynamicResource Muted}" />
                         <TextBlock Text="{Binding TerminalWorkingDirectoryLabel}" FontFamily="Consolas" TextWrapping="Wrap" />
                     </WrapPanel>
-                    <CheckBox Content="Allow terminal commands (vetted non-interactive catalog only)"
+                    <CheckBox Content="Allow model terminal diagnostics"
                               IsChecked="{Binding AllowTerminalExecution}" IsEnabled="{Binding CanConfigureTerminal}"
                               AutomationProperties.Name="Allow terminal commands" Margin="0,4,0,4" />
                     <CheckBox Content="Share bounded scrubbed output with the active AI provider"
@@ -30,24 +38,38 @@
                               AutomationProperties.Name="Share bounded output with provider" Margin="0,2,0,4" />
                     <CheckBox Content="Allow approved Windows applications"
                               IsChecked="{Binding AllowApplicationControl}" IsEnabled="{Binding CanConfigureTerminal}"
-                              AutomationProperties.Name="Allow approved Windows applications" Margin="0,2,0,2" />
+                              AutomationProperties.Name="Allow approved Windows applications" Margin="0,2,0,4" />
+                    <CheckBox Content="Allow developer diagnostics (installed tool versions)"
+                              IsChecked="{Binding AllowDeveloperToolchain}" IsEnabled="{Binding CanConfigureTerminal}"
+                              AutomationProperties.Name="Allow installed developer version checks" Margin="0,2,0,4" />
+                    <CheckBox Content="Allow the Blender version check"
+                              IsChecked="{Binding AllowBlender}" IsEnabled="{Binding CanConfigureTerminal}"
+                              AutomationProperties.Name="Allow the Blender version check" Margin="0,2,0,4" />
+                    <TextBlock Text="Local web app URL" Foreground="{DynamicResource Muted}" Margin="0,6,0,3" />
+                    <TextBox Text="{Binding BrowserWorkPageInput,UpdateSourceTrigger=PropertyChanged}"
+                             MaxLength="320" IsEnabled="{Binding CanConfigureTerminal}"
+                             Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5"
+                             AutomationProperties.Name="Local web app URL" Margin="0,0,0,4" />
+                    <CheckBox Content="Enroll this page for browser Work"
+                              IsChecked="{Binding AllowBrowserAutomation}" IsEnabled="{Binding CanConfigureTerminal}"
+                              AutomationProperties.Name="Allow browser automation" Margin="0,2,0,2" />
                     <TextBlock Text="{Binding TerminalNotice}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,6,0,0" />
                 </StackPanel>
             </Border>
 
-            <Border Background="{DynamicResource Tint}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,0,0,12"
+            <Border Style="{StaticResource HudGlowCard}" Background="{DynamicResource Tint}" BorderBrush="{DynamicResource Accent}" Padding="14" Margin="0,0,0,12"
                     Visibility="{Binding CanReview,Converter={StaticResource Visible}}" AutomationProperties.Name="Pending action review">
                 <StackPanel>
-                    <TextBlock Text="Review this exact action" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                    <TextBlock Text="REVIEW THIS EXACT ACTION" Style="{StaticResource HudHeaderTag}" Foreground="{DynamicResource Accent}" />
                     <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                             MaxHeight="220" VerticalScrollBarVisibility="Auto" Background="{DynamicResource Surface}"
+                             MaxHeight="220" VerticalScrollBarVisibility="Auto" Background="{DynamicResource HudInputBg}"
                              BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="8" Margin="0,6,0,8"
                              FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Ink}"
                              AutomationProperties.Name="Exact action details" />
                     <WrapPanel>
                         <Button x:Name="ApproveButton" Content="Approve" Style="{StaticResource Primary}" Command="{Binding ApprovePending}"
                                 AutomationProperties.Name="Approve pending action" Margin="0,0,8,0" />
-                        <Button x:Name="DenyButton" Content="Deny" Style="{StaticResource Action}" Command="{Binding DenyPending}"
+                        <Button x:Name="DenyButton" Content="Deny" Style="{StaticResource HudDangerButton}" Command="{Binding DenyPending}"
                                 AutomationProperties.Name="Deny pending action" Margin="0,0,8,0" />
                     </WrapPanel>
                 </StackPanel>
@@ -56,14 +78,18 @@
             <Button Content="Cancel" Style="{StaticResource Action}" Command="{Binding Cancel}" HorizontalAlignment="Left"
                     Visibility="{Binding Busy,Converter={StaticResource Visible}}" AutomationProperties.Name="Cancel running operation" Margin="0,0,0,12" />
 
-            <TextBlock Text="Approved Windows applications" FontSize="16" FontWeight="SemiBold" Margin="0,2,0,3" />
+            <TextBlock Text="APPROVED WINDOWS APPLICATIONS" Style="{StaticResource HudHeaderTag}" Margin="0,4,0,6" />
             <Button Content="Discover installed apps" Command="{Binding RefreshInstalledApps}" Style="{StaticResource Action}"
                     HorizontalAlignment="Left" Margin="0,0,0,7" />
             <TextBlock Text="Review the discovered path or Windows package ID before granting session access." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
-            <ItemsControl ItemsSource="{Binding ApplicationCatalogItems}" AutomationProperties.Name="Approved Windows applications" Margin="0,0,0,14">
+            <TextBlock Text="Find an application by name or ID" Style="{StaticResource Label}" />
+            <TextBox AutomationProperties.Name="Find installed application" Text="{Binding AppFilter,UpdateSourceTrigger=PropertyChanged}"
+                     Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5"
+                     MaxLength="128" Margin="0,4,0,8" />
+            <ItemsControl ItemsSource="{Binding VisibleApplications}" AutomationProperties.Name="Approved Windows applications" Margin="0,0,0,14">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,0,0,6">
+                        <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
                             <StackPanel>
                                 <WrapPanel>
                                     <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsApproved}" IsEnabled="{Binding CanApprove}"
@@ -71,6 +97,7 @@
                                     <TextBlock Text="{Binding AvailabilityLabel}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0" />
                                     <TextBlock Text="{Binding Source}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
                                 </WrapPanel>
+                                <TextBlock Text="{Binding Id,StringFormat='App ID · {0}'}" FontWeight="SemiBold" />
                                 <TextBlock Text="{Binding ExecutablePath}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <TextBlock Text="{Binding Sha256Display,StringFormat='SHA-256: {0}'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
                             </StackPanel>
@@ -79,10 +106,10 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="Vetted command catalog" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,3" />
-            <TextBlock Text="Allowlisted non-interactive commands and policy-disabled shells or build tools." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
-            <ListBox ItemsSource="{Binding CommandCatalogEntries}" MaxHeight="220" BorderBrush="{DynamicResource Line}"
-                     Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+            <TextBlock Text="VETTED COMMAND CATALOG" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+            <TextBlock Text="Diagnostics run from their installation folders. Model-driven shells, scripts, packages, builds, tests and Blender rendering are disabled in every mode." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
+            <ListBox ItemsSource="{Binding CommandCatalogEntries}" MaxHeight="220" BorderBrush="{DynamicResource HudBorderSubtle}"
+                     Background="{DynamicResource HudInputBg}" Foreground="{DynamicResource Ink}"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Vetted command catalog" Margin="0,0,0,14">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
@@ -139,11 +166,11 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <TextBlock Text="Tracked processes &amp; applications" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4" />
+            <TextBlock Text="TRACKED PROCESSES &amp; APPLICATIONS" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
             <TextBlock Text="No processes or applications tracked in this session yet." Foreground="{DynamicResource Muted}"
                        Visibility="{Binding NoTrackedProcesses,Converter={StaticResource Visible}}" Margin="0,0,0,8" />
             <ListBox x:Name="TrackedProcessList" ItemsSource="{Binding TrackedProcesses}" SelectedItem="{Binding SelectedProcess,Mode=TwoWay}"
-                     MinHeight="72" MaxHeight="170" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}"
+                     MinHeight="72" MaxHeight="170" BorderBrush="{DynamicResource HudBorderSubtle}" Background="{DynamicResource HudInputBg}"
                      Foreground="{DynamicResource Ink}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      Visibility="{Binding HasTrackedProcesses,Converter={StaticResource Visible}}"
                      AutomationProperties.Name="Tracked processes and applications" Margin="0,0,0,12">
@@ -166,10 +193,10 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14"
+            <Border Style="{StaticResource HudCard}" Padding="14"
                     Visibility="{Binding HasSelectedProcess,Converter={StaticResource Visible}}" AutomationProperties.Name="Selected process activity">
                 <StackPanel>
-                    <TextBlock Text="Selected process activity" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="SELECTED PROCESS ACTIVITY" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
                     <WrapPanel Margin="0,0,0,10">
                         <Button Content="Refresh status" Style="{StaticResource Action}" Click="RefreshSelected"
                                 IsEnabled="{Binding CanControlSelectedProcess}" AutomationProperties.Name="Refresh process status" Margin="0,0,7,5" />
@@ -221,11 +248,13 @@
                     <TextBlock Text="{Binding SelectedProcessStdoutHeader}" Style="{StaticResource Label}" Margin="0,0,0,3" />
                     <TextBox Text="{Binding SelectedProcess.Stdout,Mode=OneWay}" Height="110" IsReadOnly="True"
                              TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
+                             Background="{DynamicResource HudTerminalBg}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" Padding="7,5"
                              AutomationProperties.Name="Tracked process stdout" Margin="0,0,0,8" />
 
                     <TextBlock Text="{Binding SelectedProcessStderrHeader}" Style="{StaticResource Label}" Margin="0,0,0,3" />
                     <TextBox Text="{Binding SelectedProcess.Stderr,Mode=OneWay}" Height="85" IsReadOnly="True"
                              TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" VerticalScrollBarVisibility="Auto"
+                             Background="{DynamicResource HudTerminalBg}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" Padding="7,5"
                              AutomationProperties.Name="Tracked process stderr" />
                 </StackPanel>
             </Border>

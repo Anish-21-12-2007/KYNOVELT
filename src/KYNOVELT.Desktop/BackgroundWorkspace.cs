@@ -38,6 +38,7 @@ internal sealed partial class WorkspaceViewModel
             if (closing) return ExecutionLifecycleState.ShuttingDown;
             if (stopped) return ExecutionLifecycleState.Stopped;
             if (CanReview) return ExecutionLifecycleState.WaitingForApproval;
+            if (HasForegroundAttention) return ExecutionLifecycleState.WaitingForWindowFocus;
             if (busy) return ExecutionLifecycleState.ExecutingTask;
             if (paused) return ExecutionLifecycleState.Paused;
             return ExecutionLifecycleState.Idle;
@@ -67,6 +68,7 @@ internal sealed partial class WorkspaceViewModel
         ExecutionLifecycleState.Idle => "Idle",
         ExecutionLifecycleState.ExecutingTask => "Executing authorized task",
         ExecutionLifecycleState.WaitingForApproval => "Waiting for approval",
+        ExecutionLifecycleState.WaitingForWindowFocus => "Waiting for window focus",
         ExecutionLifecycleState.Paused => "Paused for new objectives",
         ExecutionLifecycleState.Stopped => "Emergency stopped",
         ExecutionLifecycleState.ShuttingDown => "Shutting down",
@@ -146,22 +148,30 @@ internal sealed partial class WorkspaceViewModel
         get => behavior.ComputerUseEnabled;
         set
         {
-            if (!Editable || behavior.ComputerUseEnabled == value) return;
-            if (!UpdateBehavior(behavior with { ComputerUseEnabled = value })) return;
+            if ((!Editable && value) || behavior.ComputerUseEnabled == value) return;
+            var next = behavior with { ComputerUseEnabled = value, PreferWorkMode = value };
+            if (value && !UpdateBehavior(next)) return;
             if (!value)
             {
+                behavior = next;
+                if (busy) { execution?.Stop(); CancelCurrent(); }
                 InterruptGraphicalWork();
                 CloseGraphicalPractice();
+                WriteLocal(Snapshot() with { Behavior = next });
+                Refresh();
                 if (page == "Work") Navigate("Conversation");
             }
-            else if (!calculatorAuthorized && !HasGraphicalGrant)
+            else
             {
-                Feedback = "Computer Use enabled. Open Work Mode or authorize a graphical target in Computer use.";
+                if (InChat) Navigate("Work");
+                FloatingWorkRequested?.Invoke();
             }
         }
     }
 
-    public bool HasActiveScopes => ActiveWorkspace != null || AllowTerminalExecution || AllowApplicationControl ||
+    public bool CanChangeComputerUse => Editable || ComputerUseEnabled;
+    public bool HasActiveScopes => HasEnrolledWindows || ActiveWorkspace != null || AllowTerminalExecution || AllowApplicationControl ||
+        AllowBrowserAutomation ||
         (ComputerUseEnabled && (calculatorAuthorized || HasGraphicalGrant));
 
     public string ActiveScopeSummary
@@ -178,8 +188,11 @@ internal sealed partial class WorkspaceViewModel
             if (AllowTerminalExecution && AllowApplicationControl) parts.Add("Terminal & Apps");
             else if (AllowTerminalExecution) parts.Add("Terminal");
             else if (AllowApplicationControl) parts.Add("Apps");
+            if (AllowBrowserAutomation) parts.Add("Browser");
+            if (HasAnyDevCapability) parts.Add(DevToolchainCapabilityLabel);
             if (ComputerUseEnabled)
             {
+                if (HasEnrolledWindows) parts.Add(EnrolledWindowNames);
                 if (calculatorAuthorized) parts.Add("Calculator Ready");
                 else if (HasGraphicalGrant) parts.Add("Practice Window Ready");
                 else if (!ForegroundGraphics) parts.Add("Computer Use (Foreground required)");
@@ -194,6 +207,7 @@ internal sealed partial class WorkspaceViewModel
         get
         {
             if (!ComputerUseEnabled) return "Computer Use: Off";
+            if (HasEnrolledWindows) return "Computer Use: On · " + EnrolledWindowNames;
             if (calculatorAuthorized) return "Computer Use: On · Calculator Ready";
             if (HasGraphicalGrant) return "Computer Use: On · Practice Ready";
             if (!ForegroundGraphics) return "Computer Use: On · Foreground required";
@@ -206,10 +220,12 @@ internal sealed partial class WorkspaceViewModel
         get
         {
             if (!ComputerUseEnabled) return "";
+            if (!ForegroundGraphics && HasEnrolledWindows && presentationState == WindowPresentationState.Minimized)
+                return "Enrolled windows remain available for tasks submitted from the floating Work bar. High-impact actions require foreground review.";
             if (!ForegroundGraphics)
-                return "Computer Use is paused while hidden, minimized, or locked. Restore KYNOVELT to the foreground and reauthorize a target.";
-            if (!calculatorAuthorized && !HasGraphicalGrant)
-                return "Computer Use is enabled, but no target is authorized yet. Open Computer use to inspect and authorize Calculator or the practice window.";
+                return "Window control needs a foreground target. Restore the workspace to authorize Calculator or the practice window.";
+            if (!calculatorAuthorized && !HasGraphicalGrant && !HasEnrolledWindows)
+                return "Window control has no target. Authorize Calculator or the practice window to interact with its controls.";
             return "";
         }
     }
@@ -270,19 +286,47 @@ internal sealed partial class WorkspaceViewModel
 
     private void RestoreBehaviorSettings(ApplicationSettings? loaded)
     {
-        behavior = loaded ?? ApplicationSettings.Default;
+        behavior = (loaded ?? ApplicationSettings.Default) with { IncludeMemoryAndSkillContext = false };
         if (behavior.ComputerUseEnabled && behavior.PreferWorkMode) page = "Work";
         openShortcutInput = behavior.OpenShortcut;
         emergencyStopShortcutInput = behavior.EmergencyStopShortcut;
+        memoryToolsGrant = null;
+        performanceProfile = Enum.TryParse<HudPerformanceProfile>(behavior.PerformanceProfile, ignoreCase: true, out var parsedPerf) &&
+            Enum.IsDefined(parsedPerf)
+            ? parsedPerf
+            : HudPerformanceProfile.Balanced;
+        performanceController.SetProfile((PerformanceProfileKind)performanceProfile);
+        selectedVoiceEngine = VoiceEngineChoices.Contains(behavior.SelectedVoiceEngine)
+            ? behavior.SelectedVoiceEngine!
+            : "Windows SAPI";
+        voiceSpeed = Math.Clamp(Math.Round(behavior.VoiceSpeed ?? 1.0, 2), 0.75, 1.5);
+        voiceVolume = Math.Clamp(behavior.VoiceVolume ?? 85.0, 0.0, 100.0);
+        autoSpeakReplies = behavior.AutoSpeakReplies;
     }
 
-    private ApplicationSettings SnapshotBehaviorSettings() => behavior;
+    private ApplicationSettings SnapshotBehaviorSettings() => behavior with
+    {
+        PerformanceProfile = performanceProfile.ToString(),
+        SelectedVoiceEngine = selectedVoiceEngine,
+        VoiceSpeed = voiceSpeed,
+        VoiceVolume = voiceVolume,
+        AutoSpeakReplies = autoSpeakReplies
+    };
 
     private void ResetBehaviorSettings()
     {
         behavior = ApplicationSettings.Default;
         openShortcutInput = behavior.OpenShortcut;
         emergencyStopShortcutInput = behavior.EmergencyStopShortcut;
+        memoryToolsGrant = null;
+        performanceProfile = HudPerformanceProfile.Balanced;
+        performanceController.SetProfile(PerformanceProfileKind.Balanced);
+        selectedVoiceEngine = "Windows SAPI";
+        voiceSpeed = 1.0;
+        voiceVolume = 85.0;
+        autoSpeakReplies = false;
+        pendingRestoredJobs = [];
+        ClearAllScheduledJobs();
         InterruptGraphicalWork();
         CloseGraphicalPractice();
         RefreshStartupRegistration(reapply: true);
@@ -312,8 +356,29 @@ internal sealed partial class WorkspaceViewModel
         ui.VerifyAccess();
         if (presentationState == next) return;
         presentationState = next;
-        if (next != WindowPresentationState.Foreground && InterruptGraphicalWork() && ComputerUseEnabled)
-            Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
+        if (next != WindowPresentationState.Foreground) SuspendInteractiveHud();
+        if (next == WindowPresentationState.HiddenInTray)
+        {
+            if (InterruptGraphicalWork(keepEnrolled: false) && ComputerUseEnabled)
+                Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
+        }
+        else if (next == WindowPresentationState.Minimized)
+        {
+            bool keepEnrolled = !sessionGraphicalRestricted && ComputerUseEnabled && (!busy || activeTaskFromBar);
+            if (InterruptGraphicalWork(keepEnrolled: keepEnrolled) && ComputerUseEnabled)
+                Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
+        }
+        Refresh();
+    }
+
+    internal void OnWorkBarHidden()
+    {
+        ui.VerifyAccess();
+        if (presentationState == WindowPresentationState.Minimized &&
+            InterruptGraphicalWork(keepEnrolled: false) && ComputerUseEnabled)
+        {
+            Feedback = "Work bar hidden while minimized. Graphical access was revoked; restore KYNOVELT to reauthorize.";
+        }
         Refresh();
     }
 
@@ -366,7 +431,7 @@ internal sealed partial class WorkspaceViewModel
     private void RestoreWindowFromBackground()
     {
         if (closing) return;
-        if (ComputerUseEnabled && behavior.PreferWorkMode && !CanReview && FloatingWorkRequested != null)
+        if (ComputerUseEnabled && !CanReview && FloatingWorkRequested != null)
             RequestFloatingWork();
         else RestoreRequested?.Invoke();
     }
@@ -374,8 +439,8 @@ internal sealed partial class WorkspaceViewModel
     private void RestoreForApprovalReview()
     {
         if (closing) return;
-        if (CanReview && page is not ("Conversation" or "Work" or "Terminal" or "Projects"))
-            Navigate("Conversation");
+        if (CanReview && page is not ("Conversation" or "Work" or "Terminal" or "Projects" or "Editor"))
+            Navigate(behavior.PreferWorkMode && CanOpenWorkMode ? "Work" : "Conversation");
         RestoreRequested?.Invoke();
     }
 
@@ -462,7 +527,7 @@ internal sealed partial class WorkspaceViewModel
     {
         if (closing || !CanReview) return;
         SyncBackgroundState();
-        if (presentationState == WindowPresentationState.HiddenInTray && behavior.EnableApprovalNotifications)
+        if (presentationState != WindowPresentationState.Foreground && behavior.EnableApprovalNotifications)
         {
             trayHost.ShowGenericNotification(
                 "KYNOVELT — Approval required",
@@ -474,6 +539,7 @@ internal sealed partial class WorkspaceViewModel
     {
         if (closing) return;
         sessionGraphicalRestricted = true;
+        SuspendInteractiveHud();
         if (InterruptGraphicalWork())
         {
             graphicalStatus = $"{reason}. Graphical observations invalidated; fresh foreground authorization is required.";
@@ -509,13 +575,30 @@ internal sealed partial class WorkspaceViewModel
         }
     }
 
-    private bool InterruptGraphicalWork()
+    private bool InterruptGraphicalWork(bool keepEnrolled = false)
     {
-        bool affected = activeGraphicalWork || HasGraphicalGrant || CanRevokeCalculator;
-        if (dedicatedGraphicalWork) { execution?.Stop(); CancelCurrent(); }
-        if (HasGraphicalGrant || graphicalIntent || visionIntent) RevokeGraphicalAccess();
+        bool hadLegacyGraphical = HasGraphicalGrant || graphicalIntent || visionIntent || CanRevokeCalculator || desktopVision != null;
+        bool prunedEnrolled = false;
+        if (keepEnrolled)
+        {
+            prunedEnrolled = PruneEnrolledWindows();
+            if (!HasEnrolledWindows) keepEnrolled = false;
+        }
+        bool revokeEnrolled = !keepEnrolled && (HasEnrolledWindows || activeDesktopOperations != null);
+        if (revokeEnrolled)
+        {
+            activeDesktopOperations?.Revoke();
+            RevokeDesktopWindows();
+        }
+        bool cancelDedicated = dedicatedGraphicalWork && (!keepEnrolled || !activeTaskFromBar || HasGraphicalGrant || CanRevokeCalculator);
+        if (cancelDedicated)
+        {
+            execution?.Stop();
+            CancelCurrent();
+        }
+        if (HasGraphicalGrant || graphicalIntent || visionIntent || desktopVision != null) RevokeGraphicalAccess();
         RevokeCalculatorAccess();
-        return affected;
+        return hadLegacyGraphical || revokeEnrolled || prunedEnrolled || cancelDedicated;
     }
 
     private void OnSystemSessionEnding()

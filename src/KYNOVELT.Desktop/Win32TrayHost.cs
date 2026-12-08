@@ -10,13 +10,19 @@ internal sealed class Win32TrayHost : ITrayHost
     private const uint NimAdd = 0x00000000;
     private const uint NimModify = 0x00000001;
     private const uint NimDelete = 0x00000002;
+    private const uint NimSetVersion = 0x00000004;
+    private const uint NotifyIconVersion4 = 4;
     private const uint NifMessage = 0x00000001;
     private const uint NifIcon = 0x00000002;
     private const uint NifTip = 0x00000004;
     private const uint NifInfo = 0x00000010;
+    private const uint NifShowTip = 0x00000080;
     private const uint NiifInfo = 0x00000001;
 
     private const int WmLButtonDblClk = 0x0203;
+    private const int WmLButtonUp = 0x0202;
+    private const int NinSelect = 0x0400;
+    private const int NinKeySelect = 0x0401;
     private const int WmRButtonUp = 0x0205;
     private const int WmContextMenu = 0x007B;
     private const int NinBalloonUserClick = 0x0405;
@@ -61,14 +67,14 @@ internal sealed class Win32TrayHost : ITrayHost
 
         try
         {
-            var parameters = new HwndSourceParameters("AURA_TrayHost")
+            var parameters = new HwndSourceParameters("KYNOVELT_TrayHost")
             {
                 Width = 0,
                 Height = 0,
                 WindowStyle = 0,
-                ParentWindow = new IntPtr(-3) // HWND_MESSAGE? No: normal hidden top-level needed for TrackPopupMenu / TaskbarCreated!
+                // Context menus and the TaskbarCreated broadcast need a top-level window.
+                ParentWindow = IntPtr.Zero
             };
-            parameters.ParentWindow = IntPtr.Zero;
             source = new HwndSource(parameters);
             source.AddHook(WndProc);
 
@@ -125,11 +131,16 @@ internal sealed class Win32TrayHost : ITrayHost
     private bool AddIcon()
     {
         if (source == null) return false;
-        var data = CreateNotifyData(NifMessage | NifIcon | NifTip);
+        var data = CreateNotifyData(NifMessage | NifIcon | NifTip | NifShowTip);
         data.uCallbackMessage = TrayCallbackMessage;
         data.hIcon = iconHandle;
         data.szTip = currentTooltip;
         iconAdded = Shell_NotifyIconW(NimAdd, ref data);
+        if (iconAdded)
+        {
+            data.uTimeoutOrVersion = NotifyIconVersion4;
+            Shell_NotifyIconW(NimSetVersion, ref data);
+        }
         return iconAdded;
     }
 
@@ -153,7 +164,7 @@ internal sealed class Win32TrayHost : ITrayHost
         if ((uint)msg == TrayCallbackMessage)
         {
             int eventId = unchecked((int)(lParam.ToInt64() & 0xFFFF));
-            if (eventId == WmLButtonDblClk)
+            if (eventId is WmLButtonUp or WmLButtonDblClk or NinSelect or NinKeySelect)
             {
                 OpenRequested?.Invoke();
                 handled = true;

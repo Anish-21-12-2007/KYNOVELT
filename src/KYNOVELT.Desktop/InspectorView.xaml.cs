@@ -11,6 +11,8 @@ public partial class InspectorView : UserControl
     public InspectorView() => InitializeComponent();
     private void Approve(object sender, RoutedEventArgs e) => Decide(sender, true);
     private void Deny(object sender, RoutedEventArgs e) => Decide(sender, false);
+    private void SendAnswer(object sender, RoutedEventArgs e) =>
+        ((WorkspaceViewModel)DataContext).SendClarification(((Button)sender).Tag as ApprovalRequest);
     private void Decide(object sender, bool approve) =>
         ((WorkspaceViewModel)DataContext).Decide(((Button)sender).Tag as ApprovalRequest, approve);
 

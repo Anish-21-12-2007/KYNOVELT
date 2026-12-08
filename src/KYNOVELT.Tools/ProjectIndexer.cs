@@ -102,6 +102,20 @@ public static class ProjectIndexer
             ".vs"
         };
 
+    internal static bool IsResearchPath(string workspaceRelativePath)
+    {
+        int separator = workspaceRelativePath.IndexOfAny(['\\', '/']);
+        var topLevelName = separator < 0 ? workspaceRelativePath.AsSpan() : workspaceRelativePath.AsSpan(0, separator);
+        return topLevelName.Equals("AI_REFERENCES", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string ResolveProjectPath(AuthorizedWorkspace scope, string path, bool allowRoot = false)
+    {
+        if (IsResearchPath(path) || scope.Root.Split('\\').Contains("AI_REFERENCES", StringComparer.OrdinalIgnoreCase))
+            throw new RejectedRequest("The owner's reference collection is outside the project tools.");
+        return scope.Resolve(path, allowRoot);
+    }
+
     private static readonly HashSet<string> KnownBinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".exe", ".dll", ".pdb", ".obj", ".lib", ".so", ".dylib", ".a", ".o",
@@ -119,6 +133,7 @@ public static class ProjectIndexer
     public static ProjectIndexSnapshot BuildIndex(AuthorizedWorkspace scope, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        ResolveProjectPath(scope, ".", allowRoot: true);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(OperationTimeout);
         return BuildIndexInternal(scope, scope.Root, deadline.Token);
@@ -193,7 +208,7 @@ public static class ProjectIndexer
 
         int clampedLimit = Math.Clamp(limit, 1, MaxSearchLimit);
         string? normalizedExtension = NormalizeExtension(extension);
-        string startTarget = scope.Resolve(string.IsNullOrWhiteSpace(relativePath) ? "." : relativePath, allowRoot: true);
+        string startTarget = ResolveProjectPath(scope, string.IsNullOrWhiteSpace(relativePath) ? "." : relativePath, allowRoot: true);
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(OperationTimeout);
@@ -357,7 +372,7 @@ public static class ProjectIndexer
             throw new RejectedRequest("lineCount must be between 1 and 500.");
 
         var credentialFilter = knownCredential ?? (_ => false);
-        string fullPath = scope.Resolve(relativePath);
+        string fullPath = ResolveProjectPath(scope, relativePath);
         string normalizedRelative = Path.GetRelativePath(scope.Root, fullPath);
 
         using var lease = new EntryLease();
@@ -505,6 +520,11 @@ public static class ProjectIndexer
 
                 string name = Path.GetFileName(entryPath);
                 string relative = Path.GetRelativePath(scope.Root, entryPath);
+                if (IsResearchPath(relative))
+                {
+                    excluded.Add(relative);
+                    continue;
+                }
 
                 try
                 {

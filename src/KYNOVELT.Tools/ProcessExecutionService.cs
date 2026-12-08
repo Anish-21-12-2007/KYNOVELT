@@ -198,7 +198,7 @@ public sealed partial class ProcessExecutionService
         return (scrubbed, redacted);
     }
 
-    public async Task<ProcessCommandOutcome> RunTerminalCommandAsync(
+    internal async Task<ProcessCommandOutcome> RunTerminalCommandAsync(
         CommandCatalogEntry entry,
         IReadOnlyList<string>? extraArguments,
         string? workingDirectory,

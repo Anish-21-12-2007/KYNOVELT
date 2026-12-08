@@ -1,7 +1,25 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using KYNOVELT.Core;
 
 namespace KYNOVELT.Tools;
+
+public sealed record CommandCatalogOptions(
+    bool AllowDeveloperToolchain = false,
+    bool AllowBuildAndTest = false,
+    bool AllowBlender = false);
+
+public sealed record ToolchainPolicyStatus(
+    bool DeveloperToolchainAuthorized,
+    bool BuildAndTestAuthorized,
+    bool BlenderAuthorized,
+    bool PythonAvailable,
+    bool NodeAvailable,
+    bool GitAvailable,
+    bool DotnetBuildAvailable,
+    bool DotnetTestAvailable,
+    bool BlenderAvailable,
+    string Summary);
 
 public sealed record CommandCatalogEntry(
     string Id,
@@ -12,9 +30,8 @@ public sealed record CommandCatalogEntry(
     string? DisabledReason,
     int DefaultTimeoutSeconds,
     int MaxTimeoutSeconds,
-    string[] FixedPrefixArguments,
+    ImmutableArray<string> FixedPrefixArguments,
     bool AllowExtraArguments,
-    Func<IReadOnlyList<string>, IReadOnlyList<string>>? ArgumentValidator = null,
     bool UseInstallationDirectory = false);
 
 public sealed record PinnedExecutable(
@@ -34,8 +51,18 @@ public sealed class CommandCatalog
     private readonly Dictionary<string, CommandCatalogEntry> entries;
 
     public IReadOnlyList<CommandCatalogEntry> Entries { get; }
+    public CommandCatalogOptions Options { get; }
+    public bool AllowDeveloperToolchain => Options.AllowDeveloperToolchain;
+    public bool AllowBuildAndTest => Options.AllowBuildAndTest;
+    public bool AllowBlender => Options.AllowBlender;
+    public bool IsDeveloperToolchainEnabled => AllowDeveloperToolchain &&
+        (IsCommandEnabled("python-version") || IsCommandEnabled("node-version") || IsCommandEnabled("git-version"));
+    public bool IsBuildAndTestEnabled => AllowBuildAndTest;
+    public bool IsBlenderEnabled => AllowBlender && IsCommandEnabled("blender-version");
 
-    public CommandCatalog(IEnumerable<CommandCatalogEntry> entries)
+    internal CommandCatalog(IEnumerable<CommandCatalogEntry> entries) : this(entries, new CommandCatalogOptions()) { }
+
+    private CommandCatalog(IEnumerable<CommandCatalogEntry> entries, CommandCatalogOptions options)
     {
         ArgumentNullException.ThrowIfNull(entries);
         var list = entries.ToList();
@@ -52,135 +79,100 @@ public sealed class CommandCatalog
 
         Entries = list.AsReadOnly();
         this.entries = map;
+        Options = options with { AllowBuildAndTest = false };
     }
+
+    public bool IsCommandEnabled(string id) => Find(id)?.Enabled == true;
 
     public CommandCatalogEntry? Find(string id) =>
         !string.IsNullOrWhiteSpace(id) && entries.TryGetValue(id.Trim(), out var entry) ? entry : null;
 
-    public static CommandCatalog CreateDefault()
+    public ToolchainPolicyStatus GetToolchainPolicyStatus() => new(
+        DeveloperToolchainAuthorized: AllowDeveloperToolchain,
+        BuildAndTestAuthorized: false,
+        BlenderAuthorized: AllowBlender,
+        PythonAvailable: IsCommandEnabled("python-version"),
+        NodeAvailable: IsCommandEnabled("node-version"),
+        GitAvailable: IsCommandEnabled("git-version"),
+        DotnetBuildAvailable: false,
+        DotnetTestAvailable: false,
+        BlenderAvailable: IsBlenderEnabled,
+        Summary: "Fixed installation diagnostics only. Project scripts, builds, tests and Blender rendering are disabled.");
+
+    public BuildTestPolicyStatus GetBuildTestPolicyStatus() => ProjectDetector.DefaultBuildTestPolicy;
+
+    public static CommandCatalog CreateDefault() => Create(new CommandCatalogOptions());
+
+    public static CommandCatalog Create(bool allowDeveloperToolchain, bool allowBlender = false, bool allowBuildAndTest = false) =>
+        Create(new CommandCatalogOptions(allowDeveloperToolchain, allowBuildAndTest, allowBlender));
+
+    public static CommandCatalog Create(CommandCatalogOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var list = new List<CommandCatalogEntry>();
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string? dotnet = DiscoverExecutable(Path.Combine(programFiles, "dotnet", "dotnet.exe"));
+        AddDiagnostic("dotnet-version", ".NET SDK version", dotnet, ["--version"], 15, 30);
+        AddDiagnostic("dotnet-sdks", "Installed .NET SDKs", dotnet, ["--list-sdks"], 15, 30);
+        AddDiagnostic("dotnet-runtimes", "Installed .NET runtimes", dotnet, ["--list-runtimes"], 15, 30);
+        AddDiagnostic("dotnet-info", ".NET environment info", dotnet, ["--info"], 15, 30);
 
-        string? dotnetPath = DiscoverExecutable(
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "dotnet.exe"));
-        if (dotnetPath != null)
-        {
-            list.Add(new CommandCatalogEntry(
-                Id: "dotnet-version",
-                DisplayName: ".NET SDK Version",
-                ExecutablePath: dotnetPath,
-                ExpectedOperation: "Query installed .NET SDK version (--version)",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 15,
-                MaxTimeoutSeconds: 30,
-                FixedPrefixArguments: ["--version"],
-                AllowExtraArguments: false));
-
-            list.Add(new CommandCatalogEntry(
-                Id: "dotnet-sdks",
-                DisplayName: ".NET Installed SDKs",
-                ExecutablePath: dotnetPath,
-                ExpectedOperation: "List installed .NET SDKs (--list-sdks)",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 15,
-                MaxTimeoutSeconds: 30,
-                FixedPrefixArguments: ["--list-sdks"],
-                AllowExtraArguments: false));
-
-            list.Add(new CommandCatalogEntry(
-                Id: "dotnet-runtimes",
-                DisplayName: ".NET Installed Runtimes",
-                ExecutablePath: dotnetPath,
-                ExpectedOperation: "List installed .NET runtimes (--list-runtimes)",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 15,
-                MaxTimeoutSeconds: 30,
-                FixedPrefixArguments: ["--list-runtimes"],
-                AllowExtraArguments: false));
-
-            list.Add(new CommandCatalogEntry(
-                Id: "dotnet-info",
-                DisplayName: ".NET Environment Info",
-                ExecutablePath: dotnetPath,
-                ExpectedOperation: "Inspect .NET runtime and SDK environment (--info)",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 15,
-                MaxTimeoutSeconds: 30,
-                FixedPrefixArguments: ["--info"],
-                AllowExtraArguments: false));
-        }
-
-        string? gitPath = DiscoverExecutable(
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd", "git.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "bin", "git.exe"),
+        string? git = DiscoverExecutable(Path.Combine(programFiles, "Git", "cmd", "git.exe"),
+            Path.Combine(programFiles, "Git", "bin", "git.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Git", "cmd", "git.exe"));
-        if (gitPath != null)
+        AddDiagnostic("git-version", "Git version", git, ["--version"], 10, 20);
+        AddDiagnostic("node-version", "Node.js version", DiscoverExecutable(Path.Combine(programFiles, "nodejs", "node.exe")),
+            ["--version"], 10, 15);
+        AddDiagnostic("system-hostname", "System hostname", DiscoverExecutable(Path.Combine(Environment.SystemDirectory, "hostname.exe")),
+            [], 10, 15);
+        if (options.AllowDeveloperToolchain)
+            AddDiagnostic("python-version", "Python version", DiscoverVersionedExecutable(programFiles, "Python*", "python.exe"),
+                ["-I", "-S", "--version"], 10, 15);
+        if (options.AllowBlender)
+            AddDiagnostic("blender-version", "Blender version", DiscoverBlenderExecutable(), ["--version"], 10, 20);
+
+        foreach (var (id, name) in new (string, string)[]
         {
-            list.Add(new CommandCatalogEntry(
-                Id: "git-version",
-                DisplayName: "Git Version",
-                ExecutablePath: gitPath,
-                ExpectedOperation: "Query installed Git version (--version)",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 10,
-                MaxTimeoutSeconds: 20,
-                FixedPrefixArguments: ["--version"],
-                AllowExtraArguments: false));
+            ("cmd", "Windows Command Prompt"), ("powershell", "Windows PowerShell"), ("pwsh", "PowerShell"),
+            ("wscript", "Windows Script Host"), ("cscript", "Windows Console Script Host"),
+            ("python", "Python interpreter"), ("node", "Node.js runtime"), ("git", "General Git CLI"),
+            ("npm", "npm package manager"), ("dotnet-build", ".NET build"), ("dotnet-test", ".NET test"),
+            ("dotnet-run", ".NET run"), ("dotnet-new", ".NET templates"), ("blender", "Blender CLI")
+        })
+        {
+            list.Add(new(id, name, "", name, false,
+                "Disabled by policy: the working directory and Windows Job Object do not isolate files, network or credentials.",
+                10, 10, [], AllowExtraArguments: false, UseInstallationDirectory: true));
         }
 
-        string? hostnamePath = DiscoverExecutable(
-            Path.Combine(Environment.SystemDirectory, "hostname.exe"));
-        if (hostnamePath != null)
+        return new CommandCatalog(list, options);
+
+        void AddDiagnostic(string id, string name, string? executable, ImmutableArray<string> arguments, int timeout, int maxTimeout)
         {
-            list.Add(new CommandCatalogEntry(
-                Id: "system-hostname",
-                DisplayName: "System Hostname",
-                ExecutablePath: hostnamePath,
-                ExpectedOperation: "Read the local Windows computer hostname",
-                Enabled: true,
-                DisabledReason: null,
-                DefaultTimeoutSeconds: 10,
-                MaxTimeoutSeconds: 15,
-                FixedPrefixArguments: [],
-                AllowExtraArguments: false));
+            if (executable != null)
+                list.Add(new(id, name, executable, name, true, null, timeout, maxTimeout, arguments,
+                    AllowExtraArguments: false, UseInstallationDirectory: true));
         }
+    }
 
-        const string shellDisabledReason =
-            "Disabled by policy: interactive shells and script interpreters allow arbitrary code execution without stronger OS isolation.";
-        const string buildDisabledReason =
-            "Disabled by policy: build, run, and test commands execute arbitrary project targets or scripts without stronger OS isolation.";
+    public static string? DiscoverBlenderExecutable() => DiscoverVersionedExecutable(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Blender Foundation"), "Blender*", "blender.exe");
 
-        AddDisabled("cmd", "Windows Command Prompt (cmd.exe)", "Arbitrary shell command execution", shellDisabledReason);
-        AddDisabled("powershell", "Windows PowerShell (powershell.exe)", "Arbitrary PowerShell script execution", shellDisabledReason);
-        AddDisabled("pwsh", "PowerShell 7 (pwsh.exe)", "Arbitrary PowerShell script execution", shellDisabledReason);
-        AddDisabled("python", "Python Interpreter", "Arbitrary Python code execution", shellDisabledReason);
-        AddDisabled("node", "Node.js Runtime", "Arbitrary JavaScript execution", shellDisabledReason);
-        AddDisabled("npm", "npm Package Manager", "Arbitrary package scripts and network/code execution", buildDisabledReason);
-        AddDisabled("dotnet-build", ".NET Build", "MSBuild targets can execute arbitrary commands", buildDisabledReason);
-        AddDisabled("dotnet-run", ".NET Run", "Executes unvetted target binaries", buildDisabledReason);
-        AddDisabled("dotnet-test", ".NET Test", "Executes test assemblies and build targets", buildDisabledReason);
-        AddDisabled("wscript", "Windows Script Host (wscript.exe)", "Arbitrary VBScript/JScript execution", shellDisabledReason);
-        AddDisabled("cscript", "Windows Console Script Host (cscript.exe)", "Arbitrary VBScript/JScript execution", shellDisabledReason);
-
-        return new CommandCatalog(list.Select(entry => entry with { UseInstallationDirectory = true }));
-
-        void AddDisabled(string id, string displayName, string operation, string reason) =>
-            list.Add(new CommandCatalogEntry(
-                Id: id,
-                DisplayName: displayName,
-                ExecutablePath: "",
-                ExpectedOperation: operation,
-                Enabled: false,
-                DisabledReason: reason,
-                DefaultTimeoutSeconds: 10,
-                MaxTimeoutSeconds: 10,
-                FixedPrefixArguments: [],
-                AllowExtraArguments: false));
+    private static string? DiscoverVersionedExecutable(string installationRoot, string pattern, string fileName)
+    {
+        if (!Path.IsPathFullyQualified(installationRoot) || !Directory.Exists(installationRoot)) return null;
+        try
+        {
+            EnsureNoReparseSegments(installationRoot);
+            var candidates = Directory.EnumerateDirectories(installationRoot, pattern)
+                .OrderByDescending(directory => directory, StringComparer.OrdinalIgnoreCase)
+                .Select(directory => Path.Combine(directory, fileName));
+            return DiscoverExecutable([.. candidates]);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or RejectedRequest)
+        {
+            return null;
+        }
     }
 
     public static PinnedExecutable PinExecutable(string path)
@@ -259,17 +251,7 @@ public sealed class CommandCatalog
         foreach (string arg in extra)
             ValidateSingleArgument(arg);
 
-        IReadOnlyList<string> validatedExtra = entry.ArgumentValidator != null
-            ? entry.ArgumentValidator(extra)
-            : extra;
-
-        foreach (string arg in validatedExtra)
-            ValidateSingleArgument(arg);
-
-        var combined = new List<string>(entry.FixedPrefixArguments.Length + validatedExtra.Count);
-        combined.AddRange(entry.FixedPrefixArguments);
-        combined.AddRange(validatedExtra);
-        return combined;
+        return [.. entry.FixedPrefixArguments, .. extra];
     }
 
     public static void ValidateSingleArgument(string? argument)

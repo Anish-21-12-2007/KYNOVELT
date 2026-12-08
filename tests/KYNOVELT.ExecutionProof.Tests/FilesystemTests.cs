@@ -46,6 +46,44 @@ public sealed class FilesystemTests
         return await run.DispatchAsync(new("fixture-call", tool, JsonSerializer.Serialize(args)), default);
     }
 
+    [Theory]
+    [InlineData("package.json", "{\"name\":\"private-fixture-marker\"}", true)]
+    [InlineData("package.json", "{\"private-fixture-marker\":}", false)]
+    [InlineData("example.csproj", "<Project Sdk='Example'><Import Project='unused.targets'/></Project>", true)]
+    [InlineData("example.props", "<!DOCTYPE x [<!ENTITY probe SYSTEM 'file:///private-fixture-marker'>]><Project>&probe;</Project>", false)]
+    [InlineData("example.targets", "<PrivateRoot/>", false)]
+    [InlineData("example.txt", "{}", false)]
+    public async Task ManifestSyntaxChecksBoundedLocalDataWithoutExport(string name, string data, bool valid)
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.PathTo(name), data);
+        var scope = fixture.Scope(writable: false);
+        const string tool = "file.validate_manifest";
+        Assert.DoesNotContain(FilesystemTool.Register(scope).Declarations, d => d.Name == tool);
+        var tools = FilesystemTool.Register(scope, includeManifestValidation: true);
+        var result = await Run(scope, tools, tool, new { path = name });
+        Assert.Equal(valid, result.Status == ExecutionStatus.Verified);
+        if (valid) Assert.NotNull(Verified(result).Fingerprint);
+        Assert.Null(result.ModelData);
+        Assert.DoesNotContain("private-fixture-marker", result.Message);
+    }
+
+    [Fact]
+    public async Task ManifestValidationRejectsOutOfScopeOversizedAndChangedFiles()
+    {
+        using var fixture = new Fixture();
+        var scope = fixture.Scope();
+        var tools = FilesystemTool.Register(scope, includeManifestValidation: true);
+        var path = fixture.PathTo("package.json");
+        File.WriteAllText(path, new string(' ', 256 * 1024 + 1));
+        const string tool = "file.validate_manifest";
+        Assert.Equal(ExecutionStatus.Rejected, (await Run(scope, tools, tool, new { path = "package.json" })).Status);
+        Assert.Equal(ExecutionStatus.Rejected, (await Run(scope, tools, tool, new { path = "../escape.json" })).Status);
+        File.WriteAllText(path, "{\"v\":1}");
+        var changed = await Run(scope, tools, tool, new { path = "package.json" }, review: _ => File.WriteAllText(path, "{\"v\":2}"));
+        Assert.NotEqual(ExecutionStatus.Verified, changed.Status);
+    }
+
     [Fact]
     public async Task ZipRoundTripAndWorkspaceCopyHaveIndependentEvidence()
     {

@@ -25,8 +25,11 @@ internal sealed partial class WorkspaceViewModel
         set
         {
             if (!Editable || activeWorkspace == value || (value != null && !WorkspaceGrants.Contains(value))) return;
+            if (!GuardEditorDrafts()) { Changed(nameof(ActiveWorkspace)); return; }
             activeWorkspace = value;
             ShareFilePages = false;
+            StopBrowserService();
+            StopWorkspacePreviewServer();
             folder = ".";
             LocalEntries.Clear();
             LocalPreview = "";
@@ -49,7 +52,7 @@ internal sealed partial class WorkspaceViewModel
 
     internal bool GrantWorkspace(string path, bool writable)
     {
-        if (!Editable || WorkspaceGrants.Count >= 12) return false;
+        if (!Editable || WorkspaceGrants.Count >= 12 || !GuardEditorDrafts()) return false;
         try
         {
             var scope = AuthorizedWorkspace.Open(path, writable);
@@ -80,7 +83,7 @@ internal sealed partial class WorkspaceViewModel
 
     internal void RemoveWorkspace()
     {
-        if (!Editable || ActiveWorkspace == null) return;
+        if (!Editable || ActiveWorkspace == null || !GuardEditorDrafts()) return;
         var old = ActiveWorkspace;
         ActiveWorkspace = null;
         WorkspaceGrants.Remove(old);

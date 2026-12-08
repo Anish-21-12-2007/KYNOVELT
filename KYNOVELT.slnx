@@ -6,9 +6,13 @@
     <Project Path="src/KYNOVELT.Security/KYNOVELT.Security.csproj" />
     <Project Path="src/KYNOVELT.Storage/KYNOVELT.Storage.csproj" />
     <Project Path="src/KYNOVELT.Tools/KYNOVELT.Tools.csproj" />
+    <Project Path="src/KYNOVELT.Voice/KYNOVELT.Voice.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Fixtures/ProcessFixture/ProcessFixture.csproj" />
+    <Project Path="tests/Fixtures/AttendedWork/AttendedWork.csproj" />
     <Project Path="tests/KYNOVELT.Desktop.Tests/KYNOVELT.Desktop.Tests.csproj" />
+    <Project Path="tests/KYNOVELT.Voice.Tests/KYNOVELT.Voice.Tests.csproj" />
   </Folder>
   <Project Path="prototypes/KYNOVELT.ExecutionProof/KYNOVELT.ExecutionProof.csproj" />
   <Project Path="tests/KYNOVELT.ExecutionProof.Tests/KYNOVELT.ExecutionProof.Tests.csproj" />

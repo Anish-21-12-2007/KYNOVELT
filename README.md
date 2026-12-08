@@ -1,69 +1,60 @@
-# KYNOVELT
+# KYNOVELT v2.0.0
 
-KYNOVELT is a Windows desktop workspace for AI conversations and reviewed computer tasks. This repository is a **development preview** for building and testing the application from source.
+KYNOVELT is a Windows desktop app for AI chat and work with local files, projects, apps and browser previews. Use **Chat** to ask a question. Use **Work** to give the app a task and choose what it may access. The model proposes actions; the Windows app checks permissions, performs each admitted action and reports what it could independently verify.
 
-## Chat and Work Mode
+**Windows x64 prerelease · 8 December 2026** | [Release notes and acceptance status](docs/RELEASE_NOTES_v2.0.0.md)
 
-- **Chat** is for questions, explanations, and ordinary conversation.
-- **Work Mode** lets a tool-capable model propose a sequence of local actions under the permissions you grant. The execution inspector shows what was proposed, approved, completed, and verified.
-- The **floating Work window** keeps task input, progress, pause, cancel, and Emergency Stop accessible. The tray and configurable global shortcut can reopen the workspace or floating window. Authorized non-graphical work can continue in the background within its task budget. Idle availability does not send requests.
+### The three interfaces
 
-Enable **Computer Use**, choose a model that supports native tool calls, and select **Work Mode**. Start with **Ask Me**. The trash button beside a conversation deletes that conversation and its task history after confirmation. [Work Mode guide](docs/WORK_MODE.md)
+![Main workspace, showing an empty Memory and Skills page](docs/media/main-workspace-fixture.png)
 
-## Computer execution
+![Floating Work bar with its permission mode and emergency stop](docs/media/work-bar-fixture.png)
 
-| Capability | What the preview supports |
+![Voice HUD showing a synthetic transcript and local controls](docs/media/voice-hud-fixture.png)
+
+These are rendered Windows controls with isolated fixture data. No account, microphone recording or live model response appears in the images.
+
+## Install and launch
+
+1. In this repository’s **Releases**, select **KYNOVELT v2.0.0** and download `KYNOVELT-v2.0.0-win-x64.zip` under **Assets**, not the source-code ZIP.
+2. On an interactive x64 Windows desktop, use **Extract All** into a new folder you control. Keep the files and subfolders together. The ZIP includes the .NET 10 desktop runtime; no separate .NET runtime or SDK is needed.
+3. Open `Start-KYNOVELT.bat` or run `KYNOVELT.Desktop.exe` directly from the extracted folder as your normal Windows user. No administrator launch is required. If Windows or your organization blocks execution, leave those protections in place.
+
+| Feature | What you need |
 | --- | --- |
-| Windows apps | Discover installed applications through Windows registrations, Start Menu entries, and known native CLI installations. Approve an exact app before launching it. Local checks covered Codex and Claude Code launches. A live ChatGPT task launched Character Map and verified the window. |
-| Files and folders | Work inside one explicitly authorized local NTFS workspace or an isolated scratch workspace. Supported operations include search, creation, copy, move, rename, reviewed edits and reads, and recoverable removal where available. Live ChatGPT tasks created and verified files and folders. |
-| ZIP archives | Create, inspect, extract, and copy bounded ZIP archives inside an authorized workspace. Automated tests verify output and reject unsafe paths, collisions, and excessive expansion. Live ZIP execution remains unverified. |
-| Graphical actions | Verified Windows Standard Calculator arithmetic and semantic actions in KYNOVELT’s practice window. Live ChatGPT execution verified a Calculator result. |
-| Coding workspaces | Inspect local projects, review diffs, and apply scoped, journaled edits. |
+| Embedded workbench and saved-page preview | Microsoft Edge **WebView2 Runtime** (Evergreen). The ZIP includes the loader, not the runtime. If an embedded pane cannot open, check that the runtime is installed. |
+| Browser Work | The **Microsoft Edge** desktop browser, separately from WebView2. Work uses a managed browser for a granted local development site or workspace preview, not your signed-in browsing session. |
+| Voice (optional) | For dictation, a microphone with Windows microphone access and an installed **SAPI** speech recognizer for your language. For playback, speakers or headphones and an enabled SAPI voice. As an alternative to SAPI, **Download Offline Voice Models** fetches SenseVoice, Kokoro and Silero from the sherpa-onnx project on GitHub. Weights are not bundled; text needs none of these. |
 
-[Filesystem and recovery](docs/FILESYSTEM.md) · [Windows apps and terminal](docs/TERMINAL_AND_APPLICATIONS.md) · [Verification record](docs/PROJECT_STATE.md)
+## Try a local task without an account
 
-## Permissions and privacy
+Choose an empty folder on a fixed local NTFS drive, grant it **read/write**, and open **Work**. Leave permissions at **Ask Me**, enter `/starter web Demo` and choose **Run task**. Review the proposed folder, files and archive. Work creates the starter source and `Demo.zip` and inspects the ZIP. Compare the files in the folder with the results in the inspector. This command does not contact a model, build the project or run the generated code.
 
-KYNOVELT runs locally on Windows. The selected AI provider handles inference. A model proposes actions, while the application validates targets, handles approval, executes admitted actions, and checks the result. Workspace and app grants expire when KYNOVELT exits. Remembered sign-in and API keys are opt-in and protected by Windows DPAPI for the current user. Recent conversation context is opt-in. Sharing a local text page or image requires review.
+## What you can do
 
-| Mode | What happens |
+The native workspace preview uses a randomized, per-session loopback URL and accepts only the exact `Host` header for that address. Use relative links that stay inside the preview. Remote subresources are blocked; files containing known secrets and unsupported file formats are withheld. This protects the preview route; it is not a Windows sandbox.
+
+| Area | Supported actions and limits |
 | --- | --- |
-| **Ask Me** | Review proposed actions before they execute. |
-| **Approve for Me** | Admit routine actions within the current grant and review higher-risk actions. |
-| **Full Access** | Allow broader supported execution within the grants you chose. Mandatory reviews and Windows protections still apply. |
+| Files and ZIPs | List and search the selected folder; create, copy, move and rename entries; review edits, recoverable removal and restoration. Create, inspect or extract bounded ZIPs. Creating a new item does not replace an existing one. |
+| Projects | Review a project tree or Git status/diff, edit files, check saved C#, JSON or MSBuild XML syntax, and check local links in a static website. The native editor saves changes; a preview or syntax check is not a successful build. |
+| Windows and browser | Approve an installed app before launching or focusing it. Separately enroll an eligible window and choose what Work may observe or do there. Examples include Standard Calculator arithmetic and reviewed pointer or keyboard actions. In a granted local Edge preview, Work can navigate, inspect and interact with the page. This does not grant whole-desktop or unrestricted web access. |
+| Terminal | Model tools can request fixed catalog commands such as installed-tool version checks. **Workbench → Open PowerShell** instead opens a shell for **you** to type in after confirming its starting directory. It runs with your Windows permissions: the folder is **not a sandbox**. A Windows Job Object manages process lifetime, not file, network or credential access. Work cannot use this shell for automatic builds, tests, scripts or packaging. |
 
-**Emergency Stop** cancels active work and blocks new requests until reset. A Windows Job Object manages the lifetime of owned processes. It does not isolate their access to files, networks, or credentials. [Permissions](docs/PERMISSIONS.md) · [Threat model](docs/THREAT_MODEL.md)
+**One foreground Work task at a time.** The main window and floating Work bar share the task; the bar is not a second worker. You can answer a clarification, inspect progress, revise, pause or cancel. A recurring schedule is a reminder, not an unattended agent. In **Agents**, choose **Review for Work…** or dismiss the occurrence. Confirming pickup only fills an empty foreground composer; review the draft and choose **Run task** separately.
 
-## Connect a provider
+## Connect a model
 
-| Authentication | Supported providers |
-| --- | --- |
-| Account sign-in | **Sign in with ChatGPT** opens the official browser authorization flow. Model access and inference depend on an eligible account and available plan allowance or applicable credits. |
-| API key | **OpenAI**, **Anthropic (Claude)**, or **Google Gemini**. Choose the provider in Settings and enter your own key in the masked field. Keys are session-only unless you choose to remember them. Provider billing and limits apply. |
+A provider is optional for local commands. For AI chat or natural-language Work, select a provider and model in Chat or Settings. **Check the displayed HTTPS destination before refreshing a catalog, testing a model or sending anything.** Work needs a model with local tool calls enabled. A listing in a catalog does not guarantee access.
 
-Live ChatGPT sign-in, model discovery, inference, and reviewed actions have been exercised. API-key transports are covered by automated fixtures. Live requests have not been verified across all three API-key providers. KYNOVELT is an independent project. [ChatGPT setup](docs/CHATGPT_PLAN.md) · [API profiles and storage](docs/PROVIDERS_AND_STORAGE.md)
+- **Personal ChatGPT account:** Choose **Continue with ChatGPT** and complete OpenAI’s authorization in your browser at `https://auth.openai.com`. With plan usage authorized, catalog requests go to `https://api.openai.com/v1/models` and inference goes to `https://api.openai.com/v1/responses`. Eligible requests use your plan allowance or applicable credits. A limit or eligibility failure stops the request; KYNOVELT does not buy credits, switch accounts or fall back to API billing.
+- **Bring your own API key (BYOK):** Choose OpenAI (`https://api.openai.com`), Anthropic Claude (`https://api.anthropic.com`) or Google Gemini (`https://generativelanguage.googleapis.com`). Enter the key in the masked Settings field, never in chat. This is a separate API profile with the provider’s own billing and limits, not your ChatGPT plan. Credentials are session-only unless you choose to remember them; remembered keys and account tokens are kept separately and protected by Windows DPAPI for the current user.
 
-## Build and run
+## Privacy and Stop
 
-Use an interactive x64 Windows desktop, the **.NET 10 SDK**, and a standard Windows user account. Run the commands from the repository root in PowerShell.
+- **Scope:** Grant one physical folder per task, read-only unless writes are needed. Filesystem tools reject paths outside it and links or junctions that could redirect access. Reopening a recent project is not a grant. **Approve for Me** can admit routine actions; **Full Access** still respects the chosen scope, Windows permissions and mandatory reviews.
+- **Sharing:** Conversation history and completed task summaries are stored under `%LOCALAPPDATA%\KYNOVELT`. Sending prior conversation context is opt-in for the selected profile. Sharing a local file page, terminal output or window image with a provider requires review. Use **Settings → Privacy & local data** to manage stored data; deleting a chat does not undo file changes.
+- **Voice:** Dictation stays local by default. **Place in draft** lets you edit the transcript before sending. **Continuous conversation** is a separate opt-in: it sends finalized transcript text to the selected provider as chat, not as approval to do Work. Local speech processing does not make model inference offline.
+- **Emergency Stop:** Stops active work, cancels pending reviews and blocks new requests until you start a new conversation. It cannot recall data already sent or undo actions already performed. Restart does not restore an active task, target grant or approval.
 
-```powershell
-dotnet restore KYNOVELT.slnx
-dotnet build KYNOVELT.slnx --no-restore
-dotnet run --project .\src\KYNOVELT.Desktop\KYNOVELT.Desktop.csproj --no-build --no-restore
-```
-
-Run both test projects from the solution. To include the opt-in Calculator test, first open a scratch Windows Calculator in English Standard mode.
-
-```powershell
-$env:KYNOVELT_TEST_CALCULATOR = '1'
-dotnet test KYNOVELT.slnx --no-build --no-restore
-```
-
-The standard-user full-suite run passed **559 of 560** cases with zero failures and one symbolic-link privilege skip. The project owner reported passing that one case in a separate Administrator PowerShell run. The two runs together cover 560 successful cases. The application itself runs as a standard user. [Verification details](docs/PROJECT_STATE.md)
-
-## Development status
-
-General third-party graphical control and WhatsApp messaging are unavailable. Models can review and edit files inside authorized projects. General model-driven builds, project test runs, and executable packaging are unavailable. Browser rendering of generated HTML, live ZIP execution, live vision, installer signing, and clean-machine installation remain unverified. Future work focuses on independently verified app interactions, tightly contained build and test workflows, and installer verification.
-
-This source preview has no project license file. Third-party dependencies retain their own terms. [Dependency notices](docs/THIRD_PARTY.md) · [Architecture](docs/ARCHITECTURE.md) · [Release readiness](docs/RELEASE_READINESS.md)
+Earlier builds recorded attended ChatGPT Work and local Windows checks. **Fresh signed-in Work, live hardware voice and physical mixed-DPI acceptance on v2.0.0 are pending.** See the [release notes](docs/RELEASE_NOTES_v2.0.0.md) for what those earlier checks establish. [Work guide](docs/WORK_MODE.md) · [Filesystem and recovery](docs/FILESYSTEM.md) · [Third-party notices](docs/THIRD_PARTY.md)

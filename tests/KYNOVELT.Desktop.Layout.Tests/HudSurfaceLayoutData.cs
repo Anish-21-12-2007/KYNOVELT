@@ -1,0 +1,115 @@
+using System.Collections.ObjectModel;
+using System.Windows.Input;
+
+namespace KYNOVELT.Desktop.Layout.Tests;
+
+internal sealed class MemoryLayoutData
+{
+    public string MemorySearchQuery { get; set; } = "";
+    public string[] MemoryCategories { get; } = ["UserPreference", "ProjectFact"];
+    public string NewMemoryCategory { get; set; } = "UserPreference";
+    public string NewMemoryKey { get; set; } = "";
+    public string NewMemoryContent { get; set; } = "";
+    public ObservableCollection<object> MemoryEntries { get; } = [];
+    public ObservableCollection<object> SkillEntries { get; } = [];
+    public ICommand AddMemoryCommand => LayoutCommand.Disabled;
+}
+
+internal sealed class GraphicalLayoutData
+{
+    public string ComputerUseBadge { get; init; } = "Computer Use: Off";
+    public string WorkPauseLabel => "Pause";
+    public string ModeLabel => "Ask Me";
+    public string ActiveTargetPointerText => "No target lock";
+    public string CapabilityBadgeLabel => "View only";
+    public string GraphicalStatus => "Graphical access is off.";
+    public string CalculatorStatus => "Calculator access is off.";
+    public string VisionAvailability => "No connected model.";
+    public string WindowNotice => "No window selected.";
+    public string EnrolledWindowNames => "No enrolled windows.";
+    public bool ViewOnlyMode { get; set; } = true;
+    public bool AllowTakeControl { get; set; }
+    public bool AllowPointerClick { get; set; }
+    public bool AllowKeyboardType { get; set; }
+    public bool AllowScroll { get; set; }
+    public bool AllowVisionFollowUp { get; set; }
+    public bool CanPickWindow => true;
+    public bool CanOpenPractice => true;
+    public bool CanInspectCalculator => true;
+    public bool CanReviewDesktopImage => false;
+    public bool CanAuthorizeGraphical => false;
+    public bool CanClosePractice => false;
+    public bool CanAuthorizeCalculator => false;
+    public bool CanStartCalculator => false;
+    public bool CanRevokeCalculator => false;
+    public bool CanBeginVisionObjective => false;
+    public bool HasGraphicalGrant => false;
+    public bool HasGraphicalPreview => false;
+    public bool HasGraphicalRun => false;
+    public bool HasEnrolledWindows => false;
+    public bool HasVisionReply => false;
+    public bool Busy => false;
+    public object? DesktopPreview => null;
+    public object[] WindowChoices { get; } = [];
+    public object? WindowChoice { get; set; }
+    public ObservableCollection<object> TimelineNodes { get; } = [];
+    public string ComputerUseCommandInput { get; set; } = "";
+    public string ComputerUsePlanText => "";
+    public string VoiceStateLabel => "Idle";
+    public string MicButtonLabel => "Mute mic";
+    public double AudioLevel => 0;
+    public ICommand PreviewComputerUsePlanCommand => LayoutCommand.Disabled;
+    public ICommand ExecuteComputerUseTaskCommand => LayoutCommand.Disabled;
+    public ICommand RevokeGraphical => LayoutCommand.Disabled;
+    public ICommand Emergency => LayoutCommand.Enabled;
+    public ICommand PauseResume => LayoutCommand.Enabled;
+    public ICommand ToggleVoiceModeCommand => LayoutCommand.Enabled;
+    public ICommand ToggleMicCommand => LayoutCommand.Enabled;
+    public ICommand InterruptVoiceCommand => LayoutCommand.Disabled;
+}
+
+internal sealed class VoiceLayoutData
+{
+    public string VoiceModelStatus => "Offline layout fixture · no audio devices or model connection";
+    public string ModeLabel => "Ask Me";
+    public string VoiceLanguageBadge => "EN";
+    public bool HasVoiceEmotion => false;
+    public string VoiceStateLabel => "Idle";
+    public string AiCoreState => "idle";
+    public double AudioLevel => 0;
+    public string PerformanceQualityKey => "balanced";
+    public object[] VoiceWaveformLeft { get; } = Enumerable.Range(0, 15).Select(index => (object)new { Height = 8 + index * 2, Opacity = .65 }).ToArray();
+    public IEnumerable<object> VoiceWaveformRight => VoiceWaveformLeft.Reverse();
+    public string LiveTranscription => "Synthetic text for layout verification. No microphone was opened.";
+    public string VoiceDisplayReply => "This fixture response stays in the window. No request or playback was made.";
+    public bool IsStreamingReply => true;
+    public string[] VoiceEngineChoices { get; } = ["Windows SAPI"];
+    public string SelectedVoiceEngine { get; set; } = "Windows SAPI";
+    public string[] VoiceSpeakerChoices { get; } = ["System default"];
+    public string SelectedVoiceSpeaker { get; set; } = "System default";
+    public bool VoiceConversationEnabled { get; set; }
+    public bool CanEnableVoiceConversation => false;
+    public bool AutoSpeakReplies { get; set; }
+    public bool CanConfigureVoice => true;
+    public string VoiceConversationDestination => "Connect a model to enable continuous conversation.";
+    public double VoiceVolume { get; set; } = 70;
+    public double VoiceSpeed { get; set; } = 1;
+    public string VoiceListenButtonLabel => "Start Listening";
+    public string MicButtonLabel => "Mute mic";
+    public ICommand Emergency => LayoutCommand.Enabled;
+    public ICommand ToggleVoiceListeningCommand => LayoutCommand.Enabled;
+    public ICommand ToggleMicCommand => LayoutCommand.Enabled;
+    public ICommand UseVoiceDraftCommand => LayoutCommand.Enabled;
+    public ICommand DownloadVoiceModelsCommand => LayoutCommand.Enabled;
+    public ICommand ReadLastReplyCommand => LayoutCommand.Disabled;
+    public ICommand TestVoiceSpeechCommand => LayoutCommand.Enabled;
+    public ICommand InterruptVoiceCommand => LayoutCommand.Disabled;
+}
+
+internal sealed class LayoutCommand(bool enabled) : ICommand
+{
+    public static readonly LayoutCommand Enabled = new(true), Disabled = new(false);
+    public event EventHandler? CanExecuteChanged { add { } remove { } }
+    public bool CanExecute(object? parameter) => enabled;
+    public void Execute(object? parameter) => throw new InvalidOperationException("Layout fixtures must not execute commands.");
+}

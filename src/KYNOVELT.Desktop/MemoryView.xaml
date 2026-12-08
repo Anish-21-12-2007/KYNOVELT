@@ -1,0 +1,156 @@
+<UserControl x:Class="KYNOVELT.Desktop.MemoryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="24,18" MaxWidth="1040">
+            <TextBlock Text="PERSISTENT MEMORY &amp; LEARNED SKILLS" Style="{StaticResource HudHeaderTag}" />
+            <TextBlock Text="Memory &amp; Skills" Style="{StaticResource Heading}" Margin="0,2,0,0" />
+            <TextBlock Text="Non-secret user preferences, project facts, mistake notes, and reusable learned workflow skills. Credentials and API keys are never stored here."
+                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,14" />
+
+            <!-- Add & Search Memory -->
+            <Border Style="{StaticResource HudGlowCard}" Margin="0,0,0,14">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,10">
+                        <Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshMemory" Style="{StaticResource Action}" Margin="8,0,0,0" />
+                        <Grid>
+                            <TextBox x:Name="MemorySearch" Text="{Binding MemorySearchQuery,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Search memory"
+                                     KeyDown="SearchKeyDown" VerticalContentAlignment="Center" Foreground="{DynamicResource Ink}"
+                                     Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="8,5" />
+                            <TextBlock Text="Search memories..." Foreground="{DynamicResource Muted}" Margin="10,0" VerticalAlignment="Center"
+                                       IsHitTestVisible="False" Focusable="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text,ElementName=MemorySearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+                    <Grid SizeChanged="FitEntryForm">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="180" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Category" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                            <ComboBox ItemsSource="{Binding MemoryCategories}" SelectedItem="{Binding NewMemoryCategory}" />
+                        </StackPanel>
+                        <StackPanel x:Name="KeyField" Grid.Column="2">
+                            <TextBlock Text="Key / Title" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                            <TextBox Text="{Binding NewMemoryKey,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Memory key"
+                                     Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5" />
+                        </StackPanel>
+                        <StackPanel x:Name="ContentField" Grid.Column="4">
+                            <TextBlock Text="Content (non-secret)" Style="{StaticResource Label}" Margin="0,0,0,3" />
+                            <TextBox Text="{Binding NewMemoryContent,UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Memory content"
+                                     Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5" />
+                        </StackPanel>
+                        <Button x:Name="StoreButton" Grid.Column="6" Content="Store Memory" Command="{Binding AddMemoryCommand}" Style="{StaticResource Primary}" VerticalAlignment="Bottom" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Memory Entries + Learned Skills -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="14" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource HudCard}">
+                    <StackPanel>
+                        <TextBlock Text="STORED MEMORIES" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
+                        <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="No matching memories." />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text,ElementName=MemorySearch}" Value="">
+                                            <Setter Property="Text" Value="No memories stored yet." />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding HasItems,ElementName=Memories}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ItemsControl x:Name="Memories" ItemsSource="{Binding MemoryEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Delete" Style="{StaticResource HudDangerButton}" Padding="8,3"
+                                                    Click="DeleteMemory" VerticalAlignment="Top" Margin="8,0,0,0" />
+                                            <StackPanel>
+                                                <WrapPanel>
+                                                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" Padding="6,1" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding Category}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding Key}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                    <TextBlock Text="{Binding UpdatedAtText}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Content}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource HudCard}">
+                    <StackPanel>
+                        <TextBlock Text="LEARNED WORKFLOW SKILLS" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
+                        <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="No matching skills." />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text,ElementName=MemorySearch}" Value="">
+                                            <Setter Property="Text" Value="No learned skills yet." />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding HasItems,ElementName=Skills}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <ItemsControl x:Name="Skills" ItemsSource="{Binding SkillEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding StepsCount,StringFormat='{}{0} steps'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            <TextBlock Text="{Binding LastUsedText,StringFormat='Last used: {0}'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" Margin="0,4,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

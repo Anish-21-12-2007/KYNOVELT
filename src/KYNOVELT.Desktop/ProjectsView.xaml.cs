@@ -27,7 +27,7 @@ public partial class ProjectsView : UserControl
             await Vm.OpenProjectFolderAsync(picker.FolderName, writable);
     }
 
-    private void RefreshProject(object sender, RoutedEventArgs e) => Vm.RefreshProjectWorkspace();
+    private async void RefreshProject(object sender, RoutedEventArgs e) => await Vm.RefreshProjectWorkspaceAsync();
 
     private async void InspectCodex(object sender, RoutedEventArgs e) => await Vm.InspectCodexAsync();
     private async void ConnectCodex(object sender, RoutedEventArgs e) => await Vm.ConnectCodexAsync();
@@ -98,6 +98,12 @@ public partial class ProjectsView : UserControl
             int startLine = Math.Max(1, match.LineNumber - 20);
             await Vm.PreviewProjectFileAsync(match.RelativePath, startLine, 200);
         }
+    }
+
+    private async void OpenSelectedEditor(object sender, RoutedEventArgs e)
+    {
+        if (Vm.SelectedProjectFile is { } file)
+            await Vm.OpenEditorAtAsync(file.RelativePath, 1);
     }
 
     private void RefreshChanges(object sender, RoutedEventArgs e) => Vm.RefreshProjectChanges();

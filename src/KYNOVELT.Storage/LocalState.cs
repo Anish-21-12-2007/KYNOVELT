@@ -15,9 +15,22 @@ public sealed record SavedProfile(Guid Id, string DisplayName, ProviderKind Kind
 public sealed record SavedMessage(string Author, string Text, string Time, KYNOVELT.Core.ConversationRole? ContextRole = null);
 public sealed record SavedAction(Guid Id, string Name, string State, string Target, string Detail, string Evidence, DateTimeOffset At);
 public sealed record SavedRun(Guid Id, string Title, string Model, string State, string Time, string? Summary = null,
-    DateTimeOffset? Started = null, DateTimeOffset? Finished = null, SavedAction[]? Actions = null);
-public sealed record SavedThread(string Title, SavedMessage[] Messages, SavedRun[] Runs);
+    DateTimeOffset? Started = null, DateTimeOffset? Finished = null, SavedAction[]? Actions = null, KYNOVELT.Core.ObjectiveState? ObjectiveStatus = null);
+public sealed record SavedThread(string Title, SavedMessage[] Messages, SavedRun[] Runs, Guid? Id = null);
 public sealed record SavedProject(Guid Id, string Name, string RootPath, string Kind, DateTimeOffset LastOpenedUtc);
+public sealed record SavedScheduledJob(
+    Guid Id,
+    string Name,
+    string ScheduleText,
+    int IntervalSeconds,
+    string Goal,
+    bool Enabled,
+    [property: JsonIgnore] bool AutoExecute = false,
+    DateTimeOffset? NextDueUtc = null,
+    bool AwaitingPickup = false)
+{
+    public bool ContainsCredentialPattern() => SecretGuard.ContainsSecretPattern(Name) || SecretGuard.ContainsSecretPattern(ScheduleText) || SecretGuard.ContainsSecretPattern(Goal);
+}
 public sealed record ApplicationSettings(
     bool CloseToTray = false,
     bool LaunchAtStartup = false,
@@ -29,14 +42,20 @@ public sealed record ApplicationSettings(
     bool TrayHideExplained = false,
     bool ComputerUseEnabled = false,
     bool PreferWorkMode = false,
-    bool ExtendedWorkBudget = false)
+    bool ExtendedWorkBudget = false,
+    bool IncludeMemoryAndSkillContext = false,
+    string? PerformanceProfile = "Balanced",
+    string? SelectedVoiceEngine = "Windows SAPI",
+    double? VoiceSpeed = 1.0,
+    double? VoiceVolume = 85.0,
+    bool AutoSpeakReplies = false)
 {
     public static ApplicationSettings Default { get; } = new();
 }
 public sealed record LocalState(int Version, SavedProfile[] Profiles, Guid? ActiveProfile, bool Dark, SavedThread[] Conversations,
-    SavedProject[]? RecentProjects = null, ApplicationSettings? Behavior = null)
+    SavedProject[]? RecentProjects = null, ApplicationSettings? Behavior = null, SavedScheduledJob[]? ScheduledJobs = null)
 {
-    public static LocalState Empty => new(1, [], null, false, [], RecentProjects: [], Behavior: ApplicationSettings.Default);
+    public static LocalState Empty => new(1, [], null, true, [], RecentProjects: [], Behavior: ApplicationSettings.Default, ScheduledJobs: []);
 }
 
 // A single atomic snapshot holds JSON metadata and separate DPAPI records. The
@@ -64,6 +83,21 @@ public sealed class LocalStore : IDisposable
     public static string LegacyRoot => Path.Combine(LocalData, "AURA");
 
     public static LocalStore OpenDefault() => OpenWithLegacyRoot(DefaultRoot, LegacyRoot);
+
+    public string GetPreviewBrowserDirectory()
+    {
+        lock (writes)
+        {
+            if (NeedsReset) throw new IOException("Local storage must be available for a private preview profile.");
+            string root = RootDirectory;
+            RejectLink(root);
+            string path = Path.Combine(root, "web-preview");
+            RejectLink(path);
+            Directory.CreateDirectory(path);
+            RejectLink(path);
+            return path;
+        }
+    }
 
     internal static LocalStore OpenWithLegacyRoot(string currentRoot, string legacyRoot)
     {
@@ -326,8 +360,26 @@ public sealed class LocalStore : IDisposable
         if (state.Behavior is { } behavior)
         {
             if (behavior.OpenShortcut is null || behavior.OpenShortcut.Length > 64 || behavior.OpenShortcut.Any(char.IsControl) ||
-                behavior.EmergencyStopShortcut is null || behavior.EmergencyStopShortcut.Length > 64 || behavior.EmergencyStopShortcut.Any(char.IsControl))
+                behavior.EmergencyStopShortcut is null || behavior.EmergencyStopShortcut.Length > 64 || behavior.EmergencyStopShortcut.Any(char.IsControl) ||
+                (behavior.PerformanceProfile is { } perf && (perf.Length > 32 || perf.Any(char.IsControl))) ||
+                (behavior.SelectedVoiceEngine is { } engine && (engine.Length > 64 || engine.Any(char.IsControl))) ||
+                (behavior.VoiceSpeed is { } speed && (!double.IsFinite(speed) || speed is < 0.25 or > 4.0)) ||
+                (behavior.VoiceVolume is { } volume && (!double.IsFinite(volume) || volume is < 0.0 or > 100.0)))
                 throw new InvalidDataException("Invalid application behavior settings.");
+        }
+        if (state.ScheduledJobs is { } scheduledJobs)
+        {
+            if (scheduledJobs.Length > 64 ||
+                scheduledJobs.Any(j => j is null || j.Id == Guid.Empty ||
+                    string.IsNullOrWhiteSpace(j.Name) || j.Name.Length > 120 || j.Name.Any(char.IsControl) ||
+                    string.IsNullOrWhiteSpace(j.ScheduleText) || j.ScheduleText.Length > 64 || j.ScheduleText.Any(char.IsControl) ||
+                    j.IntervalSeconds is < 0 or > 30 * 86400 ||
+                    j.NextDueUtc is { Offset.Ticks: not 0 } || j.NextDueUtc > DateTimeOffset.MaxValue.AddDays(-30) ||
+                    (j.AwaitingPickup && (!j.Enabled || j.NextDueUtc == null)) ||
+                    string.IsNullOrWhiteSpace(j.Goal) || j.Goal.Length > 2000 || j.Goal.Any(char.IsControl) ||
+                    j.ContainsCredentialPattern()) ||
+                scheduledJobs.Select(j => j.Id).Distinct().Count() != scheduledJobs.Length)
+                throw new InvalidDataException("Invalid scheduled job data.");
         }
     }
 

@@ -19,6 +19,7 @@ internal static class Program
     private static bool ignoreClose;
     private static readonly WndProcDelegate KeepAliveWndProc = WindowProc;
 
+    [STAThread]
     public static int Main(string[] args)
     {
         if (args.Length == 0)
@@ -38,6 +39,7 @@ internal static class Program
             "--env-dump" => RunEnvDump(),
             "--codex-rpc" => CodexRpcFixture.Run(args.Skip(1).FirstOrDefault()),
             "--window" => RunWindow(args),
+            "--gesture-window" => GestureWindow.Run(args),
             _ => UnknownMode(args[0])
         };
     }

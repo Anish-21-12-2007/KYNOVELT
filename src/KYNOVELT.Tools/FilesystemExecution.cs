@@ -84,6 +84,15 @@ public sealed partial class FilesystemTool
                 WindowsEntries.Read | (rename || trash || name == "file.edit" ? WindowsEntries.Delete : 0), FileShare.Read);
             var before = EntryLease.Check(source, plan.Source, directory);
             RequireSameEntry(before, plan.Reviewed!);
+            if (name == "file.validate_manifest")
+            {
+                WindowsEntries.RequireDefaultStream(source);
+                var data = EntryContent.Read(source, EntryContent.MaxTextFile, token);
+                var hash = EntryContent.Hash(data);
+                if (hash != plan.Fingerprint) throw new RejectedRequest("Manifest changed since review.");
+                var message = ManifestSyntax.Check(plan.Source, EntryContent.Decode(data).Text, token);
+                return Verified(message, "Reopened the reviewed file, matched its hash and parsed its syntax locally", before, hash);
+            }
             if (name == "file.metadata")
             {
                 WindowsEntries.RequireDefaultStream(source);

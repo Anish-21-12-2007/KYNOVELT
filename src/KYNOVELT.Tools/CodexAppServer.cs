@@ -68,7 +68,7 @@ internal sealed class CodexAppServer : IAsyncDisposable
     {
         var result = await CallAsync("initialize", new
         {
-            clientInfo = new { name = "kynovelt", title = "KYNOVELT", version = "1.0.0" },
+            clientInfo = new { name = "kynovelt", title = "KYNOVELT", version = typeof(CodexAppServer).Assembly.GetName().Version!.ToString(3) },
             capabilities = new { experimentalApi = false }
         }, token).ConfigureAwait(false);
         if (Text(result, "platformOs") != "windows" ||

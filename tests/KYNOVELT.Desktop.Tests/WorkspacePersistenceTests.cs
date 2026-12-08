@@ -266,14 +266,14 @@ public partial class WorkspaceTests
             Assert.False(vm.ActiveProfile.Saved.Remember);
             Assert.True(vm.DeleteProfile());
             Assert.Empty(vm.Profiles);
-            Assert.True(vm.SetTheme(true));
+            Assert.True(vm.SetTheme(false));
             Assert.True(vm.ClearLocal());
-            Assert.False(vm.Dark);
+            Assert.True(vm.Dark);
             Assert.False(File.Exists(fixture.Snapshot));
         }
         using var restored = fixture.Open();
         Assert.Empty(restored.State.Profiles);
-        Assert.False(restored.State.Dark);
+        Assert.True(restored.State.Dark);
     });
 
     [Fact]

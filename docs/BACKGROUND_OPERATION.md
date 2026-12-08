@@ -20,7 +20,7 @@ Task 13C.2 adds a persistent non-secret `ComputerUseEnabled` preference in `Appl
 ## System tray and close-window behavior
 
 - **Native Win32 tray (`Win32TrayHost`)**: Uses `Shell_NotifyIconW` (`shell32.dll`), `HwndSource`, `TaskbarCreated` Explorer-restart recovery, and a native Win32 popup menu (`CreatePopupMenu` / `TrackPopupMenuEx`) with zero added third-party dependencies.
-- **Tray menu items**: `Open KYNOVELT` (also triggered by double-click), live `Status: ...` indicator, `Review pending approval` (enabled only when waiting for approval), `Pause new objectives` / `Resume availability`, `Emergency stop`, and `Exit KYNOVELT`.
+- **Tray menu items**: `Open KYNOVELT` (also available from tray icon activation), live `Status: ...` indicator, `Review pending approval` (enabled only when waiting for approval), `Pause new objectives` / `Resume availability`, `Emergency stop`, and `Exit KYNOVELT`.
 - **Tray failure fallback**: If `Shell_NotifyIconW(NIM_ADD)` fails, `TrayAvailable` remains `false`, `CanHideToTray` stays `false`, and KYNOVELT retains a visible, controllable main window rather than hiding without a restoration mechanism.
 - **Close-to-tray preference (`CloseToTray`, default `false`)**: When disabled, closing the window cancels active work and exits KYNOVELT completely (prompting confirmation when an active task or pending approval is open). When enabled, first-time closing displays a trusted explanation before hiding (`TrayHideExplained`), and subsequent closes hide to the tray. `Exit KYNOVELT` remains accessible from both the left navigation rail / Settings and the tray context menu.
 

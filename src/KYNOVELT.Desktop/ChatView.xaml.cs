@@ -27,4 +27,19 @@ public partial class ChatView : UserControl
         () => MessageBox.Show(Window.GetWindow(this), "Allow routine and sensitive operations in KYNOVELT’s granted scope without repeated review? High-impact actions still require approval. Windows permissions still apply.",
         "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
     private void OnScroll(object sender, ScrollChangedEventArgs e) { if (e.ExtentHeightChange > 0 && e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - e.ExtentHeightChange - 2) MessagesScroll.ScrollToEnd(); }
+    private void SpeakMessage(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Message msg })
+            _ = Vm.SpeakReplyAsync(msg.Text);
+    }
+    private void CopyMessage(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Message msg } && !string.IsNullOrEmpty(msg.Text))
+        {
+            try { Clipboard.SetText(msg.Text); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+        }
+    }
+    private void OpenWorkspacesChip(object sender, MouseButtonEventArgs e) { if (Vm.Workspaces.CanExecute(null)) Vm.Workspaces.Execute(null); }
+    private void OpenVoiceChip(object sender, MouseButtonEventArgs e) { if (Vm.ToggleVoiceModeCommand.CanExecute(null)) Vm.ToggleVoiceModeCommand.Execute(null); }
 }

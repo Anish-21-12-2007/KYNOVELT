@@ -10,18 +10,54 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     Guid? RecoveryId = null)
 {
-    internal static ToolFeedback From(ToolResult result) => new(result.Status.ToString(), result.Failure.ToString(),
-        result.Status switch
+    public string Recovery { get; init; } = "none";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PointerEffect? PointerEffect { get; init; }
+
+    private static string RecoveryFor(ToolResult result) => result switch
+    {
+        { Status: ExecutionStatus.Verified, Evidence: ObjectiveEvidence proof } when proof.Requirements.Any(check => check.State == RequirementState.Failed) =>
+            "criteria_failed: inspect the failed requirement, repair within the authorized scope, then rerun the same checklist",
+        { Status: ExecutionStatus.Verified, Evidence: ObjectiveEvidence proof } when proof.Requirements.Any(check => check.State != RequirementState.Verified) =>
+            "criteria_incomplete: report what remains unsupported or unverified; do not claim completion",
+        { Status: ExecutionStatus.Verified } => "none",
+        { PointerEffect.Outcome: PointerEffectOutcome.Boundary } => "scroll_boundary: reobserve and choose another approach",
+        { Message: "Destination already exists." } => "destination_exists: inspect or choose an authorized new name",
+        { Status: ExecutionStatus.Unverified } => "uncertain: inspect effects before retrying",
+        { Failure: FailureKind.DesktopFocusChanged } => "desktop_focus_changed: discard prior window and screen references, obtain a fresh observation and submit a new proposal",
+        { Failure: FailureKind.Validation } => "invalid_request: reobserve and correct arguments",
+        { Failure: FailureKind.Execution } => "operation_failed: inspect the current target",
+        { Failure: FailureKind.Capability } => "unavailable: report this requirement",
+        _ => "stop: review the blocking condition"
+    };
+
+    internal static ToolFeedback From(ToolResult result, ToolSchema? schema = null)
+    {
+        string? data = result.Status == ExecutionStatus.Verified ? result.ModelData : null;
+        if (data != null)
         {
-            ExecutionStatus.Verified => "The application independently verified the result.",
-            ExecutionStatus.Rejected => "The application rejected the proposal before execution.",
-            ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed => "The tool reported a definite failure.",
-            _ => "The action did not complete with verified evidence."
-        }, result.Status == ExecutionStatus.Verified, (result.Evidence as FileReadbackEvidence)?.BytesCompared,
-        result.Status == ExecutionStatus.Verified ? result.ModelData : null,
-        result.Status == ExecutionStatus.Verified
-            ? (result.Evidence as FilesystemEvidence)?.RecoveryId ?? (result.Evidence as ProjectPatchEvidence)?.RecoveryId
-            : null);
+            int maxDataBytes = Math.Max(768, schema?.FeedbackBytes ?? 24 * 1024);
+            if (System.Text.Encoding.UTF8.GetByteCount(data) > maxDataBytes)
+                data = """{"truncated":true,"note":"Output exceeded tool feedback bound"}""";
+        }
+        return new(result.Status.ToString(), result.Failure.ToString(),
+            result.Status switch
+            {
+                ExecutionStatus.Verified when result.Evidence is ClarificationEvidence => "The user provided an answer for the current task.",
+                ExecutionStatus.Verified => "The application independently verified the result.",
+                ExecutionStatus.Rejected => "The application rejected the proposal before execution.",
+                ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed => "The tool reported a definite failure.",
+                _ => "The action did not complete with verified evidence."
+            }, result.Status == ExecutionStatus.Verified, (result.Evidence as FileReadbackEvidence)?.BytesCompared,
+            data,
+            result.Status == ExecutionStatus.Verified
+                ? (result.Evidence as FilesystemEvidence)?.RecoveryId ?? (result.Evidence as ProjectPatchEvidence)?.RecoveryId
+                : null)
+        {
+            Recovery = RecoveryFor(result),
+            PointerEffect = schema?.Name == "pointer.act" ? result.PointerEffect : null
+        };
+    }
 }
 public sealed record AgentReply(string Text, IReadOnlyList<ToolRequest> Calls, JsonElement? Native = null);
 public sealed record AgentExchange(AgentReply Reply, IReadOnlyList<ToolFeedback> Results);
@@ -32,11 +68,18 @@ public sealed record AgentRequest(string Objective, IReadOnlyList<ConversationMe
     public Guid TaskId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public ApprovedAgentImage? Image { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReasoningEffort { get; init; }
 }
 
 public interface IAgentProvider
 {
     Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken cancellation);
+}
+
+public interface IStreamingAgentProvider : IAgentProvider
+{
+    Task<AgentReply> ContinueStreamingAsync(AgentRequest request, Action<ProviderTextDelta> onDelta, CancellationToken cancellation);
 }
 
 public sealed record AgentLimits(int MaxTurns = 8, int MaxActions = 8, int MaxFailures = 2,
@@ -49,7 +92,11 @@ public sealed record AgentAction(string Name, ToolResult Result)
 {
     public Guid Id { get; } = Result.Identity?.ActionId ?? Guid.NewGuid();
 }
-public sealed record AgentProgress(int Turn, string? ModelUpdate, AgentAction? Action = null);
+public sealed record AgentProgress(int Turn, string? ModelUpdate, AgentAction? Action = null)
+{
+    public string? StreamDelta { get; init; }
+    public string? ActiveTool { get; init; }
+}
 public sealed record AgentOutcome(ExecutionStatus Status, string Summary, string? ModelReply,
     IReadOnlyList<AgentAction> Actions, FailureKind Failure = FailureKind.None);
 
@@ -58,13 +105,15 @@ public sealed partial class ExecutionTask
     public static ExecutionBudget AgentBudget { get; } = new(16, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(2));
     private readonly HashSet<(string Tool, ActionDetails Details)> effects = [];
     private bool orchestrating;
-    private int admittedActions;
 
     public async Task<AgentOutcome> RunAgentAsync(UserInstruction objective, IAgentProvider provider,
         IReadOnlyList<ConversationMessage> history, bool nativeFunctions, TimeSpan requestTimeout,
         AgentLimits limits, CancellationToken cancellation, IProgress<AgentProgress>? progress = null,
         IAgentImageReview? imageReview = null, ToolRequest? hostContextReview = null,
-        Func<CancellationToken, Task>? waitToContinue = null)
+        Func<CancellationToken, Task>? waitToContinue = null,
+        Func<AgentRequest, CancellationToken, Task<ApprovedAgentImage?>>? turnImageReview = null,
+        Action<ProviderTextDelta>? onStreamDelta = null,
+        string? reasoningEffort = null)
     {
         if (limits.MaxTurns is < 1 or > 100 || limits.MaxActions is < 1 or > 100 || limits.MaxFailures is < 1 or > 20 ||
             limits.MaxContextBytes is < 256 or > 1024 * 1024 || limits.MaxOutputBytes is < 128 or > 256 * 1024 ||
@@ -79,8 +128,10 @@ public sealed partial class ExecutionTask
             ? Exhausted("Task time budget exhausted.")
             : End(ExecutionStatus.Cancelled, "Task stopped. Previously verified actions remain recorded.", FailureKind.Cancelled);
 
-        if (objective.Channel != InteractionChannel.Text || string.IsNullOrWhiteSpace(objective.Text))
-            return End(ExecutionStatus.Rejected, "A text objective is required.", FailureKind.Validation);
+        if (objective.Channel is not (InteractionChannel.Text or InteractionChannel.Voice) || string.IsNullOrWhiteSpace(objective.Text))
+            return End(ExecutionStatus.Rejected, "A text or voice objective is required.", FailureKind.Validation);
+        if (imageReview != null && turnImageReview != null)
+            return End(ExecutionStatus.Rejected, "Host image review is unavailable.", FailureKind.ScopeOrPermission);
         lock (gate)
         {
             if (State != TaskState.Active || cancellation.IsCancellationRequested) return Stopped();
@@ -99,19 +150,26 @@ public sealed partial class ExecutionTask
             var exchanges = new List<AgentExchange>();
             var context = history.ToList();
             string currentObjective = objective.Text;
-            int failures = 0;
+            string? normalizedEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort.Trim();
+            int failures = 0, attemptedCalls = 0;
+            var ineffective = new HashSet<(string, string)>();
             for (int turn = 1; turn <= Math.Min(limits.MaxTurns, budget.MaxSteps); turn++)
             {
                 if (waitToContinue != null) await waitToContinue(token);
                 token.ThrowIfCancellationRequested();
                 AgentRequest Request() => new(currentObjective, context.ToArray(), available, exchanges.ToArray(),
-                    limits.MaxContextBytes, limits.MaxOutputBytes) { TaskId = imageReview == null ? Guid.Empty : Id };
+                    limits.MaxContextBytes, limits.MaxOutputBytes) { TaskId = Id, ReasoningEffort = normalizedEffort };
                 var request = Request();
                 // Trim whole older user/assistant pairs before the first request. Once the
                 // provider has seen a prefix, keep it and all tool/result pairs intact.
                 while (turn == 1 && context.Count >= 2 && Size(request) > limits.MaxContextBytes)
                 {
                     context.RemoveRange(0, 2);
+                    request = Request();
+                }
+                if (Size(request) > limits.MaxContextBytes * 3 / 4 &&
+                    CompactSupersededObservations(exchanges, () => Size(Request()) <= limits.MaxContextBytes * 3 / 4))
+                {
                     request = Request();
                 }
                 if (Size(request) > limits.MaxContextBytes)
@@ -138,13 +196,32 @@ public sealed partial class ExecutionTask
                         return End(approvalResult.Status, approvalResult.Message, approvalResult.Failure);
                     request = request with { Image = await imageReview.TakeAsync(request, token) };
                 }
+                else if (turnImageReview != null)
+                {
+                    var reviewedImage = await turnImageReview(request, token);
+                    if (reviewedImage != null)
+                        request = request with { Image = reviewedImage };
+                }
 
                 progress?.Report(new(turn, null));
                 AgentReply reply;
+                bool emittedDeltaThisTurn = false;
                 using (var network = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     network.CancelAfter(requestTimeout);
-                    try { reply = await provider.ContinueAsync(request, network.Token).WaitAsync(network.Token); }
+                    try
+                    {
+                        reply = provider is IStreamingAgentProvider streaming && onStreamDelta != null
+                            ? await streaming.ContinueStreamingAsync(request, delta =>
+                            {
+                                if (string.IsNullOrEmpty(delta.TextDelta)) return;
+                                emittedDeltaThisTurn = true;
+                                var stamped = delta with { Turn = turn };
+                                onStreamDelta(stamped);
+                                progress?.Report(new(turn, null) { StreamDelta = stamped.TextDelta });
+                            }, network.Token).WaitAsync(network.Token)
+                            : await provider.ContinueAsync(request, network.Token).WaitAsync(network.Token);
+                    }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested)
                     { return End(ExecutionStatus.TimedOut, "Provider request timed out.", FailureKind.Provider); }
                     catch (Exception ex) when (ex is HttpRequestException or IOException)
@@ -155,21 +232,29 @@ public sealed partial class ExecutionTask
                 token.ThrowIfCancellationRequested();
                 if (Size(reply) > limits.MaxOutputBytes)
                     return Exhausted("Provider output exceeded the task limit.");
+                if (onStreamDelta != null && !emittedDeltaThisTurn && !string.IsNullOrEmpty(reply.Text))
+                {
+                    var fallback = new ProviderTextDelta(reply.Text, IsReasoning: reply.Calls.Count > 0, Turn: turn);
+                    onStreamDelta(fallback);
+                    progress?.Report(new(turn, null) { StreamDelta = fallback.TextDelta });
+                }
                 if (reply.Calls.Count == 0)
                 {
                     if (string.IsNullOrWhiteSpace(reply.Text))
                         return End(ExecutionStatus.ProviderFailed, "Provider returned no final text or action.", FailureKind.Provider);
-                    if (results.Count == 0) return End(ExecutionStatus.ConversationalReply, "Text reply received.", reply: reply.Text);
+                    if (results.All(a => a.Result.Evidence is ClarificationEvidence))
+                        return End(ExecutionStatus.ConversationalReply, "Text reply received.", reply: reply.Text);
                     if (failures > 0)
                         return End(ExecutionStatus.CompletedWithFailures, "Task ended with failed or rejected actions. Review each outcome.",
                             results.Last(r => r.Result.Status != ExecutionStatus.Verified).Result.Failure, reply.Text);
-                    return End(ExecutionStatus.Verified, $"{results.Count} action(s) independently verified.", reply: reply.Text);
+                    int checkedActions = results.Count(a => a.Result.Evidence is not ClarificationEvidence);
+                    return End(ExecutionStatus.Verified, $"{checkedActions} action(s) independently verified.", reply: reply.Text);
                 }
                 if (available.Length == 0)
                     return End(ExecutionStatus.ProviderFailed, "The current task exposes no native tools.", FailureKind.Capability);
                 if (imageReview != null && reply.Calls.Count != 1)
                     return Exhausted("One reviewed image can ground at most one action.");
-                int modelActions = admittedActions - (imageReview == null ? 0 : turn) - (hostContextReview == null ? 0 : 1);
+                int modelActions = attemptedCalls;
                 if (reply.Calls.Count > limits.MaxActions - modelActions || reply.Calls.Count > budget.MaxSteps - claims.Count)
                     return Exhausted("The proposed batch exceeded the remaining action budget.");
                 if (reply.Calls.Any(c => string.IsNullOrWhiteSpace(c.Id) || c.Id.Length > 256 || claims.Contains(c.Id)) ||
@@ -178,26 +263,71 @@ public sealed partial class ExecutionTask
 
                 // Reserve room for the whole response and conservative bounded feedback
                 // before doing anything that would require a continuation.
-                if (Size(request) + Size(reply) + reply.Calls.Sum(call =>
-                        names.TryGetValue(call.Name, out var declaration) ? declaration.FeedbackBytes : 768) > limits.MaxContextBytes)
+                int reserve = Size(reply) + reply.Calls.Sum(call =>
+                    names.TryGetValue(call.Name, out var declaration) ? declaration.FeedbackBytes : 768);
+                if (Size(request) + reserve > limits.MaxContextBytes &&
+                    CompactSupersededObservations(exchanges, () => Size(Request()) + reserve <= limits.MaxContextBytes))
+                {
+                    request = Request() with { Image = request.Image };
+                }
+                if (Size(request) + reserve > limits.MaxContextBytes)
                     return Exhausted("Insufficient context to continue with the complete proposed batch.");
                 if (imageReview == null && turn >= Math.Min(limits.MaxTurns, budget.MaxSteps))
                     return Exhausted("No provider turns remain to return action results.");
 
+                if (reply.Calls.Count > 1 && reply.Calls.Any(call =>
+                    names.TryGetValue(call.Name, out var schema) && schema.RequiresExclusiveTurn))
+                {
+                    var rejection = new ToolResult(ExecutionStatus.Rejected,
+                        "A clarification must be requested by itself. No tools from this batch ran.", Failure: FailureKind.Validation);
+                    foreach (var call in reply.Calls)
+                    {
+                        claims.Add(call.Id);
+                        var action = new AgentAction(names.ContainsKey(call.Name) ? call.Name : "Unavailable tool", rejection);
+                        results.Add(action);
+                        progress?.Report(new(turn, null, action));
+                    }
+                    attemptedCalls += reply.Calls.Count;
+                    if (++failures >= limits.MaxFailures)
+                        return Exhausted("The model repeatedly combined clarification with other actions.");
+                    var retry = ToolFeedback.From(rejection) with
+                    {
+                        Summary = rejection.Message, Recovery = "ask_user_alone: request the clarification in a separate turn"
+                    };
+                    exchanges.Add(new(reply, Enumerable.Repeat(retry, reply.Calls.Count).ToArray()));
+                    continue;
+                }
+
                 if (!string.IsNullOrWhiteSpace(reply.Text))
                     progress?.Report(new(turn, reply.Text.Length > 800 ? reply.Text[..800] : reply.Text));
                 var feedback = new List<ToolFeedback>();
+                FailureKind? reobserveDesktop = null;
                 foreach (var call in reply.Calls)
                 {
+                    if (reobserveDesktop is { } reason)
+                    {
+                        // Keep a complete correlated result set for the provider, without dispatching stale proposals.
+                        claims.Add(call.Id);
+                        feedback.Add(ToolFeedback.From(new(ExecutionStatus.Rejected,
+                            "The earlier observation is no longer current.", Failure: reason)));
+                        continue;
+                    }
                     if (waitToContinue != null) await waitToContinue(token);
                     token.ThrowIfCancellationRequested();
+                    attemptedCalls++;
+                    if (ineffective.Contains((call.Name, call.Arguments)))
+                        return Exhausted("The model repeated an ineffective proposal without changing it.");
                     ToolResult result;
                     if (!names.ContainsKey(call.Name))
                     {
                         claims.Add(call.Id);
                         result = new(ExecutionStatus.Rejected, "Tool unavailable for this task.", Failure: FailureKind.Validation);
                     }
-                    else result = await DispatchAsync(call, token, fromAgent: true);
+                    else
+                    {
+                        progress?.Report(new(turn, null) { ActiveTool = call.Name });
+                        result = await DispatchAsync(call, token, fromAgent: true);
+                    }
                     var action = new AgentAction(names.ContainsKey(call.Name) ? call.Name : "Unavailable tool", result);
                     results.Add(action);
                     progress?.Report(new(turn, null, action));
@@ -213,12 +343,27 @@ public sealed partial class ExecutionTask
                         return End(result.Status, result.Message, result.Failure, reply.Text);
                     }
 
-                    if (result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
+                    if (result.Failure == FailureKind.DesktopFocusUnavailable)
+                        return End(result.Status, result.Message, result.Failure);
+                    if (result.Failure == FailureKind.DesktopFocusChanged)
+                    {
+                        reobserveDesktop = FailureKind.DesktopFocusChanged;
+                        ineffective.Add((call.Name, call.Arguments));
+                        feedback.Add(ToolFeedback.From(result));
+                        continue;
+                    }
+
+                    bool scrollBoundary = call.Name == "pointer.act" && result.Status == ExecutionStatus.Unverified &&
+                        result.PointerEffect is { Delivery: PointerDelivery.Submitted, Outcome: PointerEffectOutcome.Boundary };
+                    if (!scrollBoundary && result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
                         return End(result.Status, result.Message, result.Failure);
                     if (token.IsCancellationRequested) return Stopped();
                     if (result.Status != ExecutionStatus.Verified && ++failures >= limits.MaxFailures)
                         return Exhausted("Failure budget reached. KYNOVELT stopped further actions.");
-                    feedback.Add(ToolFeedback.From(result));
+                    if (scrollBoundary) reobserveDesktop = FailureKind.Validation;
+                    if (scrollBoundary || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
+                    names.TryGetValue(call.Name, out var callSchema);
+                    feedback.Add(ToolFeedback.From(result, callSchema));
                 }
                 if (imageReview == null) exchanges.Add(new(reply, feedback.AsReadOnly()));
             }
@@ -227,7 +372,7 @@ public sealed partial class ExecutionTask
         catch (OperationCanceledException) { return Stopped(); }
         catch (AgentLimitException ex) { return Exhausted(ex.Message); }
         catch (ProviderFailure ex) { return End(ExecutionStatus.ProviderFailed, ex.Message, ex.Kind); }
-        catch (RejectedRequest ex) { return End(ExecutionStatus.Rejected, ex.Message, FailureKind.Validation); }
+        catch (RejectedRequest ex) { return End(ExecutionStatus.Rejected, ex.Message, ex.Failure); }
         finally
         {
             lock (gate)
@@ -236,6 +381,52 @@ public sealed partial class ExecutionTask
                 if (State == TaskState.Active) state = TaskState.Completed;
             }
         }
+    }
+
+    private const string SupersededObservationJson = """{"superseded":true}""";
+
+    private static bool CompactSupersededObservations(List<AgentExchange> exchanges, Func<bool> withinBudget)
+    {
+        if (exchanges.Count == 0) return false;
+        (int Exchange, int Call)? latestList = null;
+        (int Exchange, int Call)? latestUi = null;
+        for (int ei = 0; ei < exchanges.Count; ei++)
+        {
+            var exchange = exchanges[ei];
+            int count = Math.Min(exchange.Reply.Calls.Count, exchange.Results.Count);
+            for (int ci = 0; ci < count; ci++)
+            {
+                if (!exchange.Results[ci].Verified) continue;
+                string name = exchange.Reply.Calls[ci].Name;
+                if (name == "window.list") latestList = (ei, ci);
+                else if (name is "window.observe" or "ui.tree" or "screen.observe") latestUi = (ei, ci);
+            }
+        }
+
+        bool changed = false;
+        for (int ei = 0; ei < exchanges.Count; ei++)
+        {
+            var exchange = exchanges[ei];
+            int count = Math.Min(exchange.Reply.Calls.Count, exchange.Results.Count);
+            for (int ci = 0; ci < count; ci++)
+            {
+                var result = exchange.Results[ci];
+                if (!result.Verified || string.IsNullOrEmpty(result.Data) || result.Data == SupersededObservationJson) continue;
+                string name = exchange.Reply.Calls[ci].Name;
+                bool superseded = (name == "window.list" && latestList is { } l && (ei, ci) != l) ||
+                                  (name is "window.observe" or "ui.tree" or "screen.observe" && latestUi is { } u && (ei, ci) != u);
+                if (!superseded) continue;
+                if (System.Text.Encoding.UTF8.GetByteCount(result.Data) <= System.Text.Encoding.UTF8.GetByteCount(SupersededObservationJson))
+                    continue;
+                var updatedResults = exchange.Results.ToArray();
+                updatedResults[ci] = result with { Data = SupersededObservationJson };
+                exchange = exchange with { Results = Array.AsReadOnly(updatedResults) };
+                exchanges[ei] = exchange;
+                changed = true;
+                if (withinBudget()) return true;
+            }
+        }
+        return changed;
     }
 
     private static int Size<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value).Length;

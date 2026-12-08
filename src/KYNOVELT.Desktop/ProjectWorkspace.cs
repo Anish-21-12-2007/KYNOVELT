@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.IO;
 using System.Text;
 using KYNOVELT.Core;
@@ -6,6 +8,19 @@ using KYNOVELT.Storage;
 using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
+
+internal sealed class ProjectRows<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IEnumerable<T> values)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        foreach (var value in values) Items.Add(value);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+}
 
 internal sealed partial class WorkspaceViewModel
 {
@@ -36,11 +51,12 @@ internal sealed partial class WorkspaceViewModel
     private string newProjectFolderName = "";
     private string newProjectTemplate = "DotNet";
     private string activeProjectTab = "Explorer";
+    private bool deferProjectSnapshot;
 
-    public ObservableCollection<ProjectTreeNode> ProjectTreeItems { get; } = [];
-    public ObservableCollection<ProjectIndexedFile> ProjectFiles { get; } = [];
+    public ProjectRows<ProjectTreeNode> ProjectTreeItems { get; } = [];
+    public ProjectRows<ProjectIndexedFile> ProjectFiles { get; } = [];
     public ObservableCollection<ProjectTextMatch> ProjectSearchResults { get; } = [];
-    public ObservableCollection<ProjectContextSelectionItem> ProjectContextSelections { get; } = [];
+    public ProjectRows<ProjectContextSelectionItem> ProjectContextSelections { get; } = [];
     public ObservableCollection<ProjectChangeRecord> ProjectChanges { get; } = [];
 
     public IReadOnlyList<string> ProjectTemplates { get; } = ["DotNet", "Python", "JavaScript", "Generic"];
@@ -339,9 +355,10 @@ internal sealed partial class WorkspaceViewModel
         if (workspaceChanged)
         {
             lastProjectWorkspace = activeWorkspace;
+            ClearEditorWorkspace();
             ResetProjectContextConsent();
             ClearProjectInspectionData();
-            if (activeWorkspace != null)
+            if (!deferProjectSnapshot && activeWorkspace != null)
                 LoadProjectSnapshotCore(activeWorkspace);
         }
     }
@@ -367,23 +384,30 @@ internal sealed partial class WorkspaceViewModel
         NotifyProjectMetadata();
     }
 
-    internal bool OpenProjectFolder(string path, bool writable)
+    internal bool OpenProjectFolder(string path, bool writable) => GrantProjectFolder(path, writable) &&
+        PublishOpenedProject(ActiveWorkspace!);
+
+    private bool GrantProjectFolder(string path, bool writable)
     {
         ui.VerifyAccess();
         if (!Editable || stopped || string.IsNullOrWhiteSpace(path)) return false;
 
-        if (!GrantWorkspace(path, writable))
+        deferProjectSnapshot = true;
+        try
         {
-            ProjectNotice = WorkspaceNotice;
-            return false;
+            if (!GrantWorkspace(path, writable))
+            {
+                ProjectNotice = WorkspaceNotice;
+                return false;
+            }
         }
-
-        var scope = ActiveWorkspace!;
-        lastProjectWorkspace = scope;
-        ResetProjectContextConsent();
-        ClearProjectInspectionData();
+        finally { deferProjectSnapshot = false; }
         ProjectNotice = "";
+        return true;
+    }
 
+    private bool PublishOpenedProject(AuthorizedWorkspace scope)
+    {
         if (!LoadProjectSnapshotCore(scope))
             return false;
 
@@ -396,9 +420,18 @@ internal sealed partial class WorkspaceViewModel
 
     internal async Task<bool> OpenProjectFolderAsync(string path, bool writable)
     {
-        if (!OpenProjectFolder(path, writable))
+        if (!GrantProjectFolder(path, writable))
             return false;
 
+        bool opened = false;
+        await RunProjectInspectionAsync("Opening project", async (scope, token) =>
+        {
+            var (detection, index, tree) = await Task.Run(() => ReadProjectSnapshot(scope, token), token);
+            PublishProjectSnapshot(scope, detection, index, tree);
+            UpsertRecentProject(scope, detection);
+            opened = true;
+        });
+        if (!opened) return false;
         await RefreshProjectGitAsync();
         return true;
     }
@@ -410,14 +443,8 @@ internal sealed partial class WorkspaceViewModel
         return OpenProjectFolder(item.RootPath, writable);
     }
 
-    internal async Task<bool> OpenRecentProjectAsync(SavedProject? item, bool writable)
-    {
-        if (!OpenRecentProject(item, writable))
-            return false;
-
-        await RefreshProjectGitAsync();
-        return true;
-    }
+    internal Task<bool> OpenRecentProjectAsync(SavedProject? item, bool writable) =>
+        item == null ? Task.FromResult(false) : OpenProjectFolderAsync(item.RootPath, writable);
 
     internal bool CreateStarterProjectUnderWorkspace(string folderName, string templateKind)
     {
@@ -455,49 +482,27 @@ internal sealed partial class WorkspaceViewModel
         Refresh();
     }
 
+    internal Task RefreshProjectWorkspaceAsync() => RunProjectInspectionAsync("Refreshing project", async (scope, token) =>
+    {
+        var (detection, index, tree) = await Task.Run(() => ReadProjectSnapshot(scope, token), token);
+        PublishProjectSnapshot(scope, detection, index, tree);
+    });
+
+    private static (ProjectDetectionResult Detection, ProjectIndexSnapshot Index, IReadOnlyList<ProjectTreeNode> Tree)
+        ReadProjectSnapshot(AuthorizedWorkspace scope, CancellationToken token = default)
+    {
+        var detection = ProjectDetector.Detect(scope, token);
+        var index = ProjectIndexer.BuildIndex(scope, token);
+        token.ThrowIfCancellationRequested();
+        return (detection, index, ProjectIndexer.BuildTree(index));
+    }
+
     private bool LoadProjectSnapshotCore(AuthorizedWorkspace scope)
     {
         try
         {
-            var detection = ProjectDetector.Detect(scope);
-            var index = ProjectIndexer.BuildIndex(scope);
-            var tree = ProjectIndexer.BuildTree(index);
-
-            CurrentProjectDetection = detection;
-            currentProjectIndex = index;
-            CurrentProjectContext = new ProjectContextBuilder(scope, detection, ContainsSessionSecret);
-
-            string? previousFile = selectedProjectFile?.RelativePath;
-            var previousSelectedContexts = ProjectContextSelections
-                .Where(s => s.IsSelected)
-                .Select(s => s.RelativePath)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            ProjectTreeItems.Clear();
-            foreach (var node in tree)
-                ProjectTreeItems.Add(node);
-
-            ProjectFiles.Clear();
-            ProjectContextSelections.Clear();
-            foreach (var file in index.Files)
-            {
-                ProjectFiles.Add(file);
-                if (file.IsTextCandidate)
-                {
-                    bool secret = IsSecretFileName(file.RelativePath);
-                    var item = new ProjectContextSelectionItem(file, secret, NotifyProjectContextLabels);
-                    if (!secret && previousSelectedContexts.Contains(file.RelativePath))
-                        item.IsSelected = true;
-                    ProjectContextSelections.Add(item);
-                }
-            }
-
-            SelectedProjectFile = previousFile != null
-                ? ProjectFiles.FirstOrDefault(f => f.RelativePath.Equals(previousFile, StringComparison.OrdinalIgnoreCase))
-                : null;
-
-            RefreshProjectChanges();
-            NotifyProjectMetadata();
+            var (detection, index, tree) = ReadProjectSnapshot(scope);
+            PublishProjectSnapshot(scope, detection, index, tree);
             return true;
         }
         catch (Exception ex) when (ex is RejectedRequest or IOException or UnauthorizedAccessException)
@@ -505,6 +510,32 @@ internal sealed partial class WorkspaceViewModel
             ProjectNotice = ex is RejectedRequest ? ex.Message : "Could not inspect the selected project workspace.";
             return false;
         }
+    }
+
+    private void PublishProjectSnapshot(AuthorizedWorkspace scope, ProjectDetectionResult detection, ProjectIndexSnapshot index,
+        IReadOnlyList<ProjectTreeNode> tree)
+    {
+        CurrentProjectDetection = detection;
+        currentProjectIndex = index;
+        CurrentProjectContext = new ProjectContextBuilder(scope, detection, ContainsSessionSecret);
+
+        string? previousFile = selectedProjectFile?.RelativePath;
+        var prior = ProjectContextSelections.Where(item => item.IsSelected)
+            .ToDictionary(item => item.RelativePath, StringComparer.OrdinalIgnoreCase);
+        ProjectTreeItems.ReplaceAll(tree);
+        ProjectFiles.ReplaceAll(index.Files);
+        var context = index.Files.Where(file => file.IsTextCandidate).Select(file =>
+        {
+            var item = new ProjectContextSelectionItem(file, IsSecretFileName(file.RelativePath), NotifyProjectContextLabels);
+            if (item.CanSelect && prior.TryGetValue(file.RelativePath, out var selected))
+                item.RestoreSelection(selected.StartLine, selected.EndLine);
+            return item;
+        });
+        ProjectContextSelections.ReplaceAll(context);
+        SelectedProjectFile = previousFile == null ? null :
+            ProjectFiles.FirstOrDefault(file => file.RelativePath.Equals(previousFile, StringComparison.OrdinalIgnoreCase));
+        RefreshProjectChanges();
+        NotifyProjectMetadata();
     }
 
     internal Task PreviewProjectFileAsync(string relativePath, int startLine = 1, int lineCount = 200)

@@ -19,7 +19,7 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
     private int pendingTurns;
     private int turns;
     private TaskState state = TaskState.Active;
-    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Id { get; }
     public DateTimeOffset Deadline { get; }
     public IReadOnlyList<ExecutionEvent> Events { get { lock (gate) return events.ToArray(); } }
     public TaskState State
@@ -28,11 +28,12 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
     }
 
     public ExecutionTask(IToolRegistry tools, IActionPolicy policy, IApprovalChannel approval,
-        ExecutionBudget budget, TimeProvider? clock = null)
+        ExecutionBudget budget, TimeProvider? clock = null, Guid? taskId = null)
     {
         if (budget.MaxSteps is < 1 or > 10000 || budget.Duration <= TimeSpan.Zero || budget.Duration > TimeSpan.FromDays(1) ||
             budget.ApprovalWindow <= TimeSpan.Zero || budget.ApprovalWindow > TimeSpan.FromDays(1))
             throw new ArgumentOutOfRangeException(nameof(budget));
+        Id = taskId ?? Guid.NewGuid();
         this.tools = tools;
         this.policy = policy;
         this.approval = approval;
@@ -162,7 +163,6 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
                 Transition(id, ActionState.Approved);
                 run.Token.ThrowIfCancellationRequested();
                 Transition(id, ActionState.Running);
-                admittedActions++;
                 running = true;
             }
             var result = await tool.ExecuteAsync(details, new(new(Id, id), Deadline, run.Token));
@@ -171,7 +171,8 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
                 return Finish(ActionState.Verified, result);
             // A trusted tool can explicitly report that its final identity or cancellation check
             // blocked the effect. Thrown failures after dispatch still leave the effect uncertain.
-            if (result.Status == ExecutionStatus.Rejected && result.Failure is FailureKind.Validation or FailureKind.ScopeOrPermission)
+            if (result.Status == ExecutionStatus.Rejected && result.Failure is FailureKind.Validation or FailureKind.ScopeOrPermission or
+                FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable)
                 return Finish(ActionState.Failed, result);
             if (result.Status == ExecutionStatus.Cancelled && result.Failure == FailureKind.Cancelled)
                 return Finish(ActionState.Cancelled, result);
@@ -179,7 +180,11 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
                 return Finish(ActionState.Failed, result with { Failure = FailureKind.Execution });
             return Finish(ActionState.Unverified, new(ExecutionStatus.Unverified,
                 result.Status == ExecutionStatus.Unverified ? result.Message : "Independent verification evidence is missing.",
-                Failure: FailureKind.Verification));
+                Failure: FailureKind.Verification)
+            {
+                PointerEffect = result.Status == ExecutionStatus.Unverified && tool.Schema.Name == "pointer.act"
+                    ? result.PointerEffect : null
+            });
         }
         catch (OperationCanceledException)
         {
@@ -190,7 +195,7 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
         catch (RejectedRequest ex)
         {
             if (fromAgent && running) return Finish(ActionState.Unverified, Interrupted());
-            return Finish(ActionState.Failed, new(ExecutionStatus.Rejected, ex.Message, Failure: FailureKind.Validation));
+            return Finish(ActionState.Failed, new(ExecutionStatus.Rejected, ex.Message, Failure: ex.Failure));
         }
         catch (System.Text.Json.JsonException) when (!running)
         {

@@ -66,7 +66,8 @@ internal sealed class ChatGptRegistration : Observable
 internal sealed class ChatGptConnection(ChatGptRegistration registration, ChatGptModel model,
     ChatGptPlanClient client,
     Func<Func<ChatGptTokens, CancellationToken, Task<AgentReply>>, CancellationToken, Task<AgentReply>> execute,
-    Func<ChatGptStatus, ChatGptFailure?, Task> setStatus) : IDesktopConnection, IAgentProvider
+    Func<ChatGptStatus, ChatGptFailure?, Task> setStatus,
+    ImageRoute? imageRoute = null) : IDesktopConnection, IStreamingAgentProvider
 {
     public bool CanGenerate => registration.CanGenerate;
     public bool IsFor(ChatGptRegistration other) => ReferenceEquals(registration, other);
@@ -89,7 +90,10 @@ internal sealed class ChatGptConnection(ChatGptRegistration registration, ChatGp
     }
 
     public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken token) =>
-        ExecuteAsync((tokens, ct) => client.ContinueAsync(tokens, model, request, ct), token);
+        ExecuteAsync((tokens, ct) => client.ContinueAsync(tokens, model, request, imageRoute, ct), token);
+
+    public Task<AgentReply> ContinueStreamingAsync(AgentRequest request, Action<ProviderTextDelta> onDelta, CancellationToken token) =>
+        ExecuteAsync((tokens, ct) => client.ContinueStreamingAsync(tokens, model, request, onDelta, imageRoute, ct), token);
 
     private async Task<AgentReply> ExecuteAsync(Func<ChatGptTokens, CancellationToken, Task<AgentReply>> action,
         CancellationToken token)

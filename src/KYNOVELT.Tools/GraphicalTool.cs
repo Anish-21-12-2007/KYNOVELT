@@ -14,9 +14,11 @@ internal sealed record UiNode(string Id, string Name, string Role, string Runtim
 
 internal sealed record UiObservation(string Reference, UiNode Node);
 internal sealed record UiReadback(string Summary, string Method, bool Matched);
-internal sealed record UiCaptureGeometry(UiWindow Window, int ClientX, int ClientY, int Width, int Height);
+internal sealed record UiCaptureGeometry(UiWindow Window, int ClientX, int ClientY, int Width, int Height,
+    long MonitorHandle = 0, int MonitorLeft = 0, int MonitorTop = 0, int MonitorRight = 0, int MonitorBottom = 0);
 internal sealed record UiPixels(int Width, int Height, int Dpi, byte[] Bgr32, UiCaptureGeometry? Geometry = null);
-internal sealed record UiVisualState(Guid SnapshotId, DateTimeOffset CapturedAt, UiCaptureGeometry Geometry, IReadOnlyList<UiObservation> Controls);
+internal sealed record UiVisualState(Guid SnapshotId, DateTimeOffset CapturedAt, UiCaptureGeometry Geometry,
+    IReadOnlyList<UiObservation> Controls, string? MaskedPixelHash = null, FrameTransform? Transform = null);
 internal sealed record UiVisualCapture(UiPixels Pixels, UiVisualState State);
 internal sealed record UiEvidence(string Target, string Checked, int ProcessId, string Control, string Outcome)
     : VerificationEvidence(Checked, Target);
@@ -38,7 +40,7 @@ internal sealed class GraphicalWorker
     {
         token.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref running, 1, 0) != 0)
-            throw new RejectedRequest("The graphical worker is still occupied. Close the practice window if it is unresponsive.");
+            throw new RejectedRequest("The graphical worker is still occupied. Wait for Windows to finish the previous operation.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         var workerToken = deadline.Token;
@@ -74,12 +76,13 @@ internal sealed class GraphicalWorker
     }
 }
 
-internal sealed class GraphicalSession(UiWindow window, IGraphicalTarget target, GraphicalWorker worker)
+internal sealed class GraphicalSession(UiWindow window, IGraphicalTarget target, GraphicalWorker worker, bool desktopWindow = false)
 {
     private readonly object gate = new();
     private readonly CancellationTokenSource revoked = new();
     private IReadOnlyList<UiObservation> observations = [];
     internal UiWindow Window { get; } = window;
+    internal bool DesktopWindow => desktopWindow;
     internal string Scope { get; } = $"ui://{Guid.NewGuid():N}";
     internal bool Revoked => revoked.IsCancellationRequested;
 
@@ -146,7 +149,8 @@ internal sealed class GraphicalSession(UiWindow window, IGraphicalTarget target,
             if (!prior.SequenceEqual(current) || pixels.Geometry == null || pixels.Geometry != target.CaptureGeometry(Window))
                 throw new RejectedRequest("The target changed while capturing the visual observation.");
             var references = Array.AsReadOnly(current.Select(n => new UiObservation(Guid.NewGuid().ToString("N"), n)).ToArray());
-            return new UiVisualCapture(pixels, new(Guid.NewGuid(), capturedAt, pixels.Geometry, references));
+            var hash = desktopWindow ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels.Bgr32)) : null;
+            return new UiVisualCapture(pixels, new(Guid.NewGuid(), capturedAt, pixels.Geometry, references, hash));
         }, linked.Token).ConfigureAwait(false);
         lock (gate)
         {
@@ -170,6 +174,16 @@ internal sealed class GraphicalSession(UiWindow window, IGraphicalTarget target,
                 !target.Inspect(Window, ct).SequenceEqual(state.Controls.Select(o => o.Node)) ||
                 target.CaptureGeometry(Window) != state.Geometry)
                 throw new RejectedRequest("The observed window geometry or control state changed. Capture a fresh image.");
+            if (desktopWindow)
+            {
+                var fresh = target.Capture(Window,ct);
+                try
+                {
+                    if (fresh.Geometry != state.Geometry || Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(fresh.Bgr32)) != state.MaskedPixelHash)
+                        throw new RejectedRequest("The visible window content changed after image review.");
+                }
+                finally { Array.Clear(fresh.Bgr32); }
+            }
             return true;
         }, linked.Token).ConfigureAwait(false);
         linked.Token.ThrowIfCancellationRequested();
@@ -195,10 +209,14 @@ internal sealed class GraphicalTool(GraphicalSession session, ToolSchema schema,
             FeedbackBytes: 6144, AllowRepeatedExecution: repeat);
 
     internal static RegisteredTools Register(GraphicalSession session, Func<string, bool>? knownSecret = null) =>
-        new(Catalog.Select(entry => (entry.Schema, (Func<ITool>)(() => new GraphicalTool(session, entry.Schema, entry.Effect, knownSecret ?? (_ => false))))).ToArray());
+        new(Catalog.Where(entry => !session.DesktopWindow || entry.Effect is UiEffect.Toggle or UiEffect.Select or UiEffect.Scroll)
+            .Select(entry => {
+                var selected = session.DesktopWindow ? entry.Schema with { Description = $"Apply the observed {entry.Effect} pattern to a reviewed enrolled-window control." } : entry.Schema;
+                return (selected, (Func<ITool>)(() => new GraphicalTool(session, selected, entry.Effect, knownSecret ?? (_ => false))));
+            }).ToArray());
 
     public ToolSchema Schema => schema;
-    public Risk Risk => effect == UiEffect.Observe ? Risk.Routine : Risk.Sensitive;
+    public Risk Risk => session.DesktopWindow ? Risk.HighImpact : effect == UiEffect.Observe ? Risk.Routine : Risk.Sensitive;
 
     public ActionDetails Validate(string arguments)
     {
@@ -252,7 +270,8 @@ internal sealed class GraphicalTool(GraphicalSession session, ToolSchema schema,
             UiEffect.Scroll => $"Vertical scroll at approximately {position}%",
             _ => "Bounded accessibility metadata returned without text values or pixels"
         };
-        string preview = $"Application  KYNOVELT practice window\nControl  {control}\nExpected result  {expected}\n" +
+        string application = session.DesktopWindow ? window.Title : "KYNOVELT practice window";
+        string preview = $"Application  {application}\nControl  {control}\nExpected result  {expected}\n" +
             $"Observed state  {observation?.Node.DisplayState ?? "Window metadata"}\nWindow  {window.Title} · HWND 0x{window.Handle:X}\n" +
             $"Process  PID {window.ProcessId} · started {window.CreatedUtc:O}\nExecutable  {window.ImagePath}\n" +
             $"Class  {window.ClassName}\nScope  {session.Scope}";

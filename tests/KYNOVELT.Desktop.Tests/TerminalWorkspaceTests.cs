@@ -17,7 +17,9 @@ public partial class WorkspaceTests
 {
     private sealed class TerminalFixtureScope : IDisposable
     {
-        private readonly string container = Directory.CreateTempSubdirectory("KYNOVELT-desktop-terminal-").FullName;
+        // The random suffix from CreateTempSubdirectory can look like a protected extension such as .key.
+        private readonly string container = Directory.CreateDirectory(
+            Path.Combine(Path.GetTempPath(), $"KYNOVELT-desktop-terminal-{Guid.NewGuid():N}")).FullName;
 
         public string WorkspaceRoot { get; }
         public string FixtureExePath { get; }
@@ -260,7 +262,7 @@ public partial class WorkspaceTests
         Assert.Contains("Desktop terminal proof", tracked.Stdout);
         Assert.Same(tracked, vm.SelectedProcess);
         Assert.Equal("0", vm.SelectedProcessExitCodeText);
-        Assert.Equal("Confined in session Job Object", vm.SelectedProcessJobStatus);
+        Assert.Equal("In session Job Object (lifecycle only)", vm.SelectedProcessJobStatus);
     });
 
     [Fact]

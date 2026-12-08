@@ -1,15 +1,18 @@
 <UserControl x:Class="KYNOVELT.Desktop.InspectorView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Padding="16,20">
+    <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0" Padding="14,14">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="0,0,6,0">
+            <StackPanel Margin="0,0,4,0">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Glyph}" Text="" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
-                    <TextBlock Text="Execution inspector" FontWeight="SemiBold" FontSize="15" />
+                    <StackPanel>
+                        <TextBlock Text="EXECUTION INSPECTOR" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="Verification &amp; Approvals" FontWeight="SemiBold" FontSize="14" />
+                    </StackPanel>
                 </StackPanel>
-                <Border Height="1" Background="{DynamicResource Line}" Margin="0,16,0,16" />
+                <Border Height="1" Background="{DynamicResource Line}" Margin="0,10,0,12" />
                 <StackPanel Visibility="{Binding NoRun,Converter={StaticResource Visible}}">
                     <TextBlock Text="TASK ACTIVITY" Style="{StaticResource Label}" FontSize="10" />
-                    <Border Background="{DynamicResource Subtle}" CornerRadius="4" Padding="12,13" Margin="0,9,0,0">
+                    <Border Style="{StaticResource HudCard}" Margin="0,8,0,0">
                         <StackPanel>
                             <TextBlock Text="No active task" FontWeight="SemiBold" />
                             <TextBlock Text="Action reviews and verified results appear here." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12" />
@@ -17,41 +20,71 @@
                     </Border>
                 </StackPanel>
                 <StackPanel Visibility="{Binding HasRun,Converter={StaticResource Visible}}">
-                    <TextBlock Text="TASK" Style="{StaticResource Label}" />
-                    <TextBlock Text="{Binding Inspected.Title}" TextWrapping="Wrap" Margin="0,4" />
-                    <TextBlock Text="{Binding Inspected.DisplayState}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                    <TextBlock Text="TASK" Style="{StaticResource HudHeaderTag}" />
+                    <TextBlock Text="{Binding Inspected.Title}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4" />
+                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource Accent}" HorizontalAlignment="Left" Margin="0,0,0,4">
+                        <TextBlock Text="{Binding Inspected.DisplayState}" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource Accent}" />
+                    </Border>
+                    <TextBlock Text="{Binding Inspected.Plan}" Visibility="{Binding Inspected.HasPlan,Converter={StaticResource Visible}}" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,4,0,4" AutomationProperties.Name="Local action plan" />
                     <TextBlock Text="{Binding Inspected.Progress}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Inspected.Id}" FontFamily="Consolas" FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,8" />
-                    <StackPanel Visibility="{Binding CanReview,Converter={StaticResource Visible}}" Margin="0,8,0,8">
-                        <TextBlock Text="Review this exact action" FontWeight="SemiBold" />
-                        <StackPanel Visibility="{Binding IsReviewingVisionImage,Converter={StaticResource Visible}}" Margin="0,4,0,3">
-                            <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" />
-                            <Image Source="{Binding VisionImagePreview}" MaxHeight="154" Stretch="Uniform" HorizontalAlignment="Left"
-                                   Margin="0,4,0,0" AutomationProperties.Name="Exact image proposed for external sharing" />
-                            <Button Content="View full reviewed image" Style="{StaticResource Action}" Click="OpenImagePreview"
-                                    HorizontalAlignment="Left" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ForegroundAttention}" Visibility="{Binding HasForegroundAttention,Converter={StaticResource Visible}}"
+                               Foreground="{DynamicResource Accent}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8,0,8" />
+                    <Border Visibility="{Binding AwaitingClarification,Converter={StaticResource Visible}}"
+                            BorderBrush="{DynamicResource Accent}" BorderThickness="1" Background="{DynamicResource Subtle}"
+                            CornerRadius="8" Padding="12" Margin="0,8,0,8">
+                        <StackPanel>
+                            <TextBlock Text="Waiting for your answer" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Text="{Binding ClarificationPrompt}" TextWrapping="Wrap" Margin="0,7,0,7"
+                                       Typography.StandardLigatures="False" AutomationProperties.Name="Model question" />
+                            <TextBox Text="{Binding ClarificationDraft,UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Answer to model question" MaxLength="600" MinHeight="58" MaxHeight="150"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+                            <TextBlock Text="{Binding ClarificationDestination}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                                       Margin="0,5,0,0" FontSize="11" AutomationProperties.Name="Answer destination" />
+                            <TextBlock Text="{Binding ClarificationNotice}" TextWrapping="Wrap" Foreground="{DynamicResource Alert}"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button Content="Send answer" Tag="{Binding Pending}" Click="SendAnswer" Style="{StaticResource Primary}"
+                                        IsEnabled="{Binding CanSendClarification}" Margin="0,0,6,4" />
+                                <Button Content="End task" Tag="{Binding Pending}" Click="Deny" Style="{StaticResource Action}" Margin="0,0,0,4" />
+                            </WrapPanel>
                         </StackPanel>
-                        <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" AutomationProperties.Name="Exact action details"
-                                 IsReadOnly="True" TextWrapping="Wrap" MaxHeight="125" VerticalScrollBarVisibility="Auto"
-                                 Padding="0" Margin="0,4,0,0" Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
-                        <WrapPanel Margin="0,6,0,0">
-                            <Button x:Name="ApproveButton" Content="{Binding ReviewApprovalLabel}" Tag="{Binding Pending}" Style="{StaticResource Primary}" Click="Approve" />
-                            <Button x:Name="DenyButton" Content="Deny" Tag="{Binding Pending}" Style="{StaticResource Action}" Margin="6,0,0,0" Click="Deny" />
-                        </WrapPanel>
-                    </StackPanel>
+                    </Border>
+                    <Border Visibility="{Binding ShowActionReview,Converter={StaticResource Visible}}" Style="{StaticResource HudGlowCard}" Margin="0,8,0,8">
+                        <StackPanel>
+                            <TextBlock Text="Review this exact action" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                            <StackPanel Visibility="{Binding IsReviewingVisionImage,Converter={StaticResource Visible}}" Margin="0,4,0,3">
+                                <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" />
+                                <Image Source="{Binding VisionImagePreview}" MaxHeight="154" Stretch="Uniform" HorizontalAlignment="Left"
+                                       Margin="0,4,0,0" AutomationProperties.Name="Exact image proposed for external sharing" />
+                                <Button Content="View full reviewed image" Style="{StaticResource Action}" Click="OpenImagePreview"
+                                        HorizontalAlignment="Left" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" AutomationProperties.Name="Exact action details"
+                                     IsReadOnly="True" TextWrapping="Wrap" MaxHeight="185" VerticalScrollBarVisibility="Auto"
+                                     Padding="0" Margin="0,4,0,0" Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <Button x:Name="ApproveButton" Content="{Binding ReviewApprovalLabel}" Tag="{Binding Pending}" Style="{StaticResource Primary}" Click="Approve" />
+                                <Button x:Name="DenyButton" Content="Deny" Tag="{Binding Pending}" Style="{StaticResource HudDangerButton}" Margin="6,0,0,0" Click="Deny" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
                     <StackPanel Visibility="{Binding HasVisionReply,Converter={StaticResource Visible}}" Margin="0,5,0,0">
                         <TextBlock Text="Visual response" FontWeight="SemiBold" />
                         <TextBox Text="{Binding VisionReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="128"
                                  VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Visual analysis response" />
                     </StackPanel>
-                    <TextBlock Text="{Binding Inspected.Detail}" TextWrapping="Wrap" Margin="0,12,0,4" />
+                    <TextBlock Text="{Binding Inspected.Detail}" TextWrapping="Wrap" Margin="0,8,0,4" />
                     <ItemsControl ItemsSource="{Binding Inspected.Steps}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{DynamicResource Subtle}" CornerRadius="4" Padding="8" Margin="0,4,0,2">
+                                <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,4,0,2">
                                     <StackPanel>
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{Binding State}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding State}" Foreground="{DynamicResource Accent}" FontSize="11" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding Target}" TextWrapping="Wrap" FontSize="11" />
                                         <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="11" />
                                         <Expander Header="Action details">
@@ -85,7 +118,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="EVENTS" Style="{StaticResource Label}" FontSize="10" Margin="0,16,0,6" />
+                    <TextBlock Text="EVENTS" Style="{StaticResource HudHeaderTag}" Margin="0,14,0,6" />
                     <ItemsControl ItemsSource="{Binding Inspected.Events}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
