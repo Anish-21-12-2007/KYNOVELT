@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.0.1 candidate
+## v2.0.1 — 9 December 2026 (Windows x64 prerelease)
 
 - Debug and Release built without warnings or errors. All 892 distinct tests passed across the default desktop and the separately authorized Administrator check. See the [verification record](docs/VERIFICATION_v2.0.1.md).
 - Native tests require a quiet input handoff and independently verify the occluding window. Unconfirmed pointer arrival and discarded UI Automation observations now give more specific, non-sensitive reasons.

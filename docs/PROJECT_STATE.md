@@ -1,14 +1,14 @@
 # Project state
 
-The public Windows x64 distribution is the [v2.0.0 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.0). Its [verification record](V2_VERIFICATION.md) describes the tagged binaries, not later changes on main. See the [release notes](RELEASE_NOTES_v2.0.0.md) and the [README](../README.md) for installation, account setup and limitations.
+The public Windows x64 distribution is the [v2.0.1 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.1). See the [release notes](RELEASE_NOTES_v2.0.1.md) and the [README](../README.md) for installation, account setup and limitations. The [v2.0.0 tag, ZIP and verification record](V2_VERIFICATION.md) are unchanged.
 
-## Current v2.0.1 candidate
+## v2.0.1 verification
 
-All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). Portable-package verification is separate. See the [candidate release notes](RELEASE_NOTES_v2.0.1.md).
+All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.
 
 ## Earlier post-tag investigation, 8 December 2026
 
-This local candidate keeps the tagged production sources unchanged. A separate build directory contained 429 verified solution, source, test and script inputs, with no reference repositories, local Git history, user profile data or previous project outputs copied in. The .NET 10.0.404 SDK restored all 14 projects using the installed package cache. Debug and Release each built with zero warnings and errors. The four Release suites ran serially, with the Windows thread and input desktop both named Default. The real Calculator case was enabled on a fresh scratch instance.
+This earlier investigation kept the v2.0.0 production sources unchanged. A separate build directory contained 429 verified solution, source, test and script inputs, with no reference repositories, local Git history, user profile data or previous project outputs copied in. The .NET 10.0.404 SDK restored all 14 projects using the installed package cache. Debug and Release each built with zero warnings and errors. The four Release suites ran serially, with the Windows thread and input desktop both named Default. The real Calculator case was enabled on a fresh scratch instance.
 
 | Release test suite | Passed | Failed | Skipped |
 | --- | ---: | ---: | ---: |

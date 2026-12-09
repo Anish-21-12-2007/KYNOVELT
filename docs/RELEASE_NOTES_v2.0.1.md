@@ -1,6 +1,6 @@
 # KYNOVELT v2.0.1
 
-**Windows x64 maintenance candidate.** [All 892 distinct tests passed](VERIFICATION_v2.0.1.md), including the separately elevated symbolic-link check on the matching assembly. Package verification and publication are separate steps.
+**Windows x64 prerelease · 9 December 2026.** [All 892 distinct tests passed](VERIFICATION_v2.0.1.md), including the separately elevated symbolic-link check on the matching assembly.
 
 This Windows x64 maintenance release focuses on the reliability of reviewed desktop actions and on making their verification reproducible. The [v2.0.0 record](V2_VERIFICATION.md) still describes the original tag and archive.
 
@@ -18,6 +18,8 @@ The solution includes all four test suites. The Desktop and ExecutionProof suite
 
 ## Install
 
-Download the versioned Windows x64 ZIP and its SHA-256 file from this release. Compare the digest with PowerShell's `Get-FileHash`, extract the entire ZIP into a new folder, then launch `KYNOVELT.Desktop.exe` as a standard user. The .NET runtime is included. Embedded browser panes need WebView2 Evergreen; browser Work also needs Edge. Text use needs neither a microphone nor downloaded voice models. See the [README](../README.md#install-and-launch) for provider setup and security boundaries.
+The sealed portable EXE opened its marked WPF practice window on a private desktop and exited cleanly after that window was closed. The [verification record](VERIFICATION_v2.0.1.md#packaged-wpf-startup-and-shutdown) distinguishes this from normal first-run setup.
+
+Download `KYNOVELT-v2.0.1-win-x64.zip` and its SHA-256 file from this release. The ZIP is **94,930,769 bytes**; its SHA-256 is `3382766d07120ecc8f9d9b522096f3d22fb8817e84cac31867a40be52a6dc8db`. Compare with PowerShell's `Get-FileHash`, extract the entire ZIP into a new folder, then launch `KYNOVELT.Desktop.exe` as a standard user. The .NET runtime is included. Embedded browser panes need WebView2 Evergreen; browser Work also needs Edge. Text use needs neither a microphone nor downloaded voice models. See the [README](../README.md#install-and-launch) for provider setup and security boundaries.
 
 Passing fixture tests is not proof of fresh authenticated project repair, live screenshot reasoning, physical two-way speech and acoustic interruption, physical mixed-DPI behavior, or first launch under a clean Windows identity. These remain separate acceptance gates. This release does not enable unattended model execution or turn a working directory into an operating-system sandbox.

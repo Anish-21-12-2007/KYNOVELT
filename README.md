@@ -2,15 +2,13 @@
 
 KYNOVELT is a Windows desktop app for AI chat and work with local files, projects and apps. Use **Chat** to ask a question or **Work** to give the app a task. The model proposes actions; the app checks your permissions, performs the actions it allows and reports what it can independently verify.
 
-**Published prerelease: v2.0.0 · Windows x64 · 8 December 2026.** The published tag and ZIP are fixed. The [release test record](docs/V2_VERIFICATION.md) includes 14 Desktop failures and one privilege-dependent ExecutionProof skip. Results from a newer checkout do not change that record or the download. [Release notes](docs/RELEASE_NOTES_v2.0.0.md) · [Changelog](CHANGELOG.md)
+**v2.0.1 · Windows x64 prerelease · 9 December 2026.** [Download KYNOVELT](https://github.com/Anish-21-12-2007/KYNOVELT/releases/download/v2.0.1/KYNOVELT-v2.0.1-win-x64.zip) · [Release notes](docs/RELEASE_NOTES_v2.0.1.md) · [Changelog](CHANGELOG.md)
+
+All [892 distinct regression tests passed](docs/VERIFICATION_v2.0.1.md), including the real Windows desktop cases and a separately elevated symbolic-link check. This is not a claim of clean-profile, live account or physical voice acceptance.
 
 ## Install and launch
 
-The unpublished [v2.0.1 maintenance candidate](docs/RELEASE_NOTES_v2.0.1.md) has a separate [regression record](docs/VERIFICATION_v2.0.1.md). The download here is still the published v2.0.0 prerelease.
-
-[Download the Windows x64 ZIP](https://github.com/Anish-21-12-2007/KYNOVELT/releases/download/v2.0.0/KYNOVELT-v2.0.0-win-x64.zip) · [GitHub release and checksum](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.0)
-
-1. Under **Releases → v2.0.0 → Assets**, download `KYNOVELT-v2.0.0-win-x64.zip`, not the source archive. To check the download, compare `Get-FileHash .\KYNOVELT-v2.0.0-win-x64.zip -Algorithm SHA256` with the [recorded ZIP digest](scripts/packaging/VERIFICATION-v2.0.0.md).
+1. From the [v2.0.1 release](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.1), download `KYNOVELT-v2.0.1-win-x64.zip` and its `.sha256` file, not the source archive. In PowerShell, run `Get-FileHash .\KYNOVELT-v2.0.1-win-x64.zip -Algorithm SHA256` and compare the result with the checksum file and [verification record](docs/VERIFICATION_v2.0.1.md#portable-package).
 2. Use **Extract All** into a new folder. Keep the files together and open `Start-KYNOVELT.bat` or `KYNOVELT.Desktop.exe` on an interactive Windows x64 desktop as your normal user. No separate .NET runtime or SDK is needed. If execution is blocked, leave Windows and organizational protections in place.
 
 Embedded panes need the **Microsoft Edge WebView2 Evergreen Runtime**. Browser Work needs the **Edge desktop browser** as well and does not use your signed-in browser session. Text use needs neither a microphone nor voice models; see the [optional voice prerequisites](docs/RELEASE_NOTES_v2.0.0.md#install).
@@ -45,7 +43,7 @@ dotnet build KYNOVELT.slnx -c Release --no-restore
 dotnet test KYNOVELT.slnx -c Release --no-build --no-restore -m:1
 ```
 
-This checkout's solution includes **ExecutionProof**, **Desktop**, **Voice** and **Layout**; the published prerelease recorded Layout separately. When updating the [project state](docs/PROJECT_STATE.md), record the revision and environment with its passes, failures and skips. Fixture passes do not establish live provider, physical voice or clean-profile acceptance.
+The solution includes **ExecutionProof**, **Desktop**, **Voice** and **Layout**. The [v2.0.0 record](docs/V2_VERIFICATION.md) remains specific to that earlier release. When updating the [project state](docs/PROJECT_STATE.md), record the revision and environment with its passes, failures and skips. Fixture passes do not establish live provider, physical voice or clean-profile acceptance.
 
 The [optional attended Work diagnostic](tests/Fixtures/AttendedWork/README.md) has offline build pinning and an independent synthetic-file checker. It never runs as an xUnit test; a live attempt requires a separate human launch and approval.
 
