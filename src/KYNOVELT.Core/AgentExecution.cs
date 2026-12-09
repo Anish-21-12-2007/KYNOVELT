@@ -33,7 +33,9 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
 
     internal static ToolFeedback From(ToolResult result, ToolSchema? schema = null)
     {
-        string? data = result.Status == ExecutionStatus.Verified ? result.ModelData : null;
+        bool failedApplicationLaunch = schema?.Name == "application.launch" &&
+            result is { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } };
+        string? data = result.Status == ExecutionStatus.Verified || failedApplicationLaunch ? result.ModelData : null;
         if (data != null)
         {
             int maxDataBytes = Math.Max(768, schema?.FeedbackBytes ?? 24 * 1024);

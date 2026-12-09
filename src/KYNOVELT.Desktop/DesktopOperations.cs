@@ -38,11 +38,15 @@ internal sealed record ComputerUseCapabilities(
 internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, GraphicalWorker worker,
     string destination, Func<string, bool> containsSecret, AuthorizedWorkspace? workspace = null,
     Func<Guid, string?, Task>? showForegroundAttention = null,
-    ComputerUseCapabilities? capabilities = null) : IObjectiveControlObserver
+    ComputerUseCapabilities? capabilities = null, bool automaticTargets = false) : IObjectiveControlObserver
 {
     private readonly ComputerUseCapabilities capabilities = capabilities ?? ComputerUseCapabilities.Full;
     internal ComputerUseCapabilities Capabilities => capabilities;
-    private IReadOnlyList<DesktopTarget> Targets => windows;
+    internal IReadOnlyList<DesktopTarget> Targets
+    {
+        get { lock (stateGate) return [.. windows, .. taskTargets]; }
+    }
+    private readonly List<DesktopTarget> taskTargets = [];
     private GraphicalWorker Worker => worker;
     private string Destination => destination;
     private AuthorizedWorkspace? Workspace => workspace;
@@ -75,10 +79,39 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
     private readonly Dictionary<DesktopTarget, ObservationRecord> latestObservations = new();
     private readonly Dictionary<(DesktopTarget Target, string Runtime, string Parent), string> taskText = new();
     private readonly Dictionary<DesktopTarget, HashSet<(string Runtime, string Parent, string Role, string Label)>> reviewedControls = new();
+    private readonly HashSet<DesktopTarget> editorOnlyReviews = [];
     private readonly Dictionary<DesktopTarget, (DesktopTarget.Geometry Geometry, string Runtime, string Path)> dialogPaths = new();
     private volatile bool revoked;
 
-    internal bool IsRevoked => revoked || (windows.Count > 0 && windows.All(w => w.IsDisposed));
+    internal bool IsRevoked => revoked || (!automaticTargets && windows.Count > 0 && windows.All(w => w.IsDisposed));
+
+    internal DesktopTarget BindTarget(DesktopCandidate candidate, IReadOnlyList<ApprovedApplicationEntry> catalog, CancellationToken token)
+    {
+        lock (stateGate)
+        {
+            token.ThrowIfCancellationRequested();
+            if (IsRevoked) throw new RejectedRequest("Window access was revoked.");
+            var existing = Targets.FirstOrDefault(w => !w.IsDisposed && w.Identity.Handle == candidate.Handle &&
+                w.Identity.Pid == candidate.Pid && w.Identity.Started == candidate.Started);
+            if (existing != null)
+            {
+                existing.Require();
+                return existing;
+            }
+        }
+        var target = DesktopTarget.Enroll(candidate, catalog);
+        lock (stateGate)
+        {
+            if (IsRevoked || token.IsCancellationRequested)
+            {
+                target.Dispose();
+                token.ThrowIfCancellationRequested();
+                throw new RejectedRequest("Window access was revoked.");
+            }
+            taskTargets.Add(target);
+            return target;
+        }
+    }
 
     internal void Revoke()
     {
@@ -89,7 +122,10 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
             observations.Clear();
             latestObservations.Clear();
             reviewedControls.Clear();
+            editorOnlyReviews.Clear();
             dialogPaths.Clear();
+            foreach (var target in taskTargets) target.Dispose();
+            taskTargets.Clear();
         }
     }
 
@@ -118,12 +154,12 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
     {
         "window.list" or "window.observe" => true,
         "window.focus" => capabilities.CanMutate,
-        "window.invoke" => capabilities.CanMutate && windows.Count > 0,
+        "window.invoke" => capabilities.CanMutate && (automaticTargets || windows.Count > 0),
         "window.set_state" => capabilities.CanMutate,
-        "window.enter_text" => capabilities.CanType && windows.Count > 0,
-        "window.click" => capabilities.CanClick && windows.Any(w => w.Identity.BuiltIn),
-        "window.drag_select" => capabilities.CanMutate && windows.Any(w => w.Identity.BuiltIn),
-        "window.navigate_text" => capabilities.CanType && windows.Any(w => w.Identity.BuiltIn),
+        "window.enter_text" => capabilities.CanType && (automaticTargets || windows.Count > 0),
+        "window.click" => capabilities.CanClick && (automaticTargets || windows.Any(w => w.Identity.BuiltIn)),
+        "window.drag_select" => capabilities.CanMutate && (automaticTargets || windows.Any(w => w.Identity.BuiltIn)),
+        "window.navigate_text" => capabilities.CanType && (automaticTargets || windows.Any(w => w.Identity.BuiltIn)),
         _ => false
     };
 
@@ -151,17 +187,31 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         return cleaned;
     }
 
-    private View Inspect(DesktopTarget target, CancellationToken token, string? role = null)
+    private bool IsTaskNotepad(DesktopTarget target)
+    {
+        lock (stateGate)
+            return automaticTargets && taskTargets.Contains(target) && target.Identity.BuiltIn &&
+                string.Equals(target.Identity.Application, "Notepad", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private View Inspect(DesktopTarget target, CancellationToken token, string? role = null, bool editorOnly = false)
     {
         var sample = target.Inspect(Sensitive, token);
         var selected = role == null ? sample : sample with { Nodes = sample.Nodes.Where(n => n.Role.Equals(role,StringComparison.OrdinalIgnoreCase)).ToArray() };
+        if (editorOnly)
+        {
+            if (sample.Geometry.ActivePopupHandle != 0)
+                throw new RejectedRequest("A Notepad dialog is open. Close it before using the editor.");
+            selected = selected with { Nodes = selected.Nodes.Where(n =>
+                !n.IsDialogControl && n.Role is "Document" or "Edit" && n.Pattern == "text").ToArray() };
+        }
         string data = BuildObservationPayload(target, selected, includeObserveFields: true, observedState: null,
-            out var refs, out var obsId, out var gen);
+            out var refs, out var obsId, out var gen, editorOnly);
         return new(target, sample, refs, data, obsId, gen);
     }
 
     private string BuildObservationPayload(DesktopTarget target, DesktopTarget.Sample sample, bool includeObserveFields,
-        string? observedState, out Ref[] refs, out Guid obsId, out long generation)
+        string? observedState, out Ref[] refs, out Guid obsId, out long generation, bool editorOnly = false)
     {
         long at = Environment.TickCount64;
         Guid currentObsId = sample.ObservationId == Guid.Empty ? Guid.NewGuid() : sample.ObservationId;
@@ -201,14 +251,14 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                 element: r.Token,
                 parent: parentMap.GetValueOrDefault(r.Node.Parent),
                 role: r.Node.Role,
-                label: r.Node.Label,
+                label: editorOnly ? "Notepad editor" : r.Node.Label,
                 state: r.Node.State,
                 pattern: r.Node.Pattern,
                 enabled: r.Node.Enabled,
                 dialog: r.Node.IsDialogControl,
                 fileNameField: r.Node.IsDialogControl && target.IsFileDialog(sample.Geometry, r.Node),
                 bounds: r.Node.PixelBounds is { } b ? new { x = b.X-client.X, y = b.Y-client.Y, width = b.Width, height = b.Height } : null,
-                automationId: SanitizeControlAutomationId(r.Node, Sensitive),
+                automationId: editorOnly ? null : SanitizeControlAutomationId(r.Node, Sensitive),
                 @checked: r.Node.Pattern == "toggle" && r.Node.State is "On" or "Off" ? r.Node.State == "On" : null,
                 value: (r.Node.Pattern is "range" or "scroll" || r.Node.Role is "Slider" or "Spinner" or "ProgressBar") && r.Node.State.Length > 0
                     ? r.Node.State
@@ -281,14 +331,16 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
 
     private string CommitSample(DesktopTarget target, DesktopTarget.Sample sample, string? observedState)
     {
+        bool editorOnly;
         lock (stateGate)
         {
+            editorOnly = editorOnlyReviews.Contains(target);
             reviewedControls.TryGetValue(target, out var allowed);
             var controls = sample.Nodes.Where(n => allowed?.Contains((n.Runtime, n.Parent, n.Role, n.Label)) == true).ToArray();
             sample = sample with { Nodes = controls, Truncated = sample.Truncated || controls.Length < sample.Nodes.Count };
         }
         string data = BuildObservationPayload(target, sample, includeObserveFields: false, observedState,
-            out var refs, out var obsId, out var gen);
+            out var refs, out var obsId, out var gen, editorOnly);
         CommitRefs(target, sample.Geometry, refs, obsId, gen);
         return data;
     }
@@ -545,6 +597,9 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         public Risk Risk => schema.Name switch
         {
             "window.list" or "window.focus" => Risk.Routine,
+            "window.observe" when editorOnly => Risk.Routine,
+            "window.enter_text" when control is { Node.State: "Empty", Geometry.ActivePopupHandle: 0 } &&
+                !replaceText && desk.IsTaskNotepad(control.Target) => Risk.Sensitive,
             "window.observe" or "window.enter_text" or "window.click" or "window.drag_select" or "window.navigate_text" => Risk.HighImpact,
             "window.set_state" when control == null || control.Node.IsDialogControl => Risk.HighImpact,
             "window.set_state" when control.Target.Identity.BuiltIn && (control.Node.Role == "TabItem" || control.Node.Pattern == "scroll") => Risk.Routine,
@@ -554,6 +609,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
             _ => Risk.HighImpact
         };
         private View? prepared;
+        private bool editorOnly;
         private Ref? control;
         private DesktopTarget? target;
         private string desired = "";
@@ -568,6 +624,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         public ActionDetails Validate(string args, CancellationToken token)
         {
             accepted = null; prepared = null; control = null; target = null; desired = "";
+            editorOnly = false;
             replaceText = false; allowMultilineText = false; fileDialogEntry = false;
             if (desk.IsRevoked) throw new RejectedRequest("Window access was revoked. Refresh and re-enroll a window.",FailureKind.ScopeOrPermission);
             if (!desk.IsToolAllowed(schema.Name))
@@ -735,7 +792,10 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                 if (schema.Name == "window.observe")
                 {
                     string? role = root.TryGetProperty("role",out var filter) ? filter.GetString() : null;
-                    try { prepared = desk.Worker.RunAsync(ct => desk.Inspect(target, ct,role), token).GetAwaiter().GetResult(); }
+                    editorOnly = desk.IsTaskNotepad(target) && (role == null ||
+                        role.Equals("Document", StringComparison.OrdinalIgnoreCase) ||
+                        role.Equals("Edit", StringComparison.OrdinalIgnoreCase));
+                    try { prepared = desk.Worker.RunAsync(ct => desk.Inspect(target, ct, role, editorOnly), token).GetAwaiter().GetResult(); }
                     catch (Exception e) when (e is not (RejectedRequest or OperationCanceledException))
                     {
                         var frame = new System.Diagnostics.StackTrace(e, true).GetFrames()
@@ -816,6 +876,8 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                     }
                     lock (desk.stateGate)
                     {
+                        if (editorOnly) desk.editorOnlyReviews.Add(v.Target);
+                        else desk.editorOnlyReviews.Remove(v.Target);
                         desk.reviewedControls[v.Target] = v.Controls.Select(r => (r.Node.Runtime, r.Node.Parent, r.Node.Role, r.Node.Label)).ToHashSet();
                         desk.CommitRefs(v.Target, v.Sample.Geometry, v.Controls, v.ObsId, v.Generation);
                     }
@@ -850,6 +912,8 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                         var (matched, postSample) = await desk.Worker.RunAsync(ct =>
                         {
                             if (desk.IsRevoked) throw new RejectedRequest("Window access was revoked.");
+                            bool verifyNotepad = schema.Name == "window.enter_text" && !fileDialogEntry && desk.IsTaskNotepad(r.Target);
+                            if (verifyNotepad) r.Target.Focus(desk.Targets, ct);
                             if (schema.Name == "window.click")
                             {
                                 if (r.Target.Require() != r.Geometry || !r.Target.Focus(desk.Targets, ct))
@@ -890,6 +954,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                                 "window.click" => r.Target.ClickToggle(r.Geometry, r.Node, desired, desk.Sensitive, Before, ct),
                                 _ => r.Target.Change(r.Geometry, r.Node, desired, desk.Sensitive, Before, ct)
                             };
+                            if (ok && verifyNotepad) ok = r.Target.VerifyUiaText(r.Node, desired, desk.Sensitive, ct);
                             if (!ok) return (false, (DesktopTarget.Sample?)null);
                             return (true, r.Target.Inspect(desk.Sensitive, ct));
                         }, token);
@@ -901,7 +966,8 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                             lock (desk.stateGate) desk.dialogPaths[r.Target] = (r.Geometry, r.Node.Runtime, desired);
                         string observed = schema.Name == "window.enter_text" ? "Exact text independently matched" :
                             schema.Name == "window.invoke" ? "Invoked and observed" : desired;
-                        outcome = $"{r.Node.Role} {r.Node.Label} · {observed}";
+                        outcome = desk.IsTaskNotepad(r.Target) && schema.Name == "window.enter_text"
+                            ? observed : $"{r.Node.Role} {r.Node.Label} · {observed}";
                         data = desk.CommitSampleWithObservedState(r.Target, postSample, observed);
                     }
                 }

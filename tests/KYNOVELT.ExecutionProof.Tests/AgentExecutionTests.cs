@@ -55,6 +55,21 @@ public sealed class AgentExecutionTests : IDisposable
             limits ?? AgentLimits.Default, token, progress);
 
     [Fact]
+    public void FailedApplicationLaunchPreservesItsStructuredVerificationReason()
+    {
+        var schema = new ToolSchema("application.launch", "application_launch", "Launch fixture", """{"type":"object"}""");
+        const string data = """{"outcome":"Failed","reason":"No matching window was observed."}""";
+        var result = new ToolResult(ExecutionStatus.Unverified, "Local fixture diagnostic",
+            new ApplicationLaunchEvidence("app", "app", "Failed", 100, null, null, false),
+            FailureKind.Verification, ModelData: data);
+        var feedback = ToolFeedback.From(result, schema);
+        Assert.False(feedback.Verified);
+        Assert.Equal(data, feedback.Data);
+        Assert.Null(ToolFeedback.From(result, Sample).Data);
+        Assert.Null(ToolFeedback.From(result with { Evidence = new FixtureEvidence("fixture-only") }, schema).Data);
+    }
+
+    [Fact]
     public async Task UnverifiedPointerFeedbackCarriesTypedOutcomeWithoutAnUnverifiedObservation()
     {
         var boundary = new PointerEffect(PointerDelivery.Submitted, PointerEffectOutcome.Boundary, 0, 0);

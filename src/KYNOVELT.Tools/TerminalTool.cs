@@ -5,6 +5,15 @@ using KYNOVELT.Core;
 
 namespace KYNOVELT.Tools;
 
+public sealed record ApplicationActivation(int? ProcessId, Guid? TrackedId, bool InJobObject, string? Error);
+
+public interface IApplicationWindowHandoff
+{
+    void RequireLaunchAccess();
+    Task<ToolResult> LaunchAsync(ActionDetails details, ApprovedApplicationEntry app,
+        Func<CancellationToken, Task<ApplicationActivation>> activate, CancellationToken cancellation);
+}
+
 public sealed class TerminalTool : ITool
 {
     private const string IsolationNotice =
@@ -13,7 +22,8 @@ public sealed class TerminalTool : ITool
     private readonly ProcessSessionRegistry registry;
     private readonly ProcessExecutionService service;
     private readonly CommandCatalog commands;
-    private readonly ApplicationCatalog apps;
+    private ApplicationCatalog apps;
+    private readonly Task<ApplicationCatalog>? applicationDiscovery;
     private readonly Spec spec;
     private readonly string terminalScope;
     private readonly string applicationScope;
@@ -21,6 +31,8 @@ public sealed class TerminalTool : ITool
     private readonly bool shareOutputWithProvider;
     private readonly string? approvedOutputDestination;
     private readonly Func<string, bool> knownCredential;
+    private readonly IApplicationWindowHandoff? windowHandoff;
+    private Risk? validatedRisk;
 
     private TerminalTool(
         ProcessSessionRegistry registry,
@@ -33,7 +45,9 @@ public sealed class TerminalTool : ITool
         string? workingDirectoryRoot,
         bool shareOutputWithProvider,
         string? approvedOutputDestination,
-        Func<string, bool> knownCredential)
+        Func<string, bool> knownCredential,
+        IApplicationWindowHandoff? windowHandoff,
+        Task<ApplicationCatalog>? applicationDiscovery)
     {
         this.registry = registry;
         this.service = service;
@@ -46,10 +60,12 @@ public sealed class TerminalTool : ITool
         this.shareOutputWithProvider = shareOutputWithProvider;
         this.approvedOutputDestination = approvedOutputDestination;
         this.knownCredential = knownCredential;
+        this.windowHandoff = windowHandoff;
+        this.applicationDiscovery = applicationDiscovery;
     }
 
     public ToolSchema Schema => spec.Schema;
-    public Risk Risk => spec.Risk;
+    public Risk Risk => validatedRisk ?? spec.Risk;
 
     public static RegisteredTools Register(
         ProcessSessionRegistry registry,
@@ -62,7 +78,10 @@ public sealed class TerminalTool : ITool
         string? approvedOutputDestination = null,
         Func<string, bool>? knownCredential = null,
         bool includeTerminalTools = true,
-        bool includeApplicationTools = true)
+        bool includeApplicationTools = true,
+        IApplicationWindowHandoff? windowHandoff = null,
+        bool includeTrackedApplicationControls = true,
+        Task<ApplicationCatalog>? applicationDiscovery = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(commands);
@@ -78,14 +97,15 @@ public sealed class TerminalTool : ITool
         var publicCommands = commands.Entries.Where(c => c.Enabled && c.Id.Length <= 48 &&
             c.Id.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '-') && !credentialCheck(c.Id)).Take(32).Select(c => c.Id).ToArray();
         bool highImpactCommands = shareOutputWithProvider || commands.AllowDeveloperToolchain || commands.AllowBlender;
-        var specs = BuildSpecs(shareOutputWithProvider, highImpactCommands, publicCommands);
+        var specs = BuildSpecs(shareOutputWithProvider, highImpactCommands, publicCommands, windowHandoff != null);
 
         bool IncludeSpec(Spec s) => s.Schema.Name switch
         {
             "terminal.run" => includeTerminalTools && publicCommands.Length > 0,
             "process.output" => includeTerminalTools && approvedOutputDestination != null,
-            "process.status" or "process.stop" => includeTerminalTools || includeApplicationTools,
-            "application.list" or "application.launch" or "application.focus" or "application.close" => includeApplicationTools,
+            "process.status" or "process.stop" => includeTerminalTools || includeApplicationTools && includeTrackedApplicationControls,
+            "application.list" or "application.launch" => includeApplicationTools,
+            "application.focus" or "application.close" => includeApplicationTools && includeTrackedApplicationControls,
             _ => false
         };
 
@@ -102,7 +122,9 @@ public sealed class TerminalTool : ITool
                     workingDirectoryRoot,
                     shareOutputWithProvider,
                     approvedOutputDestination,
-                    credentialCheck))))
+                    credentialCheck,
+                    windowHandoff,
+                    applicationDiscovery))))
                 .ToArray());
     }
 
@@ -144,7 +166,7 @@ public sealed class TerminalTool : ITool
         return new Spec(schema, risk, isApplicationScope, parameters);
     }
 
-    private static Spec[] BuildSpecs(bool shareOutputWithProvider, bool highImpactCommands, string[] commandIds) =>
+    private static Spec[] BuildSpecs(bool shareOutputWithProvider, bool highImpactCommands, string[] commandIds, bool desktopLaunch) =>
     [
         Declare(
             "terminal.run",
@@ -197,9 +219,16 @@ public sealed class TerminalTool : ITool
             feedbackBytes: 4096,
             new Parameter("query", Required: false)),
 
-        Declare(
+        desktopLaunch ? Declare(
             "application.launch",
-            "Open one approved installed application using its ID or an unambiguous ordinary name.",
+            "Open a graphical Windows app by local catalog ID or unambiguous app name. If a live window is verified, use the returned target with window_observe and then window_enter_text for a requested edit.",
+            Risk.Routine,
+            isApplicationScope: true,
+            allowRepeated: false,
+            feedbackBytes: 2048,
+            new Parameter("appId")) : Declare(
+            "application.launch",
+            "Open one installed application using its ID or an unambiguous app name. The host resolves and authorizes the launch.",
             Risk.Sensitive,
             isApplicationScope: true,
             allowRepeated: false,
@@ -250,6 +279,8 @@ public sealed class TerminalTool : ITool
 
     public ActionDetails Validate(string arguments, CancellationToken token)
     {
+        if (applicationDiscovery != null && Schema.Name is "application.list" or "application.launch")
+            apps = applicationDiscovery.WaitAsync(token).GetAwaiter().GetResult();
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(arguments) ||
             Encoding.UTF8.GetByteCount(arguments) > FileCreationSchema.MaxArgumentsBytes ||
@@ -367,16 +398,25 @@ public sealed class TerminalTool : ITool
 
     private ActionDetails ValidateApplicationLaunch(string appId, string[] extraArgs, string? requestedWorkingDir)
     {
+        validatedRisk = null;
         var app = apps.Find(appId)
             ?? throw new RejectedRequest($"Application '{appId}' is not in the local application catalog.");
 
         if (!app.Available)
             throw new RejectedRequest($"Application '{app.DisplayName}' is not available on this machine.");
 
-        if (!app.ApprovedByUser)
+        if (windowHandoff == null && !app.ApprovedByUser)
             throw new RejectedRequest($"Application '{app.DisplayName}' requires explicit user approval in the Terminal & Apps view before launching.");
 
         IReadOnlyList<string> validatedArgs = ApplicationCatalog.ValidateApplicationArguments(app, extraArgs);
+        if (windowHandoff != null)
+        {
+            windowHandoff.RequireLaunchAccess();
+            if (app.Kind == ApplicationKind.Console || validatedArgs.Count != 0 || requestedWorkingDir != null)
+                throw new RejectedRequest("Desktop application launch supports graphical apps without arguments or a custom working directory.");
+            validatedRisk = app.Kind == ApplicationKind.Packaged || IsStandardInstallation(app)
+                ? Risk.Routine : Risk.HighImpact;
+        }
         if (app.Kind == ApplicationKind.Packaged)
         {
             if (requestedWorkingDir != null)
@@ -414,10 +454,32 @@ public sealed class TerminalTool : ITool
             $"\nExecutable SHA-256: {pinned.Sha256}" +
             $"\nArguments: {JsonSerializer.Serialize(validatedArgs)}" +
             $"\nWorking directory: {resolvedWorkingDir}" +
-            $"\nApproval source: {app.Source} (approved by user)" +
+            $"\nCatalog source: {app.Source}" +
             $"\n{IsolationNotice}";
 
         return new ActionDetails(applicationScope, target, JsonSerializer.Serialize(plan), preview);
+    }
+
+    private static bool IsStandardInstallation(ApprovedApplicationEntry app)
+    {
+        string fileName = Path.GetFileNameWithoutExtension(app.ExecutablePath);
+        if (fileName.StartsWith("unins", StringComparison.OrdinalIgnoreCase) ||
+            fileName.Equals("setup", StringComparison.OrdinalIgnoreCase) ||
+            fileName.Equals("install", StringComparison.OrdinalIgnoreCase)) return false;
+        if (app.Source == "Windows System32" || app.ExecutablePath.Equals(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), StringComparison.OrdinalIgnoreCase))
+            return true;
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string[] roots = [
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Path.Combine(local, "Programs"),
+            Path.Combine(local, "Google", "Chrome", "Application"),
+            Path.Combine(local, "Microsoft", "Edge", "Application")
+        ];
+        return roots.Any(root => Path.IsPathFullyQualified(root) &&
+            app.ExecutablePath.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase));
     }
 
     private ActionDetails ValidateApplicationList(string? query)
@@ -558,7 +620,8 @@ public sealed class TerminalTool : ITool
         {
             throw;
         }
-        catch (Exception ex) when (ex is RejectedRequest or IOException or UnauthorizedAccessException or Win32Exception or InvalidOperationException or JsonException)
+        catch (Exception ex) when (ex is RejectedRequest or IOException or UnauthorizedAccessException or Win32Exception or
+            InvalidOperationException or JsonException or System.Runtime.InteropServices.COMException)
         {
             string message = ex is RejectedRequest ? ex.Message : $"Process execution failed: {ex.Message}";
             return Fail(message);
@@ -780,11 +843,28 @@ public sealed class TerminalTool : ITool
         if (!app.Available)
             throw new RejectedRequest($"Application '{app.DisplayName}' is not available on this system.");
 
-        if (!app.ApprovedByUser)
+        if (windowHandoff == null && !app.ApprovedByUser)
             throw new RejectedRequest($"Application '{app.DisplayName}' has not been approved by the user for launching.");
 
         if (app.Kind != plan.AppKind || app.AppUserModelId != plan.AppUserModelId)
             throw new RejectedRequest("Application identity changed after review.");
+        if (windowHandoff != null)
+        {
+            if (app.Kind != ApplicationKind.Packaged) EnsurePinnedIdentityMatchesPlan(app.ExecutablePath, plan);
+            return await windowHandoff.LaunchAsync(details, app, async ct =>
+            {
+                if (app.Kind == ApplicationKind.Packaged)
+                {
+                    int? pid = await WindowsAppDiscovery.ActivatePackageAsync(app.AppUserModelId!, ct).ConfigureAwait(false);
+                    return new(pid, null, false, pid == null ? "Windows did not return a live process with the reviewed AUMID." : null);
+                }
+                // The dispatcher has authorized the exact launch plan. Keep the legacy service check intact.
+                var started = await service.LaunchApplicationAsync(app with { ApprovedByUser = true }, plan.ExtraArguments,
+                    plan.WorkingDirectory, workingDirectoryRoot, ct, plan.ExecutableSha256).ConfigureAwait(false);
+                return new(started.ProcessId, started.AuraProcessId, started.InJobObject,
+                    started.ExitCode is not (null or 0) ? started.Outcome : null);
+            }, cancellation).ConfigureAwait(false);
+        }
         if (app.Kind == ApplicationKind.Packaged)
         {
             int? processId = await WindowsAppDiscovery.ActivatePackageAsync(app.AppUserModelId!, cancellation);

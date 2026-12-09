@@ -145,11 +145,13 @@ internal sealed partial class WorkspaceViewModel
     public bool TrayHideExplained => behavior.TrayHideExplained;
     public bool ComputerUseEnabled
     {
-        get => behavior.ComputerUseEnabled;
+        get => automaticAppDiscovery != null
+            ? behavior.DesktopComputerUsePreference ?? true
+            : behavior.ComputerUseEnabled;
         set
         {
-            if ((!Editable && value) || behavior.ComputerUseEnabled == value) return;
-            var next = behavior with { ComputerUseEnabled = value, PreferWorkMode = value };
+            if ((!Editable && value) || ComputerUseEnabled == value) return;
+            var next = behavior with { ComputerUseEnabled = value, PreferWorkMode = value, DesktopComputerUsePreference = value };
             if (value && !UpdateBehavior(next)) return;
             if (!value)
             {
@@ -235,8 +237,8 @@ internal sealed partial class WorkspaceViewModel
     private void EnableComputerUsePreference()
     {
         if (behavior.ComputerUseEnabled) return;
-        if (!UpdateBehavior(behavior with { ComputerUseEnabled = true }))
-            behavior = behavior with { ComputerUseEnabled = true };
+        if (!UpdateBehavior(behavior with { ComputerUseEnabled = true, DesktopComputerUsePreference = true }))
+            behavior = behavior with { ComputerUseEnabled = true, DesktopComputerUsePreference = true };
     }
 
     public string CloseBehaviorDescription => CloseToTray

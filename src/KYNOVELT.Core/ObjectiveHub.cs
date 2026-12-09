@@ -93,6 +93,7 @@ public sealed class ObjectiveHub : IEmergencyStop, IDisposable
             lower.StartsWith("pointer.", StringComparison.Ordinal) ||
             lower.StartsWith("keyboard.", StringComparison.Ordinal) ||
             lower.StartsWith("window.", StringComparison.Ordinal) ||
+            lower.StartsWith("desktop.", StringComparison.Ordinal) ||
             lower.StartsWith("screen.", StringComparison.Ordinal) ||
             lower.StartsWith("terminal.", StringComparison.Ordinal) ||
             lower.StartsWith("process.", StringComparison.Ordinal) ||
@@ -117,6 +118,7 @@ public sealed class ObjectiveHub : IEmergencyStop, IDisposable
             lower.StartsWith("process.", StringComparison.Ordinal))
             return AgentRoleKind.Code;
         if (lower.StartsWith("window.", StringComparison.Ordinal) ||
+            lower.StartsWith("desktop.", StringComparison.Ordinal) ||
             lower.StartsWith("ui.", StringComparison.Ordinal) ||
             lower.StartsWith("screen.", StringComparison.Ordinal) ||
             lower.StartsWith("pointer.", StringComparison.Ordinal) ||

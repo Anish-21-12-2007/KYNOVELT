@@ -243,9 +243,14 @@
                     <TextBlock x:Name="PendingReviewText" Text="{Binding PendingReviewSummary}"
                                Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap"
                                AutomationProperties.Name="Pending approval summary" />
+                    <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" AutomationProperties.Name="Exact application launch details"
+                             Visibility="{Binding ShowApplicationLaunchReview,Converter={StaticResource Visible}}"
+                             IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto" />
                     <WrapPanel Margin="0,6,0,0">
-                        <Button Content="Approve" Command="{Binding ApprovePending}" Style="{StaticResource HudOnlineButton}"
+                        <Button Content="{Binding ReviewApprovalLabel}" Command="{Binding ApprovePending}" Style="{StaticResource HudOnlineButton}"
                                 Visibility="{Binding CanApproveInline,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
+                        <Button Content="Always Allow (session)" Command="{Binding AlwaysAllowApplication}" Style="{StaticResource HudOnlineButton}"
+                                Visibility="{Binding CanAlwaysAllowApplication,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
                         <Button Content="Deny" Command="{Binding DenyPending}" Style="{StaticResource HudDangerButton}"
                                 Visibility="{Binding CanApproveInline,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
                         <Button x:Name="ReviewPendingButton" Content="{Binding PendingReviewButtonLabel}" Click="OpenWorkspace" Style="{StaticResource Primary}" Padding="10,4" />

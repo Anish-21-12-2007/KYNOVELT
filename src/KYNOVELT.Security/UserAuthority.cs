@@ -5,6 +5,34 @@ namespace KYNOVELT.Security;
 
 public sealed record ScopeGrant(string Tool, string ResourceScope);
 
+// Shared by the trusted host's task authorities for this desktop session only.
+public sealed class SessionApplicationApprovals
+{
+    private readonly object gate = new();
+    private readonly HashSet<(string Scope, string Target, string Payload)> launches = [];
+
+    internal static bool CanRemember(ActionBinding action) =>
+        action.Tool == "application.launch" && action.Risk == Risk.Routine;
+
+    internal bool Contains(ActionBinding action)
+    {
+        lock (gate) return launches.Contains(Key(action));
+    }
+
+    internal void Add(ActionBinding action)
+    {
+        lock (gate) launches.Add(Key(action));
+    }
+
+    public void Clear()
+    {
+        lock (gate) launches.Clear();
+    }
+
+    private static (string, string, string) Key(ActionBinding action) =>
+        (action.Details.ResourceScope, action.Details.Target, action.Details.Payload);
+}
+
 public sealed record SessionCapabilityFlags(
     bool AllowTerminalExecution = false,
     bool ShareTerminalOutput = false,
@@ -22,10 +50,11 @@ public sealed class UserAuthority
     public PermissionMode CurrentMode => policy.CurrentMode;
     public SessionCapabilityFlags Capabilities => policy.Capabilities;
 
-    public UserAuthority(IEnumerable<ScopeGrant> grants, TimeProvider? clock = null)
+    public UserAuthority(IEnumerable<ScopeGrant> grants, TimeProvider? clock = null,
+        SessionApplicationApprovals? applicationApprovals = null)
     {
         var snapshot = grants.ToFrozenSet();
-        policy = new SessionPolicy(new(() => snapshot), clock ?? TimeProvider.System);
+        policy = new SessionPolicy(new(() => snapshot), clock ?? TimeProvider.System, applicationApprovals);
     }
 
     // Defer opening a host-selected temporary workspace until a real tool needs it.
@@ -34,12 +63,16 @@ public sealed class UserAuthority
 
     public void ChangeMode(PermissionMode mode) => policy.ChangeMode(mode);
     public ApprovalResponse? Approve(ApprovalRequest request) => policy.Approve(request);
+    public bool CanRememberApplication(ActionBinding action) => SessionApplicationApprovals.CanRemember(action);
+    public ApprovalResponse? ApproveApplicationForSession(ApprovalRequest request) =>
+        policy.Approve(request, rememberApplication: true);
     public void UpdateCapabilities(SessionCapabilityFlags capabilities) => policy.UpdateCapabilities(capabilities);
     public void Grant(ScopeGrant grant) => policy.Grant(grant);
     public void Revoke(ScopeGrant grant) => policy.Revoke(grant);
     public void ReplaceGrants(IEnumerable<ScopeGrant> grants) => policy.ReplaceGrants(grants);
 
-    private sealed class SessionPolicy(Lazy<FrozenSet<ScopeGrant>> initialGrants, TimeProvider clock) : IActionPolicy
+    private sealed class SessionPolicy(Lazy<FrozenSet<ScopeGrant>> initialGrants, TimeProvider clock,
+        SessionApplicationApprovals? applicationApprovals = null) : IActionPolicy
     {
         private readonly object gate = new();
         private PermissionMode mode = PermissionMode.AskMe;
@@ -99,6 +132,8 @@ public sealed class UserAuthority
                         (PermissionMode.FullAccess, Risk.Routine or Risk.Sensitive) => PolicyDecision.Permit,
                         _ => PolicyDecision.Review
                     };
+                    if (SessionApplicationApprovals.CanRemember(action) && applicationApprovals?.Contains(action) == true)
+                        decision = PolicyDecision.Permit;
                 }
                 var request = new ApprovalRequest(Guid.NewGuid(), action, clock.GetUtcNow() + lifetime, decision, mode);
                 if (decision != PolicyDecision.Deny) pending.Add(request.Challenge, (request, null));
@@ -106,15 +141,17 @@ public sealed class UserAuthority
             }
         }
 
-        public ApprovalResponse? Approve(ApprovalRequest request)
+        public ApprovalResponse? Approve(ApprovalRequest request, bool rememberApplication = false)
         {
             lock (gate)
             {
                 if (request.Decision != PolicyDecision.Review || request.ExpiresAt <= clock.GetUtcNow() ||
-                    !pending.TryGetValue(request.Challenge, out var entry) || entry.Request != request || entry.Response != null)
+                    !pending.TryGetValue(request.Challenge, out var entry) || entry.Request != request || entry.Response != null ||
+                    rememberApplication && (applicationApprovals == null || !SessionApplicationApprovals.CanRemember(request.Action)))
                     return null;
                 var proof = new ApprovalResponse(Guid.NewGuid());
                 pending[request.Challenge] = (request, proof);
+                if (rememberApplication) applicationApprovals!.Add(request.Action);
                 return proof;
             }
         }
@@ -125,6 +162,8 @@ public sealed class UserAuthority
             {
                 if (!pending.Remove(request.Challenge, out var entry) || entry.Request != request ||
                     request.Action != action || request.ExpiresAt <= clock.GetUtcNow()) return false;
+                var activeGrants = mutableGrants ?? (IReadOnlySet<ScopeGrant>)initialGrants.Value;
+                if (!activeGrants.Contains(new ScopeGrant(action.Tool, action.Details.ResourceScope))) return false;
                 return request.Decision switch
                 {
                     PolicyDecision.Permit => response is null,

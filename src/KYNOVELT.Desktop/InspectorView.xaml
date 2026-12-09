@@ -68,6 +68,8 @@
                                      Padding="0" Margin="0,4,0,0" Background="Transparent" BorderThickness="0" FontFamily="Consolas" FontSize="11" />
                             <WrapPanel Margin="0,6,0,0">
                                 <Button x:Name="ApproveButton" Content="{Binding ReviewApprovalLabel}" Tag="{Binding Pending}" Style="{StaticResource Primary}" Click="Approve" />
+                                <Button Content="Always Allow (session)" Command="{Binding AlwaysAllowApplication}"
+                                        Visibility="{Binding CanAlwaysAllowApplication,Converter={StaticResource Visible}}" Style="{StaticResource Action}" Margin="6,0,0,0" />
                                 <Button x:Name="DenyButton" Content="Deny" Tag="{Binding Pending}" Style="{StaticResource HudDangerButton}" Margin="6,0,0,0" Click="Deny" />
                             </WrapPanel>
                         </StackPanel>

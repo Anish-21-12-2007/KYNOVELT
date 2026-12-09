@@ -48,7 +48,8 @@ public sealed record ApplicationSettings(
     string? SelectedVoiceEngine = "Windows SAPI",
     double? VoiceSpeed = 1.0,
     double? VoiceVolume = 85.0,
-    bool AutoSpeakReplies = false)
+    bool AutoSpeakReplies = false,
+    bool? DesktopComputerUsePreference = null)
 {
     public static ApplicationSettings Default { get; } = new();
 }

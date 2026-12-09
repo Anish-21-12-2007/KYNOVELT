@@ -120,7 +120,7 @@ public sealed record ProcessStopEvidence(string Target, Guid AuraProcessId, int 
 public sealed record ApplicationListEvidence(string Target, int ApprovedCount, int DiscoveredCount)
     : VerificationEvidence("Trusted local application catalog check", Target);
 public sealed record ApplicationLaunchEvidence(string Target, string AppId, string Outcome, int? ProcessId,
-    Guid? AuraProcessId, string? WindowTitle, bool InJobObject)
+    Guid? AuraProcessId, string? WindowTitle, bool InJobObject, long? WindowHandle = null, string? Reason = null)
     : VerificationEvidence("OS process and window verification", Target);
 public sealed record ApplicationWindowEvidence(string Target, Guid AuraProcessId, int ProcessId, string Outcome,
     long WindowHandle, bool ForegroundVerified, string? WindowTitle)

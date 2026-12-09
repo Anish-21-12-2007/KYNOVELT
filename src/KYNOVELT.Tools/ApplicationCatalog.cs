@@ -65,8 +65,10 @@ public sealed partial class ApplicationCatalog
             if (exact != null) return exact;
             string name = NormalizeName(trimmed);
             if (name.Length == 0) return null;
-            var matches = entries.Where(e => NormalizeName(e.DisplayName) == name ||
-                NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).Take(2).ToArray();
+            var matches = Search(trimmed).Where(e => e.Available).ToArray();
+            var exactNames = matches.Where(e => NormalizeName(e.DisplayName) == name ||
+                NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
+            if (exactNames.Length != 0) matches = exactNames;
             return matches.Length switch
             {
                 0 => null,
@@ -81,12 +83,29 @@ public sealed partial class ApplicationCatalog
         if (string.IsNullOrWhiteSpace(query)) return Entries;
         string name = NormalizeName(query);
         if (name.Length == 0) return [];
-        return Entries.Where(e => NormalizeName(e.DisplayName).Contains(name, StringComparison.Ordinal) ||
+        var entries = Entries;
+        var partial = entries.Where(e => NormalizeName(e.DisplayName).Contains(name, StringComparison.Ordinal) ||
                 NormalizeName(e.Id).Contains(name, StringComparison.Ordinal) ||
                 NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)).Contains(name, StringComparison.Ordinal))
             .OrderByDescending(e => e.ApprovedByUser)
             .ThenByDescending(e => NormalizeName(e.DisplayName) == name || NormalizeName(e.Id) == name)
             .ToArray();
+        if (partial.Length != 0 || name.Length < 5) return partial;
+        return entries.Where(e => WithinOneEdit(NormalizeName(e.DisplayName), name) ||
+            WithinOneEdit(NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)), name)).ToArray();
+    }
+
+    private static bool WithinOneEdit(string left, string right)
+    {
+        if (left.Length > right.Length) (left, right) = (right, left);
+        if (right.Length - left.Length > 1) return false;
+        int prefix = 0;
+        while (prefix < left.Length && left[prefix] == right[prefix]) prefix++;
+        if (prefix == left.Length) return true;
+        if (left.Length != right.Length) return left.AsSpan(prefix).SequenceEqual(right.AsSpan(prefix + 1));
+        if (left.AsSpan(prefix + 1).SequenceEqual(right.AsSpan(prefix + 1))) return true;
+        return prefix + 1 < left.Length && left[prefix] == right[prefix + 1] && left[prefix + 1] == right[prefix] &&
+            left.AsSpan(prefix + 2).SequenceEqual(right.AsSpan(prefix + 2));
     }
 
     private static string NormalizeName(string? value)
@@ -96,6 +115,8 @@ public sealed partial class ApplicationCatalog
         {
             "VSCODE" => "VISUALSTUDIOCODE",
             "GOOGLECHROME" => "CHROME",
+            "MICROSOFTEDGE" => "EDGE",
+            "FILEEXPLORER" => "EXPLORER",
             "CLAUDECLI" => "CLAUDECODE",
             _ => name
         };

@@ -128,6 +128,22 @@ internal sealed partial class DesktopTarget
         return false;
     }
 
+    internal bool VerifyUiaText(Node observed, string expected, Func<string, bool> sensitive, CancellationToken token)
+    {
+        var geometry = Require();
+        var refreshed = Read(geometry, sensitive, token, out _).SingleOrDefault(e => SameControl(e.Node, observed));
+        if (refreshed == null) return false;
+        var element = refreshed.Element;
+        if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var value) && value is ValuePattern vp)
+            return vp.Current.Value == expected && Require() == geometry;
+        if (element.TryGetCurrentPattern(TextPattern.Pattern, out var text) && text is TextPattern tp)
+        {
+            string actual = tp.DocumentRange.GetText(expected.Length + 2);
+            return (actual == expected || actual == expected + "\r") && Require() == geometry;
+        }
+        return false;
+    }
+
     internal bool EnterText(Geometry geometry, Node observed, string text, Func<string, bool> sensitive, Action before, CancellationToken token,
         bool replace = false, bool allowMultiline = false)
     {

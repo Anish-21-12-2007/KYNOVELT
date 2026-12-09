@@ -10,22 +10,24 @@ namespace KYNOVELT.Tools;
 
 internal static class WindowsAppDiscovery
 {
-    private const int Limit = 96;
-
     private static readonly HashSet<string> BlockedExecutables = new(StringComparer.OrdinalIgnoreCase)
     {
         "cmd", "powershell", "powershell_ise", "pwsh", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
         "regedit", "reg", "mmc", "msiexec", "installutil", "schtasks", "sc", "wt", "conhost", "openconsole",
         "consent", "credentialuibroker", "systemsettings", "control", "runas", "cmdkey", "net", "net1",
         "python", "pythonw", "node", "wsl", "bash", "git-bash", "dotnet", "msbuild", "winget", "sapisvr",
-        "kynovelt.desktop", "aura.desktop"
+        "kynovelt.desktop", "aura.desktop", "taskmgr", "lockapp", "logonui", "secHealthUI",
+        "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "enpass"
     };
 
-    internal static ApplicationCatalog Discover(CancellationToken token)
+    internal static ApplicationCatalog Discover(CancellationToken token,
+        Action<Action<string, string>, CancellationToken>? readPackages = null)
     {
         var entries = new List<ApprovedApplicationEntry>();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string packageRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps") +
+            Path.DirectorySeparatorChar;
 
         string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -40,10 +42,10 @@ internal static class WindowsAppDiscovery
         if (CommandCatalog.DiscoverBlenderExecutable() is { } blenderExe)
             AddDirect("blender", "Blender", blenderExe, "Installed Blender 3D", ApplicationKind.Desktop);
 
-        ReadPackages((name, id) =>
+        (readPackages ?? ReadPackages)((name, id) =>
         {
             string key = Id(id);
-            if (entries.Count >= 40 || !IsPackageIdentity(id) || !IsDisplayName(name) || paths.Contains(id) || !ids.Add(key)) return;
+            if (!IsPackageIdentity(id) || !IsDisplayName(name) || paths.Contains(id) || !ids.Add(key)) return;
             paths.Add(id);
             entries.Add(new(key, name, "", "", false, "Installed Windows package", true,
                 Kind: ApplicationKind.Packaged, AppUserModelId: id));
@@ -61,6 +63,25 @@ internal static class WindowsAppDiscovery
         }
 
         ReadShortcuts((name, path) => AddDirect(Id(path), name, path, "Start Menu shortcut"), token);
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        foreach (string root in new[] { local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Where(p => p.Length > 0))
+        {
+            AddDesktop("Visual Studio Code", Path.Combine(root, "Microsoft VS Code", "Code.exe"));
+            AddDesktop("Visual Studio Code", Path.Combine(root, "Programs", "Microsoft VS Code", "Code.exe"));
+            AddDesktop("Google Chrome", Path.Combine(root, "Google", "Chrome", "Application", "chrome.exe"));
+            AddDesktop("Microsoft Edge", Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe"));
+            string epic = Path.Combine(root, "Epic Games");
+            if (!Directory.Exists(epic)) continue;
+            try
+            {
+                foreach (string engine in Directory.EnumerateDirectories(epic, "UE_*"))
+                    AddDesktop($"Unreal Engine {Path.GetFileName(engine)[3..]}",
+                        Path.Combine(engine, "Engine", "Binaries", "Win64", "UnrealEditor.exe"));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        AddDesktop("File Explorer", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
         foreach (RegistryHive hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
             foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
             {
@@ -70,9 +91,8 @@ internal static class WindowsAppDiscovery
                     using var baseKey = RegistryKey.OpenBaseKey(hive, view);
                     using var appPaths = baseKey.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths");
                     if (appPaths == null) continue;
-                    foreach (string key in appPaths.GetSubKeyNames().Take(160))
+                    foreach (string key in appPaths.GetSubKeyNames())
                     {
-                        if (entries.Count == Limit) break;
                         token.ThrowIfCancellationRequested();
                         using var pathKey = appPaths.OpenSubKey(key);
                         if (pathKey?.GetValue(null) is string value)
@@ -83,6 +103,8 @@ internal static class WindowsAppDiscovery
             }
 
         return new ApplicationCatalog(entries);
+
+        void AddDesktop(string name, string path) => AddDirect(Id(path), name, path, "Known installation location");
 
         void AddNative(string id, string name, IEnumerable<string> candidates)
         {
@@ -96,15 +118,17 @@ internal static class WindowsAppDiscovery
         bool AddDirect(string id, string name, string path, string source, ApplicationKind kind = ApplicationKind.Desktop)
         {
             token.ThrowIfCancellationRequested();
-            if (entries.Count == Limit || !IsDisplayName(name) || !Path.IsPathFullyQualified(path) ||
+            if (!IsDisplayName(name) || !Path.IsPathFullyQualified(path) ||
                 !Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith(packageRoot, StringComparison.OrdinalIgnoreCase) ||
                 BlockedExecutables.Contains(Path.GetFileNameWithoutExtension(path)) ||
                 ApplicationCatalog.ContainsUnsafeProtocol(path) || paths.Contains(path) || ids.Contains(id))
                 return false;
             try
             {
                 var pinned = CommandCatalog.PinExecutable(path);
-                if (ApplicationCatalog.ContainsUnsafeProtocol(pinned.Path) || !paths.Add(pinned.Path)) return false;
+                if (ApplicationCatalog.ContainsUnsafeProtocol(pinned.Path) ||
+                    pinned.Path.StartsWith(packageRoot, StringComparison.OrdinalIgnoreCase) || !paths.Add(pinned.Path)) return false;
                 ids.Add(id);
                 entries.Add(new(id, name, pinned.Path, pinned.Sha256, false, source, true, Kind: kind));
                 return true;
@@ -124,11 +148,12 @@ internal static class WindowsAppDiscovery
         int split = family.LastIndexOf('_');
         return split > 0 && family.Length - split == 14 &&
             !family.StartsWith("MicrosoftWindows.Client", StringComparison.OrdinalIgnoreCase) &&
-            !family.StartsWith("windows.immersivecontrolpanel", StringComparison.OrdinalIgnoreCase) &&
             !family.Contains("Microsoft.SecHealthUI", StringComparison.OrdinalIgnoreCase) &&
             !family.StartsWith("Microsoft.WindowsTerminal", StringComparison.OrdinalIgnoreCase) &&
             !family.StartsWith("Microsoft.WindowsStore", StringComparison.OrdinalIgnoreCase) &&
             !family.StartsWith("Microsoft.AAD", StringComparison.OrdinalIgnoreCase) &&
+            !family.Contains("AccountsControl", StringComparison.OrdinalIgnoreCase) &&
+            !family.Contains("Credential", StringComparison.OrdinalIgnoreCase) &&
             !family.Contains("ShellExperienceHost", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -148,10 +173,10 @@ internal static class WindowsAppDiscovery
                 if (root.Length == 0 || !Directory.Exists(root)) continue;
                 var paths = Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions
                 {
-                    RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true,
+                    RecurseSubdirectories = true, IgnoreInaccessible = true,
                     AttributesToSkip = FileAttributes.ReparsePoint
                 });
-                foreach (string path in paths.Take(160))
+                foreach (string path in paths)
                 {
                     token.ThrowIfCancellationRequested();
                     object? link = null;
@@ -181,7 +206,7 @@ internal static class WindowsAppDiscovery
             folder = ((dynamic)shell).NameSpace("shell:::{4234d49b-0245-4df3-b780-3893943456e1}");
             if (folder == null) return;
             items = ((dynamic)folder).Items();
-            int count = Math.Min(250, (int)((dynamic)items).Count);
+            int count = (int)((dynamic)items).Count;
             for (int i = 0; i < count; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -215,8 +240,12 @@ internal static class WindowsAppDiscovery
         uint pid;
         try
         {
-            int hr = ((IApplicationActivationManager)activator).ActivateApplication(appUserModelId, null, 0, out pid);
-            if (hr < 0 || pid == 0) return null;
+            // Windows only delegates this privilege if the caller currently holds it.
+            CoAllowSetForegroundWindow(activator, 0);
+            token.ThrowIfCancellationRequested();
+            int hr = ((IApplicationActivationManager)activator).ActivateApplication(appUserModelId, null, 2, out pid);
+            if (hr < 0) throw new COMException("Windows rejected package activation.", hr);
+            if (pid == 0) return null;
         }
         finally { Release(activator); }
 
@@ -246,6 +275,9 @@ internal static class WindowsAppDiscovery
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+
+    [DllImport("ole32.dll")]
+    private static extern int CoAllowSetForegroundWindow([MarshalAs(UnmanagedType.IUnknown)] object activator, nint reserved);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetApplicationUserModelId(SafeProcessHandle process, ref uint length, StringBuilder modelId);

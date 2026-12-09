@@ -2,6 +2,14 @@
 
 The public Windows x64 distribution is the [v2.0.1 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.1). See the [release notes](RELEASE_NOTES_v2.0.1.md) and the [README](../README.md) for installation, account setup and limitations. The [v2.0.0 tag, ZIP and verification record](V2_VERIFICATION.md) are unchanged.
 
+## Phase 1 desktop application workflow · 9 December 2026
+
+The post-v2.0.1 desktop host indexes installed graphical apps and uses the same launch and window tools from Chat and Work. Inline application approvals bind the local executable digest or exact package identity. Verified launches and focus changes hand off a task-local target to the existing UI Automation and reviewed screen tools. [Desktop behavior and permissions](TERMINAL_AND_APPLICATIONS.md)
+
+The production catalog probe found 100 entries on the test machine, including 41 Windows packages. Both WhatsApp and Notepad resolved to their installed AUMIDs. The offline regression cases cover a 300-package discovery fixture, a Chat launch review, exact session approval scope, and a real eligible Win32 fixture window with independent handle and PID evidence. Authenticated model tasks with the installed WhatsApp and Notepad packages remain pending.
+
+Debug and Release built with zero warnings and errors. All five focused Phase 1 tests passed, and the inline approval card was rendered with the offline provider fixture. The final standard-user Debug sweep passed 892 tests, failed four, and skipped the existing privilege-dependent symbolic-link case. On a focused retry the BYOK vision continuation and Character Map click passed. The Notepad save and native wheel and drag cases remained blocked at foreground activation and quiet input handoff, respectively. The earlier full Release sweep passed 891 tests, failed four native desktop cases including the optional real Calculator case, and skipped the same symbolic-link case. Foreground, input, and verification safeguards stayed active in every run.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

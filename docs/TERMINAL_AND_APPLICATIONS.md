@@ -2,14 +2,18 @@
 
 Task 13A retains the diagnostic catalog, bounded output, exact destination review and Job Object lifecycle boundary. Calculator arithmetic uses a separate user-opened graphical scope. [Release boundary evaluation](RELEASE_READINESS.md#evaluated-limits)
 
-Select **Terminal → Discover installed apps** to refresh candidates from Windows Start Menu shortcuts, registered App Paths, installed Windows packages and recognized native Codex and Claude Code installs. The trusted list shows the executable or package ID. Enable the session application grant and approve exact entries before an agent can use them. Shortcut arguments, shell wrappers, and URL handlers are excluded. If multiple applications match a display name, use the exact approved catalog ID.
+The WPF host indexes Start Menu shortcuts, Shell AppsFolder, registered App Paths, and known installation locations in the background. **Terminal → Discover installed apps** refreshes the index. Chat and Work advertise `application.list` and `application.launch` on native-function connections. Search by app name or use a catalog ID to resolve ambiguous matches. Launch accepts an existing graphical app ID or name with zero arguments. The local catalog pins each direct executable by canonical path and SHA-256 and records exact AUMIDs for package activation.
+
+In **Ask Me**, the inline launch review shows the exact target and offers **Allow Once**, **Always Allow (session)** for routine launches, and **Deny**. **Approve for Me** and **Full Access** automatically authorize argument-free launches from standard installation locations and eligible Windows packages. Other executable locations require high-impact review. Remembered approvals apply to the exact launch plan, including the executable digest or AUMID, and expire when the host exits or Emergency Stop is used.
+
+The desktop launch result is `LaunchedAndFocused`, `LaunchedBackground`, `AlreadyRunningFocused`, or `Failed`. A verified result records the live HWND, PID, and a scrubbed title locally. The provider receives the outcome and a task-scoped target alias. `desktop.list_windows` shares eligible visible app names and task-local aliases, with optional name filtering and pagination. `desktop.focus_window` binds a listed window and checks the foreground independently. Supported UI Automation and reviewed visual tools use the bound target and the existing per-monitor geometry checks. Rich UI Automation disclosures, image transfers, and sensitive interactions retain their review requirements. The built-in Notepad editor can disclose its bounded editor metadata and verifies the requested text with a fresh UI Automation read.
 
 ## Grants, catalog approvals, and scopes
 
 KYNOVELT separates **terminal command execution** from **Windows application control** using distinct host scopes and local approval boundaries:
 
 - **Terminal grant (`terminalScope`)**: Enables `terminal.run`, `process.status`, `process.stop`, and — only when an approved provider destination is configured — `process.output`. Terminal runs execute only entries from the vetted `CommandCatalog` that are marked `Enabled = true`.
-- **Application grant (`applicationScope`)**: Enables `application.list`, `application.launch`, `application.focus`, and `application.close`. Even with an active application grant, `application.launch` refuses any entry unless the user has explicitly toggled `ApprovedByUser = true` in the trusted local catalog (`ApplicationCatalog`). By default, all discovered applications start with `ApprovedByUser = false` and `AllowArguments = false`.
+- **Application grant (`applicationScope`)**: Covers catalog inspection and launch. The WPF host authorizes each launch through the current task and permission mode. The separate legacy tracked-process controls and fixture catalogs retain their explicit grant and approval checks. Discovered entries start with `ApprovedByUser = false` and `AllowArguments = false`.
 - **Independent tool registration**: `TerminalTool.Register` accepts `includeTerminalTools` and `includeApplicationTools` flags so a host can expose either surface or both. `process.status` and `process.stop` are registered whenever either surface is active; `process.output` is omitted unless `includeTerminalTools` is true and `approvedOutputDestination` is non-null.
 - **Working directory boundary**: Built-in diagnostics and approved applications require the executable's verified installation directory. Explicit fixture catalogs that support an authorized workspace directory validate it with `AuthorizedWorkspace.Open(..., writable: false)` and `EntryLease.AbsoluteDirectory`.
 
@@ -26,7 +30,9 @@ Native function names replace the dot with an underscore in provider requests (f
 | `process.output` | `auraProcessId`; optional `stream`, `startLine`, `lineCount` | High impact | Terminal | Read bounded scrubbed page from session-captured stream with byte, truncation, and redaction metadata (`ProcessOutputEvidence`) |
 | `process.stop` | `auraProcessId` | High impact | Terminal | Check protected-target guard, verify process identity, call `TerminateProcess`, and confirm OS exit within 3s (`ProcessStopEvidence`) |
 | `application.list` | optional `query` | Routine | Application | Read in-memory `ApplicationCatalog` entries and count available vs user-approved binaries (`ApplicationListEvidence`) |
-| `application.launch` | `appId`; optional `arguments`, `workingDirectory` (installation directory only) | Sensitive | Application | Verify `ApprovedByUser`, argument rules, and `.exe` SHA-256; confirm `IsProcessInJob`; poll ~2s for window or early exit (`ApplicationLaunchEvidence`) |
+| `application.launch` | `appId` | Routine for standard desktop installs and eligible packages, otherwise High impact | Application | Verify the executable or AUMID, bind an eligible live top-level window, and independently check foreground focus (`ApplicationLaunchEvidence`) |
+| `desktop.list_windows` | Optional `query`, `offset` | Routine | Desktop task | Enumerate eligible visible same-session windows and issue task-local aliases |
+| `desktop.focus_window` | `window` | Routine | Desktop task | Revalidate the listed instance, bind the window, and confirm actual foreground focus |
 | `application.focus` | `auraProcessId` | Sensitive | Application | Verify running GUI identity and non-protected target, restore/focus window, verify `GetForegroundWindow() == hwnd` (`ApplicationWindowEvidence`) |
 | `application.close` | `auraProcessId` | Sensitive | Application | Verify GUI identity and non-protected target, send `WM_CLOSE` via `SendMessageTimeoutW`, wait and check OS exit (`ApplicationCloseEvidence`) |
 
@@ -57,7 +63,7 @@ Every enabled default command sets `AllowExtraArguments = false`. Where a custom
 
 - Only direct `.exe` files without reparse-point path segments or unsafe protocol tokens (`://`, `http:`, `https:`, `file:`, `ms-`, `cmd:`, `powershell:`, `javascript:`, `vbscript:`) are accepted into the catalog.
 - Launch arguments are rejected whenever `AllowArguments = false`, and any allowed arguments are checked against unsafe protocol prefixes and disguised script/shortcut extensions (`.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.wsf`, `.hta`, `.lnk`, `.url`, `.msi`, `.scr`, `.com`, `.cpl`, `.reg`, etc.).
-- Because Windows store/packaged launcher stubs such as `calc.exe` can exit cleanly (`0`) after handing off UI hosting to Windows, `application.launch` reports that clean stub exit distinctly rather than pretending to hold a live window handle.
+- A clean launcher exit or a returned activation PID alone cannot verify an open window. Windows can deny focus even when the app opened successfully.
 
 ## Bounds, verification, and safety guarantees
 

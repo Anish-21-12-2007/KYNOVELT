@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Input;
 using KYNOVELT.Core;
+using KYNOVELT.Security;
 using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
@@ -66,6 +67,9 @@ internal sealed partial class WorkspaceViewModel
     private CommandCatalog commandCatalog = CommandCatalog.CreateDefault();
     private ApplicationCatalog applicationCatalog = ApplicationCatalog.DiscoverDefault();
     private ProcessExecutionService processService = null!;
+    private readonly CancellationTokenSource applicationDiscoveryLifetime = new();
+    private readonly SessionApplicationApprovals applicationApprovals = new();
+    private Task<ApplicationCatalog>? applicationDiscovery;
 
     private bool allowTerminalExecution;
     private bool shareTerminalOutput;
@@ -89,6 +93,10 @@ internal sealed partial class WorkspaceViewModel
 
     public Command ApprovePending { get; private set; } = null!;
     public Command DenyPending { get; private set; } = null!;
+    public Command AlwaysAllowApplication { get; private set; } = null!;
+    public bool ShowApplicationLaunchReview => CanReview && pending?.Action.Tool == "application.launch";
+    public bool CanAlwaysAllowApplication => automaticAppDiscovery != null && CanReview &&
+        pending is { } request && authority?.CanRememberApplication(request.Action) == true;
 
     public string IsolationLimitationsSummary =>
         "A Windows Job Object limits process lifetime and count. It does not isolate files, network, registry or credentials.";
@@ -188,6 +196,8 @@ internal sealed partial class WorkspaceViewModel
         RefreshInstalledApps = new(() => _ = DiscoverInstalledAppsAsync(), () => CanConfigureTerminal);
         ApprovePending = new(() => Decide(pending, true), () => CanReview);
         DenyPending = new(() => Decide(pending, false), () => CanReview);
+        AlwaysAllowApplication = new(() => CompleteReview(pending, true, null, rememberApplication: true),
+            () => CanAlwaysAllowApplication && ForegroundGraphics);
         processService = new ProcessExecutionService(processRegistry, ContainsSessionSecret);
         processRegistry.Changed += OnProcessRegistryChanged;
         RebuildTerminalCatalogs();
@@ -196,13 +206,22 @@ internal sealed partial class WorkspaceViewModel
 
     private async Task DiscoverInstalledAppsAsync()
     {
-        if (!CanConfigureTerminal) return;
-        Begin("Discovering installed Windows applications");
-        var token = cancel!.Token;
+        if (!CanConfigureTerminal || applicationDiscovery is { IsCompleted: false }) return;
+        var token = applicationDiscoveryLifetime.Token;
+        var previous = applicationCatalog;
+        TerminalNotice = "Discovering installed Windows applications.";
+        applicationDiscovery = Task.Run(() =>
+        {
+            try { return (automaticAppDiscovery ?? ApplicationCatalog.DiscoverInstalled)(token); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or RejectedRequest or
+                InvalidOperationException or System.Security.SecurityException or System.Runtime.InteropServices.COMException)
+            { return previous; }
+        }, token);
         try
         {
-            var discovered = await Task.Run(() => ApplicationCatalog.DiscoverInstalled(token), token);
+            var discovered = await applicationDiscovery;
             token.ThrowIfCancellationRequested();
+            if (closing || !ReferenceEquals(previous, applicationCatalog)) return;
             var approved = applicationCatalog.Entries.Where(e => e.ApprovedByUser).ToArray();
             foreach (var entry in discovered.Entries)
                 if (approved.Any(a => a.Id == entry.Id && a.Kind == entry.Kind &&
@@ -211,11 +230,12 @@ internal sealed partial class WorkspaceViewModel
                     discovered.SetApproval(entry.Id, true);
             applicationCatalog = discovered;
             RebuildTerminalCatalogs();
-            TerminalNotice = $"Found {applicationCatalog.Entries.Count(e => e.Available)} applications. Select the exact targets you want to authorize.";
+            TerminalNotice = ReferenceEquals(previous, discovered)
+                ? "Windows application discovery could not finish. The previous catalog is still available."
+                : $"Found {applicationCatalog.Entries.Count(e => e.Available)} installed applications.";
         }
         catch (OperationCanceledException) { TerminalNotice = "Application discovery cancelled."; }
         catch (Exception) { TerminalNotice = "Windows application discovery could not finish. The previous catalog is still available."; }
-        finally { End(); }
     }
 
     private void RebuildTerminalCatalogs()
@@ -327,7 +347,7 @@ internal sealed partial class WorkspaceViewModel
         if (!Editable) return;
 
         if (commands != null) commandCatalog = commands;
-        if (applications != null) applicationCatalog = applications;
+        if (applications != null) { applicationCatalog = applications; applicationDiscovery = null; }
         if (registry != null && !ReferenceEquals(registry, processRegistry))
         {
             processRegistry.Changed -= OnProcessRegistryChanged;

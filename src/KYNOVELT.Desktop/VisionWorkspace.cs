@@ -40,7 +40,8 @@ internal sealed partial class WorkspaceViewModel
     }
     public bool CanBeginVisionObjective => CanBeginGraphicalObjective && profile != null && profile.Config.Capabilities.Vision;
     public bool IsReviewingVisionImage => CanReview && pending?.Action.Tool == VisionShareTool.Definition.Name;
-    public string ReviewApprovalLabel => IsReviewingVisionImage ? "Approve image sharing" : "Approve";
+    public string ReviewApprovalLabel => IsReviewingVisionImage ? "Approve image sharing" :
+        pending?.Action.Tool == "application.launch" ? "Allow Once" : "Approve";
     public BitmapSource? VisionImagePreview => visionImagePreview;
     public string VisionStatus => IsReviewingVisionImage ? "Screenshot awaiting sharing approval." : visionStatus;
     public string? VisionObservationDetails => visionObservationDetails;

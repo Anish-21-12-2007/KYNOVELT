@@ -12,7 +12,7 @@ namespace KYNOVELT.Desktop;
 
 internal sealed record DesktopCandidate(nint Handle, int Pid, DateTime Started, string Image, string Application,
     string WindowClass, string Title, bool BuiltIn, int HostPid = 0, nint ContentHandle = 0,
-    string ProcessName = "", int Dpi = 96, int? MonitorScalePercent = null, string ClientBounds = "")
+    string ProcessName = "", int Dpi = 96, int? MonitorScalePercent = null, string ClientBounds = "", string AppUserModelId = "")
 {
     public string Label => string.IsNullOrEmpty(ClientBounds)
         ? $"{Application} · {Title} · PID {Pid} · 0x{Handle:X}"
@@ -134,7 +134,7 @@ internal sealed partial class DesktopTarget : IDisposable
                     result.Add(new(hwnd, (int)childPid, WindowsProcessNative.GetProcessCreationTimeUtc(childHandle), childPath,
                         application, cls, SanitizeWindowTitle(hwnd), builtIn, HostPid: (int)pid, ContentHandle: coreHwnd,
                         ProcessName: Path.GetFileNameWithoutExtension(childPath), Dpi: frameDpi,
-                        MonitorScalePercent: frameScale, ClientBounds: frameClientBounds));
+                        MonitorScalePercent: frameScale, ClientBounds: frameClientBounds, AppUserModelId: GetProcessAumid(childHandle)));
                     return result.Count < 64;
                 }
 
@@ -152,7 +152,7 @@ internal sealed partial class DesktopTarget : IDisposable
                 result.Add(new(hwnd, (int)pid, WindowsProcessNative.GetProcessCreationTimeUtc(handle), path, appName,
                     cls, SanitizeWindowTitle(hwnd), isBuiltIn,
                     ProcessName: Path.GetFileNameWithoutExtension(path), Dpi: dpi,
-                    MonitorScalePercent: scale, ClientBounds: clientBounds));
+                    MonitorScalePercent: scale, ClientBounds: clientBounds, AppUserModelId: GetProcessAumid(handle)));
             }
             catch (Exception e) when (e is IOException or Win32Exception or UnauthorizedAccessException or InvalidOperationException or RejectedRequest) { }
             return result.Count < 64;
@@ -328,7 +328,9 @@ internal sealed partial class DesktopTarget : IDisposable
                         throw new RejectedRequest("The target executable could not be found on disk.");
                 }
             }
-            if (!Discover(entries, default).Contains(candidate)) throw new RejectedRequest("The selected window changed. Refresh windows.");
+            if (!Discover(entries, default).Any(current =>
+                current with { Application = candidate.Application } == candidate))
+                throw new RejectedRequest("The selected window changed. Refresh windows.");
             DateTime hostStarted = default;
             string hostImage = "";
             if (candidate.HostPid != 0)
@@ -363,7 +365,8 @@ internal sealed partial class DesktopTarget : IDisposable
     private bool ProcessMatches()
     {
         if (process.IsInvalid || !WindowsProcessNative.VerifyProcessIdentity(process, Identity.Started, Identity.Image) ||
-            !SameUserAtNormalIntegrity(process))
+            !SameUserAtNormalIntegrity(process) ||
+            Identity.AppUserModelId.Length > 0 && GetProcessAumid(process) != Identity.AppUserModelId)
             return false;
         if (Identity.HostPid != 0)
         {
@@ -482,6 +485,13 @@ internal sealed partial class DesktopTarget : IDisposable
     }
 
     internal bool MightBeForeground() => MightBeForeground(GetForegroundWindow());
+
+    internal static bool IsForegroundSurface(DesktopCandidate candidate)
+    {
+        nint foreground = GetForegroundWindow();
+        return foreground != 0 && (foreground == candidate.Handle || foreground == candidate.ContentHandle ||
+            EligibleWindow(candidate.Handle, out nint popup) && foreground == popup);
+    }
 
     private bool MightBeForeground(nint foreground) =>
         foreground != 0 && (foreground == Identity.Handle || foreground == Identity.ContentHandle ||

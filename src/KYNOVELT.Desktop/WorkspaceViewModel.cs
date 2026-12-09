@@ -41,13 +41,17 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     private DesktopOperations? activeDesktopOperations;
     private string foregroundAttention = "";
 
+    private readonly Func<CancellationToken, ApplicationCatalog>? automaticAppDiscovery;
+
     public WorkspaceViewModel(Dispatcher ui, Func<ProviderConfiguration, SessionCredential, IDesktopConnection>? connect = null, LocalStore? store = null,
         Func<ProviderKind, string, int, CancellationToken, Task<IReadOnlyList<CatalogModel>>>? listModels = null,
         ChatGptOAuth? chatGptOAuth = null, ChatGptPlanClient? chatGptPlan = null,
         Func<CancellationToken, Task<CodexProbe>>? probeCodex = null,
-        BackgroundServices? backgroundServices = null)
+        BackgroundServices? backgroundServices = null,
+        Func<CancellationToken, ApplicationCatalog>? automaticAppDiscovery = null)
     {
         this.ui = ui;
+        this.automaticAppDiscovery = automaticAppDiscovery;
         this.connect = connect ?? ((c, k) => new DesktopConnection(new ProviderConnection(c, k)));
         this.store = store;
         this.listModels = listModels ?? ModelCatalog.ListAsync;
@@ -83,6 +87,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         InitializeHud();
         pulse = new DispatcherTimer(TimeSpan.FromMilliseconds(90), DispatcherPriority.Background, (_, _) => ReadEvents(), ui);
         pulse.Stop();
+        if (automaticAppDiscovery != null) _ = DiscoverInstalledAppsAsync();
     }
 
     public ProviderForm Form { get; } = new();
@@ -275,7 +280,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         if (CanSteer) return SubmitRevision(Input, fromBar: false);
         if (InWorkMode && Input.TrimStart().StartsWith('/')) return SubmitLocalCommand(Input);
         if (InWorkMode && !WorkConversationReady) return Task.CompletedTask;
-        return SubmitAsync(conversationOnly: InWorkMode ? !WorkProviderReady : !(graphicalIntent || calculatorIntent || visionIntent));
+        return SubmitAsync(conversationOnly: InWorkMode || automaticAppDiscovery != null
+            ? !WorkProviderReady : !(graphicalIntent || calculatorIntent || visionIntent));
     }
 
     public Task SubmitAsync(bool conversationOnly = false)
@@ -397,7 +403,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         else if (multiStep)
         {
             var registries = new List<IToolRegistry>();
-            bool allowDesktopWindows = work && ComputerUseEnabled && !sessionGraphicalRestricted &&
+            bool automaticTargets = automaticAppDiscovery != null && ComputerUseEnabled && ForegroundGraphics && !sessionGraphicalRestricted;
+            bool allowDesktopWindows = (work || automaticTargets) && ComputerUseEnabled && !sessionGraphicalRestricted &&
                 windowProfile == selected && HasEnrolledWindows &&
                 (ForegroundGraphics || (presentationState == WindowPresentationState.Minimized && fromBar));
             if (allowDesktopWindows)
@@ -406,10 +413,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 allowDesktopWindows = HasEnrolledWindows && windowProfile == selected;
             }
             var desktopTargets = allowDesktopWindows ? enrolledWindows.ToArray() : [];
-            var desktop = allowDesktopWindows
+            var desktop = allowDesktopWindows || automaticTargets
                 ? new DesktopOperations(desktopTargets, graphicalWorker, selected.Label + " · " + selected.Config.Destination,
-                    ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities)
+                    ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets)
                 : null;
+            DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
+                new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret);
             activeDesktopOperations = desktop;
             bool allowVisionTurn = work && selected.Config.Capabilities.Vision && desktop != null;
             if (desktop != null)
@@ -424,8 +433,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     allowVisionTurn ? StageWorkVisionObservation : null,
                     onLocalFrameCaptured: (png, target) => UpdateLocalScreenPreview(png, target,
                         () => ReferenceEquals(activeDesktopOperations, desktop) && !desktop.IsRevoked),
-                    capabilities: capabilities);
+                    capabilities: capabilities,
+                    automaticTargets: automaticTargets);
                 registries.Add(coordinateTools);
+                if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (allowVisionTurn)
                     turnVisionReviewTool = coordinateTools.CreateImageReviewTool();
             }
@@ -455,7 +466,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
 
             string? terminalScope = null;
             string applicationScope = "applications://approved";
-            bool hasTerminalOrApp = AllowTerminalExecution || AllowApplicationControl;
+            bool hasTerminalOrApp = AllowTerminalExecution || AllowApplicationControl || windowNavigation != null;
             if (hasTerminalOrApp)
             {
                 terminalScope = scope?.Root ?? workspace.Value.Root;
@@ -472,7 +483,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     ShareTerminalOutput ? selected.Config.Destination.AbsoluteUri : null,
                     ContainsSessionSecret,
                     AllowTerminalExecution,
-                    AllowApplicationControl));
+                    AllowApplicationControl || windowNavigation != null,
+                    windowNavigation,
+                    includeTrackedApplicationControls: AllowApplicationControl,
+                    applicationDiscovery: windowNavigation != null ? applicationDiscovery : null));
             }
 
             bool hasBrowser = work && ForegroundGraphics && AllowBrowserAutomation && !isVision;
@@ -528,15 +542,16 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 registries.Add(new RegisteredTools((FileCreationSchema.Definition, () => new FileCreate(workspace.Value, new FileVerifier()))));
 
             isGraphical = hasCalculator || hasGraphical || desktop != null || hasBrowser;
-            bool hasNonGraphical = scope != null || hasTerminalOrApp;
+            bool hasNonGraphical = scope != null || AllowTerminalExecution || AllowApplicationControl;
             activeGraphicalWork = isGraphical;
             dedicatedGraphicalWork = isGraphical && !hasNonGraphical;
-            pureCalculator = hasCalculator && !hasGraphical && !hasNonGraphical;
+            pureCalculator = hasCalculator && !hasGraphical && !hasNonGraphical && (!automaticTargets || calculatorIntent);
 
             tools = new CompositeToolRegistry([.. registries]);
             var grants = tools.Declarations.Select(schema => new ScopeGrant(
                 schema.Name,
                 schema.Name.StartsWith("window.", StringComparison.Ordinal) ||
+                schema.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
                 schema.Name is "screen.observe" or "pointer.act" or "keyboard.act"
                     ? desktop!.Scope :
                 schema.Name == CalculatorTool.Definition.Name
@@ -555,7 +570,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                                         : scope?.Root ?? workspace.Value.Root));
             if (turnVisionReviewTool != null && desktop != null)
                 grants = grants.Append(new ScopeGrant(turnVisionReviewTool.Schema.Name, desktop.Scope));
-            owner = new UserAuthority(grants);
+            owner = new UserAuthority(grants, applicationApprovals: windowNavigation == null ? null : applicationApprovals);
         }
         else
         {
@@ -911,10 +926,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             step.Target = alaunch.Target;
             step.Evidence = $"{alaunch.Method}\nApp {alaunch.AppId}" +
                 (alaunch.ProcessId is { } pid ? $" · PID {pid}" : "") +
+                (alaunch.WindowHandle is { } hwnd ? $" · HWND 0x{hwnd:X}" : "") +
                 (alaunch.AuraProcessId is { } aid ? $"\nTracked ID {aid}" : "") +
                 $"\nJob Object {(alaunch.InJobObject ? "Yes" : "No")}" +
                 (string.IsNullOrWhiteSpace(alaunch.WindowTitle) ? "" : $"\nWindow {alaunch.WindowTitle}") +
-                $"\n{alaunch.Outcome}";
+                $"\n{alaunch.Outcome}" +
+                (alaunch.Reason is { } reason ? $"\n{reason}" : "");
             run.Evidence = step.Evidence;
         }
         else if (result.Evidence is ApplicationWindowEvidence aw)
@@ -1094,7 +1111,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
     public bool Decide(ApprovalRequest? displayed, bool approve) => CompleteReview(displayed, approve, null);
 
-    private bool CompleteReview(ApprovalRequest? displayed, bool approve, string? clarification)
+    private bool CompleteReview(ApprovalRequest? displayed, bool approve, string? clarification, bool rememberApplication = false)
     {
         ui.VerifyAccess();
         if (!CanReview || !ForegroundGraphics || displayed == null || pending != displayed || answer == null) return false;
@@ -1110,7 +1127,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 return false;
             }
         }
-        var receipt = approve ? authority!.Approve(displayed) : null;
+        var receipt = approve ? (rememberApplication ? authority!.ApproveApplicationForSession(displayed) : authority!.Approve(displayed)) : null;
         if (receipt != null && reply != null) workClarification!.Stage(displayed.Action, reply);
         answer.TrySetResult(receipt); pending = null; answer = null; Refresh();
         return !approve || receipt != null;
@@ -1124,6 +1141,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     public void EmergencyStop()
     {
         ui.VerifyAccess(); stopped = true; activity = "Emergency stopped";
+        applicationApprovals.Clear();
         execution?.Stop(); processRegistry.EmergencyStop(); StopHudServices(); CancelCurrent();
         ResetAgentCards(emergency: true);
         activeDesktopOperations?.Revoke();
@@ -1248,6 +1266,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     {
         ui.VerifyAccess();
         closing = true;
+        applicationDiscoveryLifetime.Cancel();
         paused = true;
         EmergencyStop();
         await Task.WhenAny(operation, Task.Delay(TimeSpan.FromSeconds(2)));

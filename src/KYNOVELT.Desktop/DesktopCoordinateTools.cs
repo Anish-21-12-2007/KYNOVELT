@@ -47,7 +47,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         string MaskedPixelHash,
         DateTimeOffset CapturedAt);
 
-    private readonly IReadOnlyList<DesktopTarget> windows;
+    private IReadOnlyList<DesktopTarget> windows => operations.Targets;
+    private readonly bool automaticTargets;
     private readonly GraphicalWorker worker;
     private readonly DesktopOperations operations;
     private readonly Func<string, bool> containsSecret;
@@ -69,9 +70,10 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         Action<VisionObservation>? stageVisionObservation = null,
         TimeProvider? clock = null,
         Action<AgentPng, string>? onLocalFrameCaptured = null,
-        ComputerUseCapabilities? capabilities = null)
+        ComputerUseCapabilities? capabilities = null,
+        bool automaticTargets = false)
     {
-        this.windows = windows;
+        this.automaticTargets = automaticTargets;
         this.worker = worker;
         this.operations = operations;
         this.containsSecret = containsSecret;
@@ -80,7 +82,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         this.clock = clock ?? TimeProvider.System;
         this.onLocalFrameCaptured = onLocalFrameCaptured;
         this.capabilities = capabilities ?? operations.Capabilities;
-        Declarations = BuildDeclarations(windows.Count, this.capabilities);
+        Declarations = BuildDeclarations(automaticTargets ? 1 : windows.Count, this.capabilities);
     }
 
     public IReadOnlyList<ToolSchema> Declarations { get; }
@@ -103,7 +105,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
 
     public ITool Resolve(string name)
     {
-        if (windows.Count == 0) throw new RejectedRequest("Unsupported tool.");
+        if (!automaticTargets && windows.Count == 0) throw new RejectedRequest("Unsupported tool.");
         return name switch
         {
             "screen.observe" => new ScreenObserveTool(this),

@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using KYNOVELT.Desktop.Controls;
 using KYNOVELT.Storage;
+using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
 
@@ -78,7 +79,7 @@ public partial class MainWindow : Window
                 if (!store.NeedsReset && services.Startup is RegistryStartupRegistration registration)
                     registration.MigrateLegacy(Environment.ProcessPath, store.State.Behavior ?? ApplicationSettings.Default);
                 return new WorkspaceViewModel(System.Windows.Threading.Dispatcher.CurrentDispatcher,
-                    store: store, backgroundServices: services);
+                    store: store, backgroundServices: services, automaticAppDiscovery: ApplicationCatalog.DiscoverInstalled);
             }
             catch { store.Dispose(); throw; }
         }
@@ -86,7 +87,7 @@ public partial class MainWindow : Window
         {
             var fallback = new WorkspaceViewModel(
                 System.Windows.Threading.Dispatcher.CurrentDispatcher,
-                backgroundServices: services);
+                backgroundServices: services, automaticAppDiscovery: ApplicationCatalog.DiscoverInstalled);
             fallback.ReportStorageUnavailable();
             return fallback;
         }
