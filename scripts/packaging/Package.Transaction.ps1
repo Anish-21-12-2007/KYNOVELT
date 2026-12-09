@@ -2,7 +2,7 @@ function Get-PackageDestination([string]$RepoRoot, [string]$OutputDir) {
     Assert-PhysicalPath $RepoRoot
     $dist = Join-Path $RepoRoot 'dist'
     if (Test-Path -LiteralPath $dist) { Assert-PhysicalPath $dist }
-    if (!$OutputDir) { $OutputDir = 'KYNOVELT-v2.0.0-win-x64' }
+    if (!$OutputDir) { $OutputDir = 'KYNOVELT-v2.0.1-win-x64' }
     $value = $OutputDir.Replace('/', '\')
     $leaf = [IO.Path]::GetFileName($value)
     if ($leaf.Length -gt 70 -or $leaf -notmatch '\AKYNOVELT-(?:v[0-9]+\.[0-9]+\.[0-9]+-)?win-x64(?:-[a-z0-9]+(?:[._-][a-z0-9]+)*)?\z') { throw 'Expected a KYNOVELT win-x64 release label.' }

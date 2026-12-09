@@ -11,7 +11,7 @@ namespace KYNOVELT.Desktop.Tests;
 
 public partial class WorkspaceTests
 {
-    [DllImport("user32")] private static extern bool SetWindowPos(nint h, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)] private static extern bool SetWindowPos(nint h, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
 
     private sealed class WindowTestReview(UserAuthority owner, string scope) : IApprovalChannel

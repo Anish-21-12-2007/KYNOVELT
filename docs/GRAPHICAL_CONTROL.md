@@ -61,4 +61,4 @@ The Windows integration tests launch the compiled practice application in a real
 Direct desktop inspection verified navigation, practice launch, discovered identity and the separate authorization control. Rendered WPF test captures exercised the full authorized flow with the real test window and offline provider. The native client-area capture returned **695 × 603 pixels at 120 DPI** in the observed run.
 
 
-[Project verification and change inventory](PROJECT_STATE.md) · [Graphical boundary ADR](decisions/0016-bounded-graphical-control.md)
+[Task 10 milestone summary](TASK_TRACKER.md) · [Graphical boundary ADR](decisions/0016-bounded-graphical-control.md)

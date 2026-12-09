@@ -33,7 +33,7 @@ The opt-out deadline check terminated a waiting child after 500 ms and reported 
 
 ## Evidence and regression
 
-Results are under ignored `TestResults/18D2`. The final fixtures and interop source are in `Probe`. The relevant logs are `installed-toolchain-repeat.txt`, `installed-toolchain-verified.txt`, `ambient-control.txt`, `probe-build.txt`, and `policy-regression.trx`. Logs from earlier harness iterations remain available. To reproduce at the same pinned SDK and runtime from the repo root in standard PowerShell:
+The local run kept its results under ignored `TestResults/18D2` and its fixtures and interop source in `Probe`. The relevant logs are `installed-toolchain-repeat.txt`, `installed-toolchain-verified.txt`, `ambient-control.txt`, `probe-build.txt`, and `policy-regression.trx`. The following commands document that run on the pinned SDK and runtime; the probe and logs are not shipped in a source checkout:
 
 ```powershell
 dotnet build 'TestResults/18D2/Probe/IsolationProbe.csproj' --nologo
@@ -43,4 +43,4 @@ dotnet 'TestResults/18D2/Probe/bin/Debug/net10.0-windows/IsolationProbe.dll'
 
 No KYNOVELT production source, solution projects or release tests changed. The 730-test saved-page preview baseline still matches the four recorded binary hashes. Nine focused typed-CLI and disabled-command regressions passed on that build without failures or skips. The probe build reported zero warnings and errors. [Frozen build hashes](SAVED_PAGE_PREVIEW_VERIFICATION.md#regression-and-administrator-reconciliation)
 
-**Next gate.** Keep 18D.3 blocked until a backend passes the complete SDK build/test and isolation checks. A disposable Windows VM on a supported host is a separate candidate. The local direct-compiler result can inform a narrower toolchain design. General builds, tests, shells and native Codex turns stay disabled. Live model, reviewed screenshot reasoning and mixed-DPI acceptance remain separate. [Roadmap](AGENT_UPGRADE_ROADMAP.md)
+**Next gate.** Keep 18D.3 blocked until a backend passes the complete SDK build/test and isolation checks. A disposable Windows VM on a supported host is a separate candidate. The local direct-compiler result can inform a narrower toolchain design. General builds, tests, shells and native Codex turns stay disabled. Live model, reviewed screenshot reasoning and mixed-DPI acceptance remain separate. [Build containment decision](decisions/0013-git-and-build-containment.md)

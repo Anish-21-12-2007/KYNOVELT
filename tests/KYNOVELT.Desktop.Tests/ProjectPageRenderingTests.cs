@@ -6,13 +6,18 @@ using System.Windows.Threading;
 using KYNOVELT.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Xunit.Abstractions;
 
 namespace KYNOVELT.Desktop.Tests;
 
-public sealed partial class ProjectWorkspaceTests
+[Collection(nameof(DesktopWindowCollection))]
+public sealed partial class ProjectWorkspaceTests(ITestOutputHelper output)
 {
     [Fact]
-    public Task SavedSitePreviewRendersRealDomCssAndImageInPrivateBrowser() => OnDesktop(async () =>
+    public Task SavedSitePreviewRendersRealDomCssAndImageInPrivateBrowser() =>
+        WpfTestProcess.RunAsync(WpfScenario.PrivatePreview, 65, output);
+
+    internal static async Task VerifyPrivatePreviewAsync()
     {
         using var store = new TempStoreFixture();
         using var project = new TempProjectFixture();
@@ -51,14 +56,30 @@ public sealed partial class ProjectWorkspaceTests
         Assert.Equal(1, prepared.Snapshot.Images);
 
         var control = new WebView2();
-        var window = new Window { Title = "KYNOVELT synthetic saved page preview", Width = 860, Height = 580, Content = control };
+        var window = new Window { Title = "KYNOVELT synthetic saved page preview", Width = 860, Height = 580,
+            ShowInTaskbar = false, ShowActivated = false, Content = control };
         using var renderer = new ProjectPageRenderer(control);
-        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.ContentRendered += (_, _) => rendered.TrySetResult();
+        var exited = new TaskCompletionSource<CoreWebView2BrowserProcessExitedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         CoreWebView2Environment? environment = null;
-        window.Show();
+        long browserId = 0;
+        void BrowserExited(object? sender, CoreWebView2BrowserProcessExitedEventArgs args) => exited.TrySetResult(args);
+        control.CoreWebView2InitializationCompleted += (_, args) =>
+        {
+            if (!args.IsSuccess) return;
+            environment = control.CoreWebView2.Environment;
+            browserId = control.CoreWebView2.BrowserProcessId;
+            environment.BrowserProcessExited += BrowserExited;
+        };
         try
         {
+            window.Show();
+            await rendered.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.True(control.IsLoaded && control.Handle != IntPtr.Zero, "The private renderer needs a realized HWND.");
             var evidence = await renderer.RenderAsync(prepared.Snapshot, prepared.BrowserData, default);
+            Assert.NotNull(environment);
+            Assert.Equal(prepared.BrowserData, Path.TrimEndingDirectorySeparator(environment.UserDataFolder), ignoreCase: true);
             Assert.True(control.CoreWebView2.Profile.IsInPrivateModeEnabled);
             Assert.False(control.CoreWebView2.Settings.IsScriptEnabled);
             Assert.False(control.CoreWebView2.Settings.IsWebMessageEnabled);
@@ -81,11 +102,19 @@ public sealed partial class ProjectWorkspaceTests
         }
         finally
         {
-            environment = control.CoreWebView2?.Environment;
-            if (environment != null) environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
             renderer.Dispose();
             window.Close();
-            if (environment != null) await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (environment != null)
+            {
+                try
+                {
+                    var termination = await exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    Assert.Equal(browserId, (long)termination.BrowserProcessId);
+                    Assert.Equal(CoreWebView2BrowserProcessExitKind.Normal, termination.BrowserProcessExitKind);
+                    Console.WriteLine($"Private browser {browserId}: normal exit and profile released.");
+                }
+                finally { environment.BrowserProcessExited -= BrowserExited; }
+            }
         }
-    });
+    }
 }

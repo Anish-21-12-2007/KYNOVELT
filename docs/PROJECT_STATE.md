@@ -1,16 +1,42 @@
-# KYNOVELT v2.0.0 release verification
+# Project state
 
-Windows x64, 8 December 2026. The Release solution build passed with zero warnings and zero errors. The product assemblies and Windows application manifest use version 2.0.0. The Default desktop was both the test thread desktop and the input desktop. An available desktop alone does not guarantee foreground activation or valid screen capture.
+The public Windows x64 distribution is the [v2.0.0 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.0). Its [verification record](V2_VERIFICATION.md) describes the tagged binaries, not later changes on main. See the [release notes](RELEASE_NOTES_v2.0.0.md) and the [README](../README.md) for installation, account setup and limitations.
 
-| Suite | Direct observation |
-| --- | --- |
-| ExecutionProof | 528 passed, no failures, one symbolic-link privilege skip. No Administrator result for these binaries. |
-| Desktop | 301 passed, 14 failed, no skips in the full sweep of 315. The real Calculator and synthetic multi-stage source repair passed. |
-| Voice | 37 passed, none failed or skipped. Synthetic recognition/playback tests, not microphone or acoustic acceptance. |
-| Separate layout suite | 10 Release cases passed. The 1280×820 and compact HUD layouts were rendered with fixture data. |
+## Current v2.0.1 candidate
 
-The 14 Desktop failures were nine image-review waits, three native foreground/occlusion/input checks, one WebView2 initialization timeout, and one WPF application-lifetime collision in the test host. They are not counted as passing. An earlier green build is not evidence for this one. Do not rely on unattended graphical control; stop if a window cannot be safely identified or brought forward.
+All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). Portable-package verification is separate. See the [candidate release notes](RELEASE_NOTES_v2.0.1.md).
 
-The repair fixture received a failed reviewed checklist, obtained a C# parser diagnostic and the file fingerprint, applied a journaled patch, and rechecked the original criteria. The harness separately reopened the repaired source and JSON. This exercises the real dispatcher and disk writes with a **scripted provider**. It does not demonstrate authenticated model intelligence. Source syntax checks do not build or run user code.
+## Earlier post-tag investigation, 8 December 2026
 
-Each user supplies their own supported provider connection. Fresh attended account-powered project creation/repair, reviewed live-model screenshot reasoning, physical two-way speech and barge-in, a second physical DPI configuration, and first-run setup in a clean Windows user profile are not certified by this release. Native Codex coding turns and general model-driven host shells/builds/tests are not enabled.
+This local candidate keeps the tagged production sources unchanged. A separate build directory contained 429 verified solution, source, test and script inputs, with no reference repositories, local Git history, user profile data or previous project outputs copied in. The .NET 10.0.404 SDK restored all 14 projects using the installed package cache. Debug and Release each built with zero warnings and errors. The four Release suites ran serially, with the Windows thread and input desktop both named Default. The real Calculator case was enabled on a fresh scratch instance.
+
+| Release test suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| ExecutionProof | 528 | 0 | 1 |
+| Desktop | 311 | 4 | 0 |
+| Voice | 37 | 0 | 0 |
+| Layout | 10 | 0 | 0 |
+| **Total** | **886** | **4** | **1** |
+
+The image-review fixtures, WPF lifetime tests, real private WebView2 rendering and Calculator passed. Four native cases did not: Character Map rejected a changed pointer position; wheel/drag detected a held modifier or mouse button; a test cover did not own the requested hit point; and Notepad changed during post-input observation. The Notepad result is unverified, not permission to replay a write. None of these four cases overlapped another test case. A later eight-second check, with no test input injected, observed 23 changes in the Windows last-input timestamp. This does not establish what caused each failure. Targeted passes do not override the full sweep. No test assertion or production input safeguard was relaxed to mark a failure as passing.
+
+A final readiness check waited up to 48 seconds for an uninterrupted 18-second input-idle interval before retrying those four tests. The longest observed interval was 2.047 seconds, so it sent no input and started no test. Resume on a dedicated, hands-off desktop.
+
+A separately elevated, filtered run passed the symbolic-link test. Its test ID and assembly path matched the standard-user skip; the assembly SHA-256 before and after was `E9CCE8F35DBAB76CB7560EFD8435806693ACA916C264992236BC1BE9F769D46F`. Across both privilege levels this closes the only skip: **887 distinct passes, 4 failures, no outstanding privilege skip**. No Windows security settings were changed.
+
+A fresh authenticated model repair and reviewed screenshot response, physical two-way voice and interruption, physical mixed-DPI and clean Windows-profile first launch are separate, unverified gates. The [attended field-repair procedure](../tests/Fixtures/AttendedWork/README.md) describes how to capture both redacted provider evidence and independent disk verification without importing credentials. The prerelease is not promoted or replaced by this candidate.
+
+## Build and test from source
+
+Use Windows 11 x64, the .NET 10 SDK and a standard user account. No reference repositories, provider credentials or private configuration are build inputs. Run these commands in PowerShell from the solution root:
+
+~~~powershell
+dotnet restore KYNOVELT.slnx
+dotnet build KYNOVELT.slnx -c Debug --no-restore
+dotnet build KYNOVELT.slnx -c Release --no-restore
+dotnet test KYNOVELT.slnx -c Release --no-build --no-restore -m:1
+~~~
+
+Keep the interactive Windows Default desktop unlocked and available to the tests. Do not run native input or layout suites concurrently or interact with their windows. A foreground denial or unverifiable observation is not a successful action. The symbolic-link test may need a separately authorized elevated run; do not weaken Windows security settings. Provider fixtures and synthetic voice tests do not certify account access, a physical microphone or acoustic interruption.
+
+The [packaging guide](../scripts/packaging/README.md) explains the positive file inventory, third-party notices, portable ZIP and independent hash checks. Production source lives under `src/`; the execution proof console under `prototypes/` is a maintained integration host used by the test suite.

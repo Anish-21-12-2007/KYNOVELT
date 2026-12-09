@@ -403,7 +403,9 @@ internal static class DesktopCoordinateInput
             if (CursorMatches(point)) return;
             if (token.WaitHandle.WaitOne(5)) token.ThrowIfCancellationRequested();
         }
-        RequireCursor(point);
+        token.ThrowIfCancellationRequested();
+        if (!CursorMatches(point))
+            throw new RejectedRequest("Windows did not confirm arrival at the reviewed pointer position. Observe again.");
     }
 
     internal static (string Role, string Runtime, bool FileDialog) InspectFocusedSurface(

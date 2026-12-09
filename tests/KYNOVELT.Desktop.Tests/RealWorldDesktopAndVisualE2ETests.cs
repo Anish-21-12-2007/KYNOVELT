@@ -18,29 +18,9 @@ using Xunit.Abstractions;
 
 namespace KYNOVELT.Desktop.Tests;
 
+[Collection(nameof(DesktopWindowCollection))]
 public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
 {
-    private static Task OnDesktop(Func<Task> test, int timeoutSeconds = 45)
-    {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            var ui = Dispatcher.CurrentDispatcher;
-            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(ui));
-            ui.BeginInvoke(new Action(async () =>
-            {
-                try { await test(); done.TrySetResult(); }
-                catch (Exception ex) { done.TrySetException(ex); }
-                finally { ui.BeginInvokeShutdown(DispatcherPriority.Background); }
-            }));
-            Dispatcher.Run();
-        })
-        { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return done.Task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
-    }
-
     private sealed class ScriptedAgentConnection(Func<AgentRequest, int, AgentReply> script) : IDesktopConnection, IStreamingAgentProvider
     {
         private int turn;
@@ -148,7 +128,10 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
     }
 
     [Fact]
-    public Task CaptureAndVerifyAllThreeInterfaces_MainWindow_WorkWindow_VoiceModeWindow() => OnDesktop(async () =>
+    public Task CaptureAndVerifyAllThreeInterfaces_MainWindow_WorkWindow_VoiceModeWindow() =>
+        WpfTestProcess.RunAsync(WpfScenario.VisualInterfaces, 45, output);
+
+    internal static async Task VerifyVisualInterfacesAsync(App app)
     {
         string? envDir = Environment.GetEnvironmentVariable("KYNOVELT_E2E_CAPTURE_DIR");
         bool keepCaptures = !string.IsNullOrWhiteSpace(envDir);
@@ -159,20 +142,13 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
         Directory.CreateDirectory(captureDir);
         Directory.CreateDirectory(tempStoreRoot);
 
-        var app = new App(launchWorkspace: false) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        foreach (var resource in new[] { "Light", "Controls" })
-        {
-            app.Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri($"/KYNOVELT.Desktop;component/Themes/{resource}.xaml", UriKind.Relative)
-            });
-        }
         app.SetDark(true);
 
         try
         {
             var conn = new ScriptedAgentConnection((_, _) => new AgentReply("All local systems nominal. Preview server and Edge CDP verified.", []));
-            await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => conn);
+            await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => conn,
+                store: new LocalStore(Path.Combine(tempStoreRoot, "workspace")));
             vm.Form.Kind = ProviderKind.OpenAI;
             vm.Form.Protocol = ApiProtocol.Responses;
             vm.Form.DisplayName = "KYNOVELT E2E HUD";
@@ -216,6 +192,8 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
 
             // 1. MainWindow across key HUD views
             var mainWindow = new MainWindow(vm) { Width = 1280, Height = 820, ShowInTaskbar = false, ShowActivated = false };
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mainWindow.Closed += (_, _) => closed.TrySetResult();
             mainWindow.Show();
             try
             {
@@ -238,7 +216,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     Assert.True(content.ActualWidth >= 1200);
                     Assert.True(content.ActualHeight >= 760);
                     string saved = SaveWpfCapture(content, captureDir, fileName);
-                    output.WriteLine($"Captured MainWindow view: {saved} ({new FileInfo(saved).Length} bytes)");
+                    Console.WriteLine($"Captured MainWindow view: {saved} ({new FileInfo(saved).Length} bytes)");
                 }
 
                 // Return to Command Center & check WebGL 3D AI Core Orb initialization
@@ -260,11 +238,11 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                         await using var fs = File.Create(orbPngPath);
                         await orb.OrbWebView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
                         await fs.FlushAsync();
-                        output.WriteLine($"Captured WebGL 3D AI Core Orb: {orbPngPath} ({new FileInfo(orbPngPath).Length} bytes)");
+                        Console.WriteLine($"Captured WebGL 3D AI Core Orb: {orbPngPath} ({new FileInfo(orbPngPath).Length} bytes)");
                     }
                     else
                     {
-                        output.WriteLine($"WebGL AI Core Orb stayed on WPF fallback (OrbWebView.Visibility={orb.OrbWebView.Visibility}, CoreReady={orb.OrbWebView.CoreWebView2 != null}).");
+                        Console.WriteLine($"WebGL AI Core Orb stayed on WPF fallback (OrbWebView.Visibility={orb.OrbWebView.Visibility}, CoreReady={orb.OrbWebView.CoreWebView2 != null}).");
                     }
                 }
 
@@ -282,7 +260,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 Assert.True(workRoot.ActualWidth >= 400);
                 Assert.True(workRoot.ActualHeight >= 150);
                 string workPath = SaveWpfCapture(workRoot, captureDir, "work-bar.png");
-                output.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");
+                Console.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");
                 workWin.Close();
 
                 // 3. VoiceModeWindow (Voice Mode HUD)
@@ -297,7 +275,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     Assert.True(voiceRoot.ActualWidth >= 680);
                     Assert.True(voiceRoot.ActualHeight >= 540);
                     string voicePath = SaveWpfCapture(voiceRoot, captureDir, "voice-mode-hud.png");
-                    output.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");
+                    Console.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");
                 }
                 finally
                 {
@@ -307,18 +285,18 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
             finally
             {
                 mainWindow.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             }
         }
         finally
         {
             app.SetDark(false);
-            app.Shutdown();
             if (!keepCaptures && Directory.Exists(captureDir))
                 Directory.Delete(captureDir, recursive: true);
             if (Directory.Exists(tempStoreRoot))
                 Directory.Delete(tempStoreRoot, recursive: true);
         }
-    });
+    }
 
     private static byte[] BuildPreviewPixels(int width, int height)
     {

@@ -41,7 +41,7 @@ Run only under separate Task 13C authorization. Use a locally built development 
 5. If advertising vision, use a test BYOK model with documented PNG and function support and the first-party scratch window. Review the exact sample image and destination, deny once and verify no request. In an approved follow-up verify the resulting UIA state. Do not enter personal data. Deny a second image and confirm the prior effect remains separately verified.
 6. Use a visible desktop session to exercise the Explorer tray menu and register an available restore chord, since `Ctrl+Alt+Space` was already owned by another app. Verify that the shortcut restores a hidden KYNOVELT window and that a deliberate collision displays the conflict. Repeat emergency stop and clean exit, confirm startup is disabled and verify that no owned process remains. Record live UI evidence separately from renders. Before release, resolve live billing and authorization discrepancies or omit the unverified routes from the advertised scope.
 
-The final build, test counts and media links are recorded in the project state. [Verification](PROJECT_STATE.md#task-13b-checkpoint) · [Release scope](RELEASE_READINESS.md)
+The [task tracker](TASK_TRACKER.md) summarizes the Task 13B test counts. The [release checklist](RELEASE_READINESS.md) distinguishes those offline checks from the live gates.
 
 ## Changed files
 
@@ -49,4 +49,4 @@ The final build, test counts and media links are recorded in the project state. 
 - Desktop: `CalculatorWindows.cs`, `CalculatorWorkspace.cs`, `ProjectsView.xaml` and `WorkspaceViewModel.cs` under `src/KYNOVELT.Desktop`. Added `ProjectContextReview.cs`.
 - Tools: `CodexRpc.cs`, `CommandCatalog.cs`, `ProcessExecutionService.cs`, `ProjectGitService.cs`, `ProjectTool.cs`, `TerminalTool.cs` and `WindowsProcessNative.cs` under `src/KYNOVELT.Tools`. Added `GitInspectionBoundary.cs`.
 - Tests: `CalculatorTests.cs`, `ProjectWorkspaceTests.cs`, `TerminalWorkspaceTests.cs` and `WorkspaceTests.cs` under `tests/KYNOVELT.Desktop.Tests`. `CodexAppServerTests.cs`, `CodingWorkspaceTests.cs` and `TerminalProcessTests.cs` under `tests/ExecutionProof.Tests`. Updated `tests/Fixtures/ProcessFixture/CodexRpcFixture.cs`.
-- Documentation: added `SECURITY_AUDIT.md`. Updated `CODING_WORKSPACE.md`, `PERMISSIONS.md`, `PROJECT_STATE.md`, `RELEASE_READINESS.md`, `TASK_TRACKER.md`, `TERMINAL_AND_APPLICATIONS.md` and `THREAT_MODEL.md`. Added four live captures under `docs/screenshots`, linked from the project checkpoint.
+- Documentation: added `SECURITY_AUDIT.md`. Updated `CODING_WORKSPACE.md`, `PERMISSIONS.md`, `PROJECT_STATE.md`, `RELEASE_READINESS.md`, `TASK_TRACKER.md`, `TERMINAL_AND_APPLICATIONS.md` and `THREAT_MODEL.md`. Four live captures were recorded for this audit; they are not part of the public checkout.

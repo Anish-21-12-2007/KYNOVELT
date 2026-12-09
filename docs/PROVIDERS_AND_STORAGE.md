@@ -21,7 +21,7 @@ Use credentials issued for the intended API. Claude Code sign-in and Codex subsc
 
 Saved Agent Router, OpenRouter and custom profiles from development builds remain inactive. KYNOVELT excludes them from both profile pickers and skips their credential records when opening provider sessions. A prior active selection from an unsupported provider is cleared. Users can select a supported profile explicitly. Existing settings and unrelated DPAPI records remain in local storage.
 
-Task 13C.7 recorded an HTTP 401 client rejection from Agent Router. Task 13C.8 removes support for selecting that provider and clears the temporary testing credential and its binding from the development installation. See the [live test evidence](PROJECT_STATE.md#task-13c7-live-public-connection).
+Task 13C.7 recorded an HTTP 401 client rejection from Agent Router. Task 13C.8 removed support for selecting that provider and cleared the temporary testing credential and its binding from the development installation. Both checkpoints are summarized in the [task tracker](TASK_TRACKER.md).
 
 ## Native continuation and context
 
@@ -65,7 +65,7 @@ dotnet run --project src/KYNOVELT.Desktop/KYNOVELT.Desktop.csproj --no-build
 4. Restart KYNOVELT to check the theme, history, `ComputerUseEnabled` preference (with zero restored target grants), and active profile. A remembered key should be available with an untested connection state. A session-only profile should ask for a key. Startup should show **Ask Me** and **Idle**.
 5. For ChatGPT plan live checks, follow the 12-step walkthrough in [ChatGPT plan deferred live walkthrough](CHATGPT_PLAN.md#deferred-live-walkthrough).
 
-Official endpoints and request formats were verified against documentation. Automated coverage uses synthetic keys, mock transport and isolated Windows storage. Live OpenAI, Anthropic and Gemini API-key verification remains pending. Task 13C.6 verified live ChatGPT plan text inference. [ChatGPT inference record](PROJECT_STATE.md#task-13c6-live-inference-checkpoint)
+Official endpoints and request formats were verified against documentation. Automated coverage uses synthetic keys, mock transport and isolated Windows storage. Live OpenAI, Anthropic and Gemini API-key verification remains pending. [Task 13C.6](RELEASE_READINESS.md#task-13c6-live-gate) verified live ChatGPT plan text inference on that build.
 
 ## Native Codex account and catalog state
 

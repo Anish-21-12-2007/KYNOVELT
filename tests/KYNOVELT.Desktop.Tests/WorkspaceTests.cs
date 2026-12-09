@@ -8,10 +8,12 @@ using KYNOVELT.Core;
 using KYNOVELT.Desktop;
 using KYNOVELT.Providers;
 using KYNOVELT.Storage;
+using Xunit.Abstractions;
 
 namespace KYNOVELT.Desktop.Tests;
 
-public partial class WorkspaceTests
+[Collection(nameof(DesktopWindowCollection))]
+public partial class WorkspaceTests(ITestOutputHelper output)
 {
     // Pump a real WPF dispatcher so background continuations and approval callbacks
     // go through the same synchronization context as the desktop executable.
@@ -583,96 +585,89 @@ public partial class WorkspaceTests
 
     [Fact]
     // This aggregate test renders several WPF workspaces and starts real Windows fixtures.
-    public Task MaskedSettingsAndCompactReviewUseRealDesktopControls() => OnDesktop(async () =>
+    public Task MaskedSettingsAndCompactReviewUseRealDesktopControls() =>
+        WpfTestProcess.RunAsync(WpfScenario.WorkspaceControls, 65, output);
+
+    internal static async Task VerifyWorkspaceControlsAsync(App app)
     {
-        var app = new App(launchWorkspace: false) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        foreach (var resource in new[] { "Light", "Controls" })
-            app.Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri($"/KYNOVELT.Desktop;component/Themes/{resource}.xaml", UriKind.Relative)
-            });
         app.SetDark(true);
         var dark = ((SolidColorBrush)app.FindResource("Canvas")).Color;
         app.SetDark(false);
         Assert.NotEqual(dark, ((SolidColorBrush)app.FindResource("Canvas")).Color);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Null(app.MainWindow);
+        await VerifyProfileSaveControlsAsync();
+        await VerifyFloatingWorkControlsAsync();
+        await using var vm = Workspace(FileProvider(), false);
+        var view = new SettingsView { DataContext = vm };
+        var field = Assert.IsType<PasswordBox>(view.FindName("KeyInput"));
+        var marker = Guid.NewGuid().ToString();
+        field.Password = marker;
+        Assert.NotEqual('\0', field.PasswordChar);
+        vm.Form.Protocol = ApiProtocol.Responses;
+        Assert.Empty(field.Password);
+        Assert.Empty(vm.Profiles);
+        Assert.DoesNotContain(marker, vm.Form.Destination);
+
+        // Exercise real control bindings at the minimum supported window size.
+        Assert.True(vm.Configure(marker));
+        var window = new MainWindow(vm) { Width = 800, Height = 560, ShowInTaskbar = false, ShowActivated = false };
+        window.Show();
+        vm.Input = "Create proof.txt (offline fixture)";
+        var turn = vm.SubmitAsync();
+        await WaitForReview(vm);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        window.UpdateLayout();
+        var inspector = Assert.IsType<InspectorView>(window.FindName("Inspector"));
+        var deny = Assert.IsType<Button>(inspector.FindName("DenyButton"));
         try
         {
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Assert.Null(app.MainWindow);
-            await VerifyProfileSaveControlsAsync();
-            await VerifyFloatingWorkControlsAsync();
-            await using var vm = Workspace(FileProvider(), false);
-            var view = new SettingsView { DataContext = vm };
-            var field = Assert.IsType<PasswordBox>(view.FindName("KeyInput"));
-            var marker = Guid.NewGuid().ToString();
-            field.Password = marker;
-            Assert.NotEqual('\0', field.PasswordChar);
-            vm.Form.Protocol = ApiProtocol.Responses;
-            Assert.Empty(field.Password);
-            Assert.Empty(vm.Profiles);
-            Assert.DoesNotContain(marker, vm.Form.Destination);
-
-            // Exercise real control bindings at the minimum supported window size.
-            Assert.True(vm.Configure(marker));
-            var window = new MainWindow(vm) { Width = 800, Height = 560, ShowInTaskbar = false, ShowActivated = false };
-            window.Show();
-            vm.Input = "Create proof.txt (offline fixture)";
-            var turn = vm.SubmitAsync();
-            await WaitForReview(vm);
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            window.UpdateLayout();
-            var inspector = Assert.IsType<InspectorView>(window.FindName("Inspector"));
-            var deny = Assert.IsType<Button>(inspector.FindName("DenyButton"));
-            try
+            Assert.True(deny.IsVisible);
+            Assert.True(deny.ActualWidth >= 40);
+            Assert.InRange(inspector.ActualWidth, 212, 214); // Device-pixel rounding at fractional DPI.
+            var pending = Assert.IsType<ApprovalRequest>(deny.Tag);
+            Assert.Same(vm.Pending, pending);
+            if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE") == "1")
             {
-                Assert.True(deny.IsVisible);
-                Assert.True(deny.ActualWidth >= 40);
-                Assert.InRange(inspector.ActualWidth, 212, 214); // Device-pixel rounding at fractional DPI.
-                var pending = Assert.IsType<ApprovalRequest>(deny.Tag);
-                Assert.Same(vm.Pending, pending);
-                if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE") == "1")
-                {
-                    var root = (FrameworkElement)window.Content;
-                    var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    bitmap.Render(root);
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var output = File.Create(Path.Combine(AppContext.BaseDirectory, "desktop-offline-review.png"));
-                    encoder.Save(output);
-                }
-                deny.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await turn;
-                Assert.Equal("Denied", vm.Inspected!.State);
-                Assert.False(File.Exists(pending.Action.Details.Target));
-                Cleanup(pending.Action.Details.Target);
+                var root = (FrameworkElement)window.Content;
+                var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(root);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                using var output = File.Create(Path.Combine(AppContext.BaseDirectory, "desktop-offline-review.png"));
+                encoder.Save(output);
             }
-            finally { window.Close(); }
-
-            bool captureScreenshots = Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE") == "1";
-            bool capture13C2 = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_13C2") == "1";
-            bool captureCodex = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CODEX") == "1";
-            bool captureBackground = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_BACKGROUND") == "1";
-            if (capture13C2)
-                await VerifyAndCaptureTask13C2Async(app);
-            await VerifyAndCaptureTerminalWorkspace(app, captureScreenshots);
-            await ProjectWorkspaceTests.VerifyAndCaptureProjectsWorkspace(app, captureScreenshots);
-            await ProjectWorkspaceTests.VerifyEditorRenderingAsync(Environment.GetEnvironmentVariable("KYNOVELT_TEST_EDITOR_CAPTURE_DIRECTORY"));
-            await VerifyAndCaptureBackgroundSettingsAsync(app, captureBackground);
-            if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CALCULATOR") == "1")
-                await VerifyAndCaptureCalculatorWorkspaceAsync(app);
-            await VerifyAndCaptureCodexWorkspace(app, captureCodex);
-            await VerifyAndCaptureCodexPatchReviewAsync(captureCodex);
-            await HudWorkspaceTests.VerifyAndCaptureHudViewsAsync(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_HUD_CAPTURE_DIRECTORY"));
-            await VerifyAndCaptureGraphicalWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_GRAPHICAL") == "1");
-            await VerifyAndCaptureVisionWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_VISION") == "1");
-            if (captureScreenshots)
-            {
-                await CaptureProviderSettings(app);
-                await CaptureAgentWorkspace(app);
-                await CaptureChatGptSettings(app);
-                await CaptureFilesystemWorkspace(app);
-            }
+            deny.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await turn;
+            Assert.Equal("Denied", vm.Inspected!.State);
+            Assert.False(File.Exists(pending.Action.Details.Target));
+            Cleanup(pending.Action.Details.Target);
         }
-        finally { app.Shutdown(); }
-    }, timeoutSeconds: 65);
+        finally { window.Close(); }
+
+        bool captureScreenshots = Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE") == "1";
+        bool capture13C2 = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_13C2") == "1";
+        bool captureCodex = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CODEX") == "1";
+        bool captureBackground = captureScreenshots || Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_BACKGROUND") == "1";
+        if (capture13C2)
+            await VerifyAndCaptureTask13C2Async(app);
+        await VerifyAndCaptureTerminalWorkspace(app, captureScreenshots);
+        await ProjectWorkspaceTests.VerifyAndCaptureProjectsWorkspace(app, captureScreenshots);
+        await ProjectWorkspaceTests.VerifyEditorRenderingAsync(Environment.GetEnvironmentVariable("KYNOVELT_TEST_EDITOR_CAPTURE_DIRECTORY"));
+        await VerifyAndCaptureBackgroundSettingsAsync(app, captureBackground);
+        if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_CALCULATOR") == "1")
+            await VerifyAndCaptureCalculatorWorkspaceAsync(app);
+        await VerifyAndCaptureCodexWorkspace(app, captureCodex);
+        await VerifyAndCaptureCodexPatchReviewAsync(captureCodex);
+        await HudWorkspaceTests.VerifyAndCaptureHudViewsAsync(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_HUD_CAPTURE_DIRECTORY"));
+        await VerifyAndCaptureGraphicalWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_GRAPHICAL") == "1");
+        await VerifyAndCaptureVisionWorkspace(app, Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE_VISION") == "1");
+        if (captureScreenshots)
+        {
+            await CaptureProviderSettings(app);
+            await CaptureAgentWorkspace(app);
+            await CaptureChatGptSettings(app);
+            await CaptureFilesystemWorkspace(app);
+        }
+    }
 }

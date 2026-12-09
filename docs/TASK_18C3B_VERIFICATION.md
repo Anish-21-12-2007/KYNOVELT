@@ -2,11 +2,11 @@
 
 ## Recovered checkpoint
 
-The continuation began on local `main` at `edfd6e76ed2eb809854bb66c06af021cc20fa580` with 75 modified tracked files and 44 untracked files. Task 18C.3A's isolated evidence contains 457 proof passes with one Windows privilege skip and ten targeted Desktop passes. Task 18C.2 previously verified 706 unique cases, including the Administrator symbolic-link case on its own build. Both evidence sets remain historical for 18C.3B. [Task 18C.3A handoff](research/HANDOFF.md#current-build-verification) · [Task 18C.2 evidence](TASK_18C2_VERIFICATION.md)
+The continuation began on local `main` at `edfd6e76ed2eb809854bb66c06af021cc20fa580` with 75 modified tracked files and 44 untracked files. Task 18C.3A's isolated evidence contains 457 proof passes with one Windows privilege skip and ten targeted Desktop passes. Task 18C.2 previously verified 706 unique cases, including the Administrator symbolic-link case on its own build. Both evidence sets remain historical for 18C.3B. [Task 18C.2 evidence](TASK_18C2_VERIFICATION.md)
 
 ## Current checkpoint
 
-Task 18C.3B is complete locally. All **713 distinct tests passed across the final standard-user and matched Administrator runs**. The three affected native cases also passed in each of three focused reruns after foreground access became available. Earlier foreground setup failures remain in the evidence. Live provider behavior and physical mixed-DPI acceptance belong to separately authorized Task 18C.3C. [Two-stage verification](VERIFICATION_PROCEDURE.md) · [Roadmap](AGENT_UPGRADE_ROADMAP.md#computer-use)
+Task 18C.3B is complete locally. All **713 distinct tests passed across the final standard-user and matched Administrator runs**. The three affected native cases also passed in each of three focused reruns after foreground access became available. Earlier foreground setup failures remain in the evidence. Live provider behavior and physical mixed-DPI acceptance belong to separately authorized Task 18C.3C. [Standard-user regression](#final-current-build-regression) · [Administrator reconciliation](#administrator-symbolic-link-result)
 
 ## Targeted reference review
 
@@ -18,7 +18,7 @@ Task 18C.3B is complete locally. All **713 distinct tests passed across the fina
 | OpenComputer | `src/shared/coordinates.ts` and `coordinates.test.ts`. `src/main/automation.ts` · `verifyAction`. | Test inclusive edge mapping, interior scaling and observation binding. Use typed state for the intended effect, since a delayed primary-screen capture only provides another observation. |
 | Agentic Computer Use | `windows.py` · `Mouse.drag` and `scroll`. `agent.py` · batch tool loop and screenshot. | This demonstration separates pointing and input, then returns a desktop image after a full batch. KYNOVELT keeps its window-scoped observation, per-effect readback and button cleanup. |
 
-The five inspected snapshot roots carry MIT notices. This was read-only source research. No reference code, binaries or license assets were imported, modified or executed. [Source inventory and attribution](research/COMPUTER_INVENTORY.md) · [Computer Use research](research/COMPUTER_USE.md)
+The five sources identified in the table carry MIT notices. This was read-only source research. No reference code, binaries or license assets were imported, modified or executed.
 
 ## Implementation and security boundaries
 
@@ -127,4 +127,4 @@ Local `main` and its local `origin/main` tracking reference remain at `edfd6e76e
 
 ## Separate live and physical acceptance
 
-Live provider interaction, actual reviewed image reasoning, held-out cross-app foreground recovery and physical mixed-DPI validation remain separate. The [18C.3C procedure](TASK_18C3C_LIVE_ACCEPTANCE.md) records evidence requirements and stop conditions for each run.
+Live provider interaction, actual reviewed image reasoning, held-out cross-app foreground recovery and physical mixed-DPI validation remain separate. The [18C.3C verification report](TASK_18C3C_VERIFICATION.md) records which checks ran and which remained open.

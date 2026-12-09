@@ -11,6 +11,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Fixtures/ProcessFixture/ProcessFixture.csproj" />
     <Project Path="tests/Fixtures/AttendedWork/AttendedWork.csproj" />
+    <Project Path="tests/KYNOVELT.Desktop.Layout.Tests/KYNOVELT.Desktop.Layout.Tests.csproj" />
     <Project Path="tests/KYNOVELT.Desktop.Tests/KYNOVELT.Desktop.Tests.csproj" />
     <Project Path="tests/KYNOVELT.Voice.Tests/KYNOVELT.Voice.Tests.csproj" />
   </Folder>

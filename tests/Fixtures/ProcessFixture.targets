@@ -1,0 +1,17 @@
+<Project>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ProcessFixture/ProcessFixture.csproj" ReferenceOutputAssembly="false" Private="false" OutputItemType="ProcessFixtureAssembly" />
+  </ItemGroup>
+  <Target Name="CopyProcessFixture" AfterTargets="Build">
+    <Error Condition="'@(ProcessFixtureAssembly)' == ''" Text="The ProcessFixture project did not return a target assembly." />
+    <ItemGroup>
+      <ProcessFixtureFiles Include="@(ProcessFixtureAssembly)" />
+      <ProcessFixtureFiles Include="@(ProcessFixtureAssembly->'%(RootDir)%(Directory)%(Filename).exe')" />
+      <ProcessFixtureFiles Include="@(ProcessFixtureAssembly->'%(RootDir)%(Directory)%(Filename).runtimeconfig.json')" />
+      <ProcessFixtureFiles Include="@(ProcessFixtureAssembly->'%(RootDir)%(Directory)%(Filename).deps.json')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ProcessFixtureFiles)" DestinationFolder="$(TargetDir)Fixtures" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+</Project>

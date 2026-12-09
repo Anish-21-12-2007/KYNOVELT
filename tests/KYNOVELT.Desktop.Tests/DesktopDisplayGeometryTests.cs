@@ -24,6 +24,25 @@ public sealed class DesktopDisplayGeometryTests
         MonitorTopology: "synthetic monitor layout");
 
     [Fact]
+    public void MixedObservationIsDiscardedWithoutDisclosingDocumentOrPopupContent()
+    {
+        var original = new DesktopTarget.Geometry(10, 20, 300, 400, 96, 1, "first private title", Coordinates: SpanningWindow);
+        DesktopTarget.RequireStableObservation(original, original with { });
+        foreach (var (changed, category) in new[]
+        {
+            (original with { Document = "second private title" }, "document title"),
+            (original with { PopupTitleHash = "private popup marker" }, "popup identity"),
+            (original with { Left = 11 }, "window bounds"),
+            (original with { Coordinates = SpanningWindow with { MonitorHandle = 11 } }, "display or client geometry")
+        })
+        {
+            var failure = Assert.Throws<RejectedRequest>(() => DesktopTarget.RequireStableObservation(original, changed));
+            Assert.Contains(category, failure.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("private", failure.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void DisplayLeaseComparisonRejectsStalePhysicalAndLogicalGeometry()
     {
         var observed = new DesktopTarget.Geometry(-608, -102, 616, 758, 144, 9, "fixture", Coordinates: SpanningWindow);

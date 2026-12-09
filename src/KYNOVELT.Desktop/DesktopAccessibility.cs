@@ -17,11 +17,20 @@ internal sealed partial class DesktopTarget
     private Geometry? lastInspectedGeometry;
     private Node[]? lastInspectedNodes;
 
+    internal static void RequireStableObservation(Geometry before, Geometry after)
+    {
+        if (before == after) return;
+        string cause = (before.Left, before.Top, before.Right, before.Bottom) != (after.Left, after.Top, after.Right, after.Bottom)
+            ? "window bounds" : (before.ActivePopupHandle, before.PopupClass, before.PopupTitleHash) != (after.ActivePopupHandle, after.PopupClass, after.PopupTitleHash)
+            ? "popup identity" : before.Document != after.Document ? "document title" : "display or client geometry";
+        throw new RejectedRequest($"The {cause} changed during observation. Snapshot discarded. Re-observe.");
+    }
+
     internal Sample Inspect(Func<string, bool> sensitive, CancellationToken token)
     {
         var geometry = Require();
         var entries = Read(geometry, sensitive, token, out bool truncated);
-        if (Require() != geometry) throw new RejectedRequest("Window moved during observation. Re-observe.");
+        RequireStableObservation(geometry, Require());
         var nodes = entries.Select(v => v.Node).ToArray();
         if (lastInspectedNodes == null || lastInspectedGeometry != geometry || !nodes.SequenceEqual(lastInspectedNodes))
         {

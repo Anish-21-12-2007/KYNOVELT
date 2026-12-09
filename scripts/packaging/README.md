@@ -1,12 +1,39 @@
 # Local Windows distribution
 
-Run from the repository root in Windows PowerShell 5.1 or newer. No command here uploads anything. The default invocation is a plan: it does not build, create a stage, open a profile, or launch a process. Use a PowerShell configuration that permits these local scripts; do not change machine/user policy.
+Run from the reviewed repository root on physical NTFS, as a standard user in x64 Windows PowerShell 5.1. Use SDK `10.0.404`, the .NET and Windows Desktop `10.0.15` win-x64 packs, and the populated standard user NuGet cache (including `.nupkg` files and extracted notices). Preserve the Git blob bytes at checkout (`core.autocrlf=false`). The default invocation is a plan: it does not build, create a stage, open a profile, or launch a process.
+
+Check `Get-ExecutionPolicy -List` and `Get-ExecutionPolicy` first. If the host does not already permit the checked-in unsigned scripts, stop. Do not change any policy scope, unblock files, or feed script text to another launcher. On a suitable host:
 
     .\scripts\Package-Kynovelt.ps1
     .\scripts\packaging\Test-Packaging.ps1
-    .\scripts\Package-Kynovelt.ps1 -VerifyOnly
 
-**Only after the owner's explicit final-build signal:** run the entry script with **-FinalBuild**. The default pair is dist/KYNOVELT-v2.0.0-win-x64.zip and its extracted sibling dist/KYNOVELT-v2.0.0-win-x64/. The EXE and WebHud are at the ZIP root, not behind an extra directory. Both outputs must be absent. To build a different reviewed label, pass e.g. -OutputDir KYNOVELT-v2.0.0-win-x64-rc.2. A leaf, dist-relative path, or exact absolute path to the same direct child is accepted. Other paths, traversal, shell patterns and reparse-point ancestors are rejected. Never remove or repurpose an old release to run a test.
+**Only after the owner's explicit final-build signal:** run the entry script with `-FinalBuild`. The default pair is `dist/KYNOVELT-v2.0.1-win-x64.zip` and its extracted sibling `dist/KYNOVELT-v2.0.1-win-x64/`. The EXE and WebHud are at the ZIP root. Both outputs must be absent. To use another reviewed label, pass e.g. `-OutputDir KYNOVELT-v2.0.1-win-x64-rc.2`. Only a leaf, dist-relative path, or exact absolute path to the same direct child is accepted. Never remove or repurpose an old release.
+
+After sealing, run `.\scripts\Package-Kynovelt.ps1 -VerifyOnly` against the matching source and both siblings. Compare its SHA-256 and the build result with `Get-FileHash .\dist\KYNOVELT-v2.0.1-win-x64.zip -Algorithm SHA256`. Retain the **original ZIP**, not a re-compression of the extracted folder. The writer records file timestamps: repeating the build and content checks does not guarantee byte-identical independent ZIPs. The [v2.0.0 verification](VERIFICATION-v2.0.0.md) and its digest apply only to the earlier sealed artifact.
+
+## Manual GitHub-hosted alternative
+
+The [Windows package verification workflow](../../.github/workflows/windows-package.yml) must first be separately approved and present on `main`; a dispatch cannot see local edits. It accepts only `workflow_dispatch` on `main`, checks out the dispatch SHA, grants `contents: read`, and does not retain checkout credentials or create a GitHub Release. The operator selects **one** `operation`:
+
+| `operation` | Result |
+| --- | --- |
+| `policy-only` (default) | Prime the disposable runner's cache, run the plan and synthetic package-policy tests. No real publish or upload. |
+| `build-and-verify` | Also authorize the final offline desktop publish, verify the ZIP and extracted sibling, and report the ZIP size, entry count and SHA-256. The runner discards the files. |
+| `build-verify-and-upload` | Also authorize transfer to GitHub Actions for **one day**. The artifact `KYNOVELT-v2.0.1-win-x64-<run_id>-<run_attempt>` contains exactly `KYNOVELT-v2.0.1-win-x64.zip` and `KYNOVELT-v2.0.1-win-x64.zip.sha256` at its root. Compare the inner ZIP with the run's digest, not the Actions wrapper's digest. |
+
+The online restore uses only `https://api.nuget.org/v3/index.json` to prime the standard cache for `Release/win-x64` packaging. The packaging transaction itself still publishes offline. No provider keys, desktop launch, full regression, signing or release publication are involved. A policy-only run is the first gate, not evidence of a sealed distribution.
+
+**Host evidence, 8 December 2026.** GitHub's [stable image inventory 20261129.346.1](https://github.com/actions/runner-images/blob/win25/20261129.346/images/windows/Windows2025-Readme.md) and [rolling image inventory 20261207.357.1](https://github.com/actions/runner-images/blob/win25/20261207.357/images/windows/Windows2025-Readme.md#L466-L470) list SDK `10.0.404`, `Microsoft.NETCore.App 10.0.15` and `Microsoft.WindowsDesktop.App 10.0.15`. These are published manifests, not an observed run of this workflow. The job logs the assigned image version, selects the exact SDK via a stage-local `global.json` with roll-forward disabled, and checks both runtimes. If the image changes, stop rather than substituting an SDK or repinning the inventory.
+
+**Input check, same date.** At `05d43ed99efd0e595265d82a0cfc2d5d14b563ee`, the raw Git blobs and a fresh NTFS materialization of Git's checkout-filtered bytes matched all six vendor HUD pins and all seven distinct checked-in notice files (12 mapped notice rows). The remaining 17 notice rows matched both their original `.nupkg` members and their extracted cache files. This checks the unchanged inputs, not a v2.0.1 fixture run or build.
+
+GitHub [documents administrator runner accounts](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges) and the [D: drive's move to ReFS](https://github.com/actions/runner-images/issues/15315). The job exports only tracked regular files from `src/`, `scripts/` and `docs/THIRD_PARTY.md` to a fresh physical NTFS directory. On an administrator runner it requests Windows' Basic User trust level; the worker independently refuses an administrator token or a process policy override before restore, fixtures or build. It creates no account and changes no Windows settings. If this process cannot run, use an already-qualified non-admin Windows host; do not fall back to elevated packaging.
+
+| Official action release | Verified commit | Use |
+| --- | --- | --- |
+| [actions/checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) | `3d3c42e5aac5ba805825da76410c181273ba90b1` | Read the dispatched commit without CRLF conversion. |
+| [actions/setup-dotnet v6.1.0](https://github.com/actions/setup-dotnet/releases/tag/v6.1.0) | `0f4a354dd5547a28c70b7853dbd95d5b67886e73` | Verified, deliberately not invoked: its [Windows installer](https://github.com/actions/setup-dotnet/blob/0f4a354dd5547a28c70b7853dbd95d5b67886e73/src/installer.ts#L264) specifies `-ExecutionPolicy Unrestricted`. |
+| [actions/upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | Only the explicit transfer choice; never the source, cache, stage or extracted folder. |
 
 ## What is verified
 

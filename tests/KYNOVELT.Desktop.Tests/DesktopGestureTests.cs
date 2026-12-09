@@ -4,8 +4,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Interop;
 using KYNOVELT.Core;
 using KYNOVELT.Security;
 using KYNOVELT.Tools;
@@ -93,24 +91,20 @@ public partial class WorkspaceTests
         Assert.Contains("one writable slider", other.Message, StringComparison.Ordinal);
         Assert.Equal(0, gesture.DownCount);
 
-        var cover = new Window
+        Assert.True(DesktopCoordinateInput.IsOwnedUnoccludedPoint(gesture.Target, gesture.Target.Require(),
+            gesture.Points.WheelX, gesture.Points.WheelY));
+        using (await CoverFixturePointAsync(hwnd, gesture.Points.WheelX, gesture.Points.WheelY, 55))
         {
-            Width = 55, Height = 55, WindowStyle = WindowStyle.None, Topmost = true,
-            ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize
-        };
-        cover.Show();
-        try
-        {
-            using (new ThreadDpiScope())
-                Assert.True(SetWindowPos(new WindowInteropHelper(cover).Handle, new nint(-1),
-                    gesture.Points.WheelX - 20, gesture.Points.WheelY - 20, 55, 55, 0x0050));
+            Assert.True(gesture.Target.IsCurrentForeground(gesture.Target.Require()));
             Assert.False(DesktopCoordinateInput.IsOwnedUnoccludedPoint(gesture.Target, gesture.Target.Require(),
                 gesture.Points.WheelX, gesture.Points.WheelY));
             var occluded = await gesture.Wheel(observation, "vertical", -120);
             Assert.True(occluded.Status == ExecutionStatus.Rejected, occluded.Message);
+            Assert.Contains("occluded", occluded.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(before, gesture.State);
         }
-        finally { cover.Close(); }
+        Assert.True(DesktopCoordinateInput.IsOwnedUnoccludedPoint(gesture.Target, gesture.Target.Require(),
+            gesture.Points.WheelX, gesture.Points.WheelY));
 
         observation = await gesture.Observe();
         gesture.Approval.BeforeApprove = request =>
@@ -196,7 +190,7 @@ public partial class WorkspaceTests
         process.OutputDataReceived += (_, e) => telemetry.Read(e.Data, ready);
         process.BeginOutputReadLine();
         var error = process.StandardError.ReadToEndAsync();
-        Window? owner = null;
+        NativeInputOwner? owner = null;
         try
         {
             GesturePoints points = await ready.Task.WaitAsync(TimeSpan.FromSeconds(8));

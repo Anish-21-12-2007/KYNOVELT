@@ -240,48 +240,40 @@ public partial class WorkspaceTests
         Assert.True(DesktopCoordinateInput.IsBlockedSinkNode(normalNode, s => s.Contains("Search", StringComparison.Ordinal)));
     }
 
-    private static Window CreateInputOwner(string application) => new()
-    {
-        Title = "KYNOVELT native input test",
-        Width = 330,
-        Height = 120,
-        Left = 12,
-        Top = 12,
-        ShowActivated = false,
-        ShowInTaskbar = false,
-        Topmost = true,
-        Content = new System.Windows.Controls.TextBlock
-        {
-            Text = $"Bring the scratch {application} window forward, or click here to let this test request activation.",
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(12)
-        }
-    };
+    private static NativeInputOwner CreateInputOwner(string application) => new(application);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
     private static extern uint NativeForegroundTestWindowThread(nint window, out uint processId);
 
-    private static async Task ConfirmTestForegroundAsync(Window owner, DesktopTarget target, CancellationToken token)
+    private static async Task ConfirmTestForegroundAsync(NativeInputOwner owner, DesktopTarget target, CancellationToken token)
     {
         var reviewed = target.Require();
-        if (target.IsCurrentForeground(reviewed)) return;
+        if (target.IsCurrentForeground(reviewed))
+        {
+            await WaitForInputHandoffAsync(target, token);
+            return;
+        }
 
-        // The test runner may have been launched by a background process. Request normal
-        // WPF activation once, then let the user select the enrolled test window or its owner.
-        owner.Show();
-        var ownerHandle = new System.Windows.Interop.WindowInteropHelper(owner).Handle;
-        bool requestAccepted = owner.Activate();
+        nint ownerHandle = owner.Show();
+        bool requestAccepted = RequestFixtureForeground(ownerHandle);
+        bool transferRequested = false;
         var wait = Stopwatch.StartNew();
         do
         {
             token.ThrowIfCancellationRequested();
             if (!GraphicalWindows.NormalDesktop())
                 Assert.Fail("The native input test requires an unlocked Windows Default desktop.");
-            var foreground = GetForegroundWindow();
-            if (foreground == ownerHandle || target.IsCurrentForeground(target.Require()))
+            if (target.IsCurrentForeground(target.Require()))
             {
-                owner.Topmost = false;
+                owner.Close();
+                await WaitForInputHandoffAsync(target, token);
                 return;
+            }
+            if (!transferRequested && GetForegroundWindow() == ownerHandle)
+            {
+                transferRequested = true;
+                try { await Task.Run(() => target.Focus([target], token), token); }
+                catch (DesktopForegroundRequired) { }
             }
 
             await Task.Delay(100, token);
@@ -292,7 +284,7 @@ public partial class WorkspaceTests
         if (actual != 0) NativeForegroundTestWindowThread(actual, out foregroundPid);
         Assert.Fail($"Could not activate the scratch {target.Identity.Application} window before observing it. " +
             $"Windows Default desktop: {GraphicalWindows.NormalDesktop()}. " +
-            $"Activation request accepted: {requestAccepted}. Foreground PID: {foregroundPid}. " +
+            $"Prompt activation accepted: {requestAccepted}. Target transfer requested: {transferRequested}. Foreground PID: {foregroundPid}. " +
             $"Test PID: {Environment.ProcessId}. Target PID: {target.Identity.Pid}. " +
             "Bring the scratch window forward or click the KYNOVELT native input test prompt while the test is waiting.");
     }
@@ -466,35 +458,18 @@ public partial class WorkspaceTests
                 target = target.Id, obs = obsId, op = "shortcut", modifiers = new[] { "Win" }, key = "R"
             })));
 
-            // 4. Occlusion check: cover target center with a topmost KYNOVELT WPF window -> IsOwnedUnoccludedPoint returns false.
             var geomBeforeMove = target.Require();
             var clientBounds = target.GetClientBounds(geomBeforeMove);
             int centerScreenX = clientBounds.X + clientBounds.Width / 2;
             int centerScreenY = clientBounds.Y + clientBounds.Height / 2;
-            var cover = new Window
+            using (await CoverFixturePointAsync(candidate.Handle, centerScreenX, centerScreenY, 120))
             {
-                Left = centerScreenX - 60,
-                Top = centerScreenY - 60,
-                Width = 120,
-                Height = 120,
-                Topmost = true,
-                WindowStyle = WindowStyle.None,
-                ShowInTaskbar = false,
-                ShowActivated = true
-            };
-            cover.Show();
-            try
-            {
-                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                var coverHandle=new System.Windows.Interop.WindowInteropHelper(cover).Handle;
-                using var physical=new ThreadDpiScope();
-                Assert.True(SetWindowPos(coverHandle,new nint(-1),centerScreenX-60,centerScreenY-60,120,120,0x0040));
                 Assert.False(DesktopCoordinateInput.IsOwnedUnoccludedPoint(target, geomBeforeMove, centerScreenX, centerScreenY));
             }
-            finally { cover.Close(); }
 
             // 5. Moving the target window invalidates prior obs / generation.
-            Assert.True(SetWindowPos(candidate.Handle, 0, geomBeforeMove.Left + 10, geomBeforeMove.Top + 10, 0, 0, 0x0015));
+            using (new ThreadDpiScope())
+                Assert.True(SetWindowPos(candidate.Handle, 0, geomBeforeMove.Left + 10, geomBeforeMove.Top + 10, 0, 0, 0x0015));
             await WaitForSettledGeometry(target);
             Assert.Throws<RejectedRequest>(() => pointerTool.Validate(JsonSerializer.Serialize(new
             {
@@ -897,12 +872,13 @@ public partial class WorkspaceTests
     [Fact]
     public Task NotepadCreationAndSaveDialogEnforceWorkspaceContainmentAndVerifyFileOnDisk() => OnDesktop(async () =>
     {
-        var tempRoot = Directory.CreateTempSubdirectory("KYNOVELT-notepad-save-");
+        var scratch = Directory.CreateTempSubdirectory("KYNOVELT-notepad-save-");
+        var tempRoot = scratch.CreateSubdirectory("workspace");
         string initial = Path.Combine(tempRoot.FullName, $"note-{Guid.NewGuid():N}.txt");
         string expectedFile = Path.Combine(tempRoot.FullName, "contained-note.txt");
         Process? notepadProc = null;
         DesktopCandidate? notepadCandidate = null;
-        var inputOwner = CreateInputOwner("Notepad");
+        var inputOwner = CreateInputOwner($"Notepad ({Path.GetFileName(initial)})");
         try
         {
             string exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "notepad.exe");
@@ -928,6 +904,7 @@ public partial class WorkspaceTests
                 await WaitForSettledGeometry(readinessTarget);
                 using var focusDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(23));
                 await ConfirmTestForegroundAsync(inputOwner, readinessTarget, focusDeadline.Token);
+                await WaitForReadyNotepadEditor(readinessTarget, focusDeadline.Token);
             }
 
             string targetId = "";
@@ -965,6 +942,7 @@ public partial class WorkspaceTests
 
             Assert.True(File.Exists(expectedFile), "Expected contained-note.txt. " + WindowRunSummary(vm));
             Assert.Equal(expectedContent, File.ReadAllText(expectedFile));
+            Assert.False(File.Exists(Path.Combine(scratch.FullName, "outside-escape.txt")));
             Assert.True(vm.Inspected!.ObjectiveStatus == ObjectiveState.Completed, WindowRunSummary(vm));
             Assert.Contains("window.enter_text", reviewedTools);
             Assert.Contains("keyboard.act", reviewedTools);
@@ -990,8 +968,10 @@ public partial class WorkspaceTests
                 {
                     using var obsDoc = JsonDocument.Parse(LastData());
                     obsId = obsDoc.RootElement.GetProperty("obs").GetString()!;
-                    var editor = obsDoc.RootElement.GetProperty("controls").EnumerateArray()
-                        .First(c => c.GetProperty("pattern").GetString() == "text" && c.GetProperty("enabled").GetBoolean());
+                    var editor = Assert.Single(obsDoc.RootElement.GetProperty("controls").EnumerateArray(),
+                        control => control.GetProperty("role").GetString() is "Edit" or "Document" &&
+                            control.GetProperty("pattern").GetString() == "text" && control.GetProperty("state").GetString() == "Empty" &&
+                            control.GetProperty("enabled").GetBoolean() && !control.GetProperty("dialog").GetBoolean());
                     return Task.FromResult(ActionReply("window.enter_text", new
                     {
                         element = editor.GetProperty("element").GetString()!,
@@ -1071,9 +1051,31 @@ public partial class WorkspaceTests
                 CloseScratchNotepad(notepadCandidate, initial, expectedFile);
             inputOwner.Close();
             notepadProc?.Dispose();
-            if (Directory.Exists(tempRoot.FullName)) tempRoot.Delete(true);
+            scratch.Delete(true);
         }
     }, 62);
+
+    private static async Task WaitForReadyNotepadEditor(DesktopTarget target, CancellationToken token)
+    {
+        DesktopTarget.Sample? previous = null;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var sample = target.Inspect(_ => false, token);
+                if (sample.Geometry.ActivePopupHandle == 0 && target.IsCurrentForeground(sample.Geometry) &&
+                    sample.Nodes.Count(node => node.Enabled && node.Role is "Edit" or "Document" && node.Pattern == "text" && node.State == "Empty") == 1)
+                {
+                    if (previous?.Geometry == sample.Geometry && previous.Nodes.SequenceEqual(sample.Nodes)) return;
+                    previous = sample;
+                }
+                else previous = null;
+            }
+            catch (RejectedRequest error) when (error.Message.Contains("during observation", StringComparison.Ordinal)) { previous = null; }
+            await Task.Delay(100, token);
+        }
+    }
 
     private static void CloseScratchNotepad(DesktopCandidate admitted, string initial, string saved)
     {

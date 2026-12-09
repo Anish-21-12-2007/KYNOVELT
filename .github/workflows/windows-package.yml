@@ -1,0 +1,127 @@
+name: Windows package verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Authorize a packaging operation for this main revision
+        type: choice
+        required: true
+        default: policy-only
+        options:
+          - policy-only
+          - build-and-verify
+          - build-verify-and-upload
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell -NoLogo -NoProfile -NonInteractive -File "{0}"
+        working-directory: source
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - name: Require an existing policy that permits local scripts
+        shell: cmd
+        working-directory: ${{ github.workspace }}
+        run: >-
+          powershell.exe -NoLogo -NoProfile -NonInteractive -Command
+          "Get-ExecutionPolicy -List; if ((Get-ExecutionPolicy -Scope Process) -ne 'Undefined' -or
+          (Get-ExecutionPolicy) -notin 'RemoteSigned','Unrestricted') { throw 'Host policy is not suitable for these unsigned local scripts.' }"
+
+      - name: Check out the dispatch SHA without converting pinned bytes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          clean: false
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/
+            /scripts/
+            /docs/THIRD_PARTY.md
+
+      - name: Prepare a fresh NTFS source tree from the dispatch commit
+        id: stage
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parent = [Environment]::GetFolderPath('LocalApplicationData')
+          if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($parent)).DriveFormat -cne 'NTFS') { throw 'NTFS is required.' }
+          for ($part = $parent; $part; $part = [IO.Path]::GetDirectoryName($part)) {
+              if ([IO.File]::GetAttributes($part) -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected staging root.' }
+          }
+          $stage = Join-Path $parent ('kp-host-' + [guid]::NewGuid().ToString('N'))
+          $source = Join-Path $stage 'source'
+          if ($source -cnotmatch '\A[A-Za-z]:[\\A-Za-z0-9._-]+\z') { throw 'Unexpected hosted staging path.' }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          New-Item -ItemType Directory -Path $source | Out-Null
+          $items = git ls-tree -r $env:GITHUB_SHA -- src scripts docs/THIRD_PARTY.md
+          if ($LASTEXITCODE -ne 0 -or !$items -or ($items -notmatch '^100(?:644|755) blob ')) { throw 'Expected only tracked regular files.' }
+          $tar = Join-Path $stage 'inputs.tar'
+          git -c core.autocrlf=false archive --format=tar --output=$tar $env:GITHUB_SHA -- src scripts docs/THIRD_PARTY.md
+          if ($LASTEXITCODE -ne 0) { throw 'Could not export the reviewed project roots.' }
+          tar.exe -xf $tar -C $source
+          if ($LASTEXITCODE -ne 0) { throw 'Could not materialize the reviewed project roots.' }
+          New-Item -ItemType File -Path (Join-Path $stage 'global.json') -Value '{"sdk":{"version":"10.0.404","rollForward":"disable"}}' | Out-Null
+          "stage=$stage" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Output "Runner image $env:ImageVersion; source $env:GITHUB_SHA"
+
+      - name: Run checked-in package operations as a standard user
+        env:
+          PACKAGE_OPERATION: ${{ inputs.operation }}
+          PACKAGE_STAGE: ${{ steps.stage.outputs.stage }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:PACKAGE_OPERATION -cnotin 'policy-only','build-and-verify','build-verify-and-upload') { throw 'Unknown operation.' }
+          $worker = Join-Path $env:PACKAGE_STAGE 'source/scripts/packaging/Invoke-HostedPackage.ps1'
+          $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+          if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+              & "$env:SystemRoot\System32\runas.exe" /trustlevel:0x20000 "powershell.exe -NoLogo -NoProfile -NonInteractive -File $worker -Operation $env:PACKAGE_OPERATION"
+              if ($LASTEXITCODE -ne 0) { throw 'Windows did not launch the Basic User process.' }
+          } else {
+              & $worker -Operation $env:PACKAGE_OPERATION
+          }
+          $result = Join-Path $env:PACKAGE_STAGE 'result.json'
+          $started = Join-Path $env:PACKAGE_STAGE 'worker.started'
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          while (!(Test-Path -LiteralPath $result -PathType Leaf)) {
+              if ($timer.Elapsed.TotalMinutes -ge 1 -and !(Test-Path -LiteralPath $started -PathType Leaf)) { throw 'Standard-user worker did not start.' }
+              if ($timer.Elapsed.TotalMinutes -ge 30) { throw 'No completed standard-user result.' }
+              Start-Sleep -Seconds 2
+          }
+          $report = Get-Content -Raw -LiteralPath $result | ConvertFrom-Json
+          if ($report.passed -ne $true) { throw $report.message }
+          $report.checks
+          $report.message
+          if ($env:PACKAGE_OPERATION -ceq 'build-verify-and-upload') {
+              $archive = Get-Item -LiteralPath (Join-Path $env:PACKAGE_STAGE 'source/dist/KYNOVELT-v2.0.1-win-x64.zip')
+              $digest = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash
+              $sidecar = [IO.File]::ReadAllText("$($archive.FullName).sha256")
+              if ($digest -cne $report.sha256 -or $sidecar -cne "$($digest.ToLowerInvariant())  $($archive.Name)`n") { throw 'Artifact transfer bytes differ from the seal.' }
+          }
+
+      - name: Retain only the verified ZIP and its checksum for one day
+        if: inputs.operation == 'build-verify-and-upload'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: KYNOVELT-v2.0.1-win-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.stage.outputs.stage }}/source/dist/KYNOVELT-v2.0.1-win-x64.zip
+            ${{ steps.stage.outputs.stage }}/source/dist/KYNOVELT-v2.0.1-win-x64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

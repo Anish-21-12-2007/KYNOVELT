@@ -1,12 +1,5 @@
-#if ATTENDED_WINDOW || STANDALONE_FIELD_CHECK
-global using System;
-global using System.Collections.Generic;
-global using System.IO;
-global using System.Linq;
-#endif
-
-#if ATTENDED_WINDOW
 using System.Globalization;
+using System.IO;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -15,64 +8,157 @@ using KYNOVELT.Core;
 using KYNOVELT.Desktop;
 using KYNOVELT.Providers;
 using KYNOVELT.Storage;
+using KYNOVELT.Tools;
+using Microsoft.Win32.SafeHandles;
 
 namespace KYNOVELT.Acceptance;
 
 internal static class AttendedWindow
 {
-    private const string Destination = "https://api.openai.com/v1/responses";
+    private const string Destination = ChatGptPlanClient.ResponsesDestination;
     private static readonly string[] Libraries = ["Core", "Desktop", "Providers", "Security", "Storage", "Tools", "Voice"];
 
-    [STAThread]
-    private static int Main(string[] args)
+    internal static int Run(string[] args)
     {
-        if (args.Length < 2 || args[1] is not ("Release" or "Debug")) return 2;
-        foreach (string library in Libraries)
+        Guid session = default;
+        DateTimeOffset deadline = default;
+        bool pinsOnly = args is ["pins", _, _];
+        if (!pinsOnly && !(args is ["open", _, _, var id, var cutoff] && Guid.TryParseExact(id, "N", out session) &&
+            DateTimeOffset.TryParseExact(cutoff, "yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out deadline) &&
+            deadline > DateTimeOffset.UtcNow && deadline - DateTimeOffset.UtcNow <= TimeSpan.FromHours(1)))
         {
-            string file = $"KYNOVELT.{library}.dll";
-            string digest = Hash(Path.Combine(AppContext.BaseDirectory, file));
-            if (digest != Hash(Path.Combine("src", "KYNOVELT.Desktop", "bin", args[1], "net10.0-windows", file)) ||
-                digest != Hash(Path.Combine("tests", "KYNOVELT.Desktop.Tests", "bin", args[1], "net10.0-windows", file)))
-            {
-                Console.Error.WriteLine($"Build mismatch: {file}. No window opened.");
-                return 3;
-            }
-            Console.WriteLine($"{file} SHA256={digest}");
+            Console.Error.WriteLine("--attended-work pins <desktop-dir> <tests-dir> | open <desktop-dir> <tests-dir> <session-id> <UTC-deadline>");
+            return 2;
         }
-        if (args is ["pins", _]) return 0;
-        if (args is not ["open", _, var key, var cutoff] || !Guid.TryParseExact(key, "N", out var session) ||
-            !DateTimeOffset.TryParseExact(cutoff, "yyyy-MM-ddTHH:mm:ss'Z'", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var deadline) ||
-            deadline <= DateTimeOffset.UtcNow || deadline - DateTimeOffset.UtcNow > TimeSpan.FromHours(1)) return 2;
-        return Open(session, deadline);
-    }
+        using var directories = new EntryLease();
+        var held = new Stack<FileStream>();
+        try
+        {
+            var host = BuildDirectory(AppContext.BaseDirectory);
+            var desktop = BuildDirectory(args[1]);
+            var tests = BuildDirectory(args[2]);
+            if (string.Equals(desktop.Path, tests.Path, StringComparison.OrdinalIgnoreCase)) throw new IOException();
+            foreach (string library in Libraries) Verify($"KYNOVELT.{library}.dll", desktop, tests);
+            Verify("KYNOVELT.Desktop.Tests.dll", tests);
+            if (pinsOnly) return 0;
+            try { return Open(session, deadline); }
+            catch (Exception)
+            {
+                Console.Error.WriteLine("Attended host failed. No live result is certified. Inspect only the synthetic session for incomplete cleanup.");
+                return 1;
+            }
 
-    private static string Hash(string path)
-    {
-        using var input = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(input));
+            (string Path, SafeFileHandle Handle) BuildDirectory(string path)
+            {
+                if (!Path.IsPathFullyQualified(path)) throw new IOException();
+                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                if (Path.GetPathRoot(full)?.Length != 3 || full.Split('\\').Contains("AI_REFERENCES", StringComparer.OrdinalIgnoreCase)) throw new IOException();
+                return (full, directories.AbsoluteDirectory(full));
+            }
+
+            void Verify(string name, params (string Path, SafeFileHandle Handle)[] builds)
+            {
+                string expected = Digest(host);
+                if (builds.Any(build => Digest(build) != expected)) throw new IOException();
+                Console.WriteLine($"{name} SHA256={expected}");
+
+                string Digest((string Path, SafeFileHandle Handle) build)
+                {
+                    var handle = WindowsEntries.Open(build.Handle, name, WindowsEntries.Read, false, share: FileShare.Read)!;
+                    var input = new FileStream(handle, FileAccess.Read);
+                    held.Push(input);
+                    EntryLease.Check(handle, Path.Combine(build.Path, name), false);
+                    return Convert.ToHexString(SHA256.HashData(input));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine("Build pin verification failed: expected distinct local build directories and exact readable binaries. No window opened.");
+            return 3;
+        }
+        finally { while (held.TryPop(out var input)) input.Dispose(); }
     }
 
     private static int Open(Guid session, DateTimeOffset deadline)
     {
-        string bundle = Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
-        string field = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments), bundle, $"KYNOVELT-field-{session:N}");
-        if (!Directory.Exists(field)) return 2;
-        using var evidence = new StreamWriter(new FileStream(Path.Combine(AppContext.BaseDirectory, $"witness-{session:N}.txt"),
+        string sessionRoot = AttendedField.SessionDirectory(session);
+        using var lease = new EntryLease();
+        var parent = lease.AbsoluteDirectory(sessionRoot);
+        var field = AuthorizedWorkspace.Open(AttendedField.WorkspaceDirectory(sessionRoot), writable: false);
+        field.Pin(lease);
+        if (!AttendedField.IsPrepared(field, session) || deadline <= DateTimeOffset.UtcNow) return 2;
+        using var evidence = new StreamWriter(new FileStream(Path.Combine(sessionRoot, "witness.txt"),
             FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         void Note(string line) => evidence.WriteLine($"{DateTimeOffset.UtcNow:O} {line}");
-        string isolated = Directory.CreateTempSubdirectory("KYNOVELT-attended-state-").FullName;
-        string temporary = Directory.CreateDirectory(Path.Combine(isolated, "temp")).FullName;
-        Environment.SetEnvironmentVariable("TMP", temporary);
-        Environment.SetEnvironmentVariable("TEMP", temporary);
-        Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(isolated, "webview"));
+        string isolated = Path.Combine(sessionRoot, ".private");
+        using var fresh = WindowsEntries.Open(parent, ".private", WindowsEntries.Read, true, create: true)!;
+        EntryLease.Check(fresh, isolated, true);
+        try
+        {
+            Environment.SetEnvironmentVariable("TMP", sessionRoot);
+            Environment.SetEnvironmentVariable("TEMP", sessionRoot);
+            Environment.SetEnvironmentVariable("CODEX_HOME", Path.Combine(isolated, "codex"));
+            Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(isolated, "webview"));
+            Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null);
+            return Show(field, isolated, deadline, Note);
+        }
+        finally
+        {
+            string storePath = Path.Combine(isolated, "app");
+            if (Directory.Exists(storePath)) RemovePrivateDirectory(storePath);
+            fresh.Dispose();
+            RemovePrivateDirectory(isolated);
+            Note("Isolated application state removed.");
+        }
+
+        void RemovePrivateDirectory(string path)
+        {
+            if (path != isolated && path != Path.Combine(isolated, "app")) throw new IOException();
+            using (var verified = new EntryLease()) verified.AbsoluteDirectory(path);
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    private static int Show(AuthorizedWorkspace field, string isolated, DateTimeOffset deadline, Action<string> Note)
+    {
         var app = new App(launchWorkspace: false) { ShutdownMode = ShutdownMode.OnMainWindowClose };
         app.InitializeComponent();
-        var oauth = new ChatGptOAuth();
-        var workspace = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: new LocalStore(Path.Combine(isolated, "app")), chatGptOAuth: oauth);
+        using var oauth = new ChatGptOAuth();
+        using var store = new LocalStore(Path.Combine(isolated, "app"));
+        var workspace = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: store, chatGptOAuth: oauth,
+            connect: (_, _) => throw new ArgumentException("Only a session-only ChatGPT plan connection is available in this fixture."),
+            listModels: (_, _, _, _) => throw new ArgumentException("BYOK catalogs are disabled in this fixture."),
+            probeCodex: _ => throw new IOException("Native Codex is disabled in this fixture."),
+            backgroundServices: BackgroundServices.Headless());
+        bool stopping = false;
+        void Stop(string reason)
+        {
+            if (stopping) return;
+            stopping = true;
+            Note(reason);
+            workspace.EmergencyStop();
+            app.Dispatcher.BeginInvoke(new Action(workspace.RequestExitApplication));
+        }
+        workspace.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(workspace.RememberChatGpt) && workspace.RememberChatGpt) workspace.RememberChatGpt = false;
+            if (workspace.ModeLabel != WorkspaceViewModel.Label(PermissionMode.AskMe)) Stop("Stopped: Ask Me is required.");
+        };
+        workspace.Form.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(workspace.Form.Remember) && workspace.Form.Remember) workspace.Form.Remember = false;
+        };
+        workspace.WorkspaceGrants.CollectionChanged += (_, _) =>
+        {
+            if (workspace.WorkspaceGrants.Any(grant => !Matches(grant))) Stop("Stopped: workspace selection did not match the prepared writable field.");
+        };
+        bool Matches(AuthorizedWorkspace grant) => grant.Writable && grant.Identity == field.Identity &&
+            string.Equals(grant.Root, field.Root, StringComparison.OrdinalIgnoreCase);
         var window = new MainWindow(workspace) { Title = "KYNOVELT | Attended field repair", WindowStartupLocation = WindowStartupLocation.CenterScreen };
         app.MainWindow = window;
-        workspace.Input = Program.Objective;
+        workspace.Input = AttendedField.Objective;
         workspace.Settings.Execute(null);
         var observed = new HashSet<string>(StringComparer.Ordinal);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -82,20 +168,17 @@ internal static class AttendedWindow
             if (DateTimeOffset.UtcNow >= deadline)
             {
                 timer.Stop();
-                Note("Deadline reached; requesting production emergency stop and close.");
-                workspace.Emergency.Execute(null);
-                window.Close();
+                Stop("Deadline reached; requesting production emergency stop and close.");
                 return;
             }
-            if (workspace.Inspected is not { Started: { } started } run || run.Title != Program.Objective ||
+            if (!workspace.InWorkMode || workspace.Inspected is not { Started: { } started } run || run.Title != AttendedField.Objective ||
                 !workspace.UsingChatGpt || workspace.ActiveProfile?.Config.Destination.AbsoluteUri != Destination ||
-                workspace.WorkspaceGrants.Count != 1 || workspace.ActiveWorkspace is not { Writable: true } grant ||
-                !string.Equals(grant.Root, field, StringComparison.OrdinalIgnoreCase)) return;
-            string model = workspace.ActiveProfile.Config.Model;
-            Once($"start:{run.Id}", $"Work task={run.Id:D} model={(Regex.IsMatch(model, @"\A[a-zA-Z0-9._-]{1,100}\z") ? model : "unlisted-label")} destination={Destination} synthetic-grant=matched");
+                workspace.WorkspaceGrants.Count != 1 || workspace.ActiveWorkspace is not { } grant || !Matches(grant) ||
+                workspace.ModeLabel != WorkspaceViewModel.Label(PermissionMode.AskMe)) return;
+            Once($"start:{run.Id}", $"Work task={run.Id:D} model-sha256={AttendedField.Digest(workspace.ActiveProfile.Config.Model)} destination={Destination} synthetic-grant=matched");
             foreach (string line in oauth.Diagnostics.Report().Split('\n'))
             {
-                var match = Regex.Match(line, @"\A(\S+) \+\d+ms Inference (HTTP \d{3}|requestBytes=\d+ tools=\d+ minimal=(?:True|False)|event=response\.completed eventBytes=\d+)\z");
+                var match = Regex.Match(line.TrimEnd('\r'), @"\A(\S+) \+\d+ms Inference (HTTP \d{3}|requestBytes=\d+ tools=\d+ minimal=(?:True|False)|event=response\.completed eventBytes=\d+)\z");
                 if (match.Success && DateTimeOffset.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var when) && when >= started)
                     Once($"{run.Id}:{line}", $"{run.Id:D} transport: {match.Groups[2].Value}");
             }
@@ -116,4 +199,3 @@ internal static class AttendedWindow
         return app.Run(window);
     }
 }
-#endif

@@ -12,23 +12,10 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <ProjectReference Include="../../prototypes/KYNOVELT.ExecutionProof/KYNOVELT.ExecutionProof.csproj" />
-    <ProjectReference Include="../Fixtures/ProcessFixture/ProcessFixture.csproj" ReferenceOutputAssembly="false" Private="false" />
     <Using Include="Xunit" />
     <Using Include="KYNOVELT.Core" />
     <Using Include="KYNOVELT.Providers" />
     <Using Include="KYNOVELT.Tools" />
   </ItemGroup>
-  <Target Name="CopyProcessFixture" AfterTargets="Build">
-    <PropertyGroup>
-      <ProcessFixtureOutDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../Fixtures/ProcessFixture/bin/$(Configuration)/net10.0-windows/'))</ProcessFixtureOutDir>
-    </PropertyGroup>
-    <ItemGroup>
-      <ProcessFixtureFiles Include="$(ProcessFixtureOutDir)ProcessFixture.exe" />
-      <ProcessFixtureFiles Include="$(ProcessFixtureOutDir)ProcessFixture.dll" />
-      <ProcessFixtureFiles Include="$(ProcessFixtureOutDir)ProcessFixture.runtimeconfig.json" />
-      <ProcessFixtureFiles Include="$(ProcessFixtureOutDir)ProcessFixture.deps.json" Condition="Exists('$(ProcessFixtureOutDir)ProcessFixture.deps.json')" />
-    </ItemGroup>
-    <MakeDir Directories="$(OutputPath)Fixtures" />
-    <Copy SourceFiles="@(ProcessFixtureFiles)" DestinationFolder="$(OutputPath)Fixtures" SkipUnchangedFiles="true" />
-  </Target>
+  <Import Project="../Fixtures/ProcessFixture.targets" />
 </Project>
