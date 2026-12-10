@@ -119,6 +119,9 @@ public sealed record ProcessStopEvidence(string Target, Guid AuraProcessId, int 
     : VerificationEvidence("Verified process termination", Target);
 public sealed record ApplicationListEvidence(string Target, int ApprovedCount, int DiscoveredCount)
     : VerificationEvidence("Trusted local application catalog check", Target);
+public sealed record ApplicationCandidate(string Id, string DisplayName);
+public sealed record ApplicationLookupEvidence(IReadOnlyList<ApplicationCandidate> Candidates)
+    : VerificationEvidence("Trusted local application catalog check", "Installed applications");
 public sealed record ApplicationLaunchEvidence(string Target, string AppId, string Outcome, int? ProcessId,
     Guid? AuraProcessId, string? WindowTitle, bool InJobObject, long? WindowHandle = null, string? Reason = null)
     : VerificationEvidence("OS process and window verification", Target);
@@ -158,9 +161,13 @@ public sealed record ToolResult(ExecutionStatus Status, string Message, Verifica
 }
 public sealed record ActionIdentity(Guid TaskId, Guid ActionId);
 public sealed record ActionExecutionContext(ActionIdentity Identity, DateTimeOffset TaskDeadline, CancellationToken Cancellation);
-public sealed class RejectedRequest(string reason, FailureKind failure = FailureKind.Validation) : Exception(reason)
+public class RejectedRequest(string reason, FailureKind failure = FailureKind.Validation) : Exception(reason)
 {
     public FailureKind Failure { get; } = failure;
+}
+public sealed class ApplicationLookupRejected(string reason, ApplicationLookupEvidence lookup) : RejectedRequest(reason)
+{
+    public ApplicationLookupEvidence Lookup { get; } = lookup;
 }
 public class ProviderFailure(string safeReason, FailureKind kind = FailureKind.Provider) : Exception(safeReason)
 {

@@ -1,14 +1,186 @@
+using System.IO;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows.Threading;
 using KYNOVELT.Core;
 using KYNOVELT.Providers;
 using KYNOVELT.Security;
+using KYNOVELT.Storage;
 using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop.Tests;
 
+[Collection(nameof(DesktopWindowCollection))]
+public sealed class GeneralApplicationLaunchTests
+{
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task FreshConnectionSendsDesktopToolsAndVerifiesAnApprovedLaunch(bool plan, bool work) =>
+        WorkspaceTests.VerifyGeneralApplicationWireLaunchAsync(plan, work);
+
+    [Theory]
+    [InlineData(ProviderKind.OpenAI)]
+    [InlineData(ProviderKind.Anthropic)]
+    [InlineData(ProviderKind.Gemini)]
+    public void ApiKeyProfileDefaultsToNativeFunctions(ProviderKind kind)
+    {
+        var form = new ProviderForm { Kind = kind, Model = "fixture-model" };
+        Assert.True(form.Build().Capabilities.NativeFunctions);
+    }
+
+    [Theory]
+    [InlineData("ms-settings:", "Settings")]
+    [InlineData("calc.exe", "Calculator")]
+    [InlineData("explorer.exe", "File Explorer")]
+    [InlineData("notepda", "Notepad")]
+    public void LaunchNamesResolveToCatalogIdentities(string query, string name)
+    {
+        var catalog = new ApplicationCatalog(new[] { "Settings", "Calculator", "File Explorer", "Notepad" }
+            .Select(app => new ApprovedApplicationEntry(app.Replace(" ", ""), app, "", "", false, "Offline fixture", true,
+                Kind: ApplicationKind.Packaged, AppUserModelId: $"Discovery.{app.Replace(" ", "")}_123456789abcd!App")));
+        Assert.Equal(name, catalog.Find(query)!.DisplayName);
+        Assert.Null(catalog.Find("ms-settings:windowsupdate"));
+        Assert.Null(catalog.Find("cmd.exe"));
+    }
+
+    [Fact]
+    public Task UpgradingDefaultsOldProfilesOnAndPreservesNewExplicitOptOut() => WorkspaceTests.VerifyNativeFunctionProfileUpgradeAsync();
+}
+
 public partial class WorkspaceTests
 {
+    internal static Task VerifyNativeFunctionProfileUpgradeAsync() => OnDesktop(async () =>
+    {
+        using var storage = new LocalStoreTests.Fixture();
+        var config = ProviderConfiguration.From("OpenAI", ProviderPreset.For(ProviderKind.OpenAI).BaseUrl,
+            "fixture-model", 120, ApiProtocol.Responses) with { Capabilities = new(true, false, []) };
+        using (var seed = storage.Open())
+            seed.Save(LocalState.Empty with { Profiles = [
+                new(Guid.NewGuid(), "Old default", ProviderKind.OpenAI, config, false),
+                new(Guid.NewGuid(), "Explicit opt-out", ProviderKind.OpenAI,
+                    config with { Credential = new(Guid.NewGuid()) }, false) { NativeFunctionsConfigured = true }
+            ] });
+        await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: storage.Open());
+        Assert.True(vm.ApiProfiles.Single(p => p.Saved.DisplayName == "Old default").Config.Capabilities.NativeFunctions);
+        Assert.False(vm.ApiProfiles.Single(p => p.Saved.DisplayName == "Explicit opt-out").Config.Capabilities.NativeFunctions);
+    });
+
+    internal static Task VerifyGeneralApplicationWireLaunchAsync(bool usePlan, bool work) => OnDesktop(async () =>
+    {
+        using var fixture = new TerminalFixtureScope();
+        string storage = Path.Combine(Path.GetDirectoryName(fixture.WorkspaceRoot)!, "profile");
+        var installation = Directory.CreateDirectory(Path.Combine(fixture.WorkspaceRoot, "installation")).FullName;
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(fixture.FixtureExePath)!, "ProcessFixture.*"))
+            File.Copy(file, Path.Combine(installation, Path.GetFileName(file)));
+        File.WriteAllText(Path.Combine(installation, "launch-window.fixture"), "");
+        var exe = Path.Combine(installation, "ProcessFixture.exe");
+        var app = new ApprovedApplicationEntry("fixture-desk", "Fixture Desk", exe, CommandCatalog.PinExecutable(exe).Sha256,
+            false, "Offline test fixture", true);
+        var catalog = new ApplicationCatalog([app,
+            new("fixture-player", "Fixture Player", "", "", false, "Offline test fixture", true,
+                Kind: ApplicationKind.Packaged, AppUserModelId: "Discovery.FixturePlayer_123456789abcd!App")]);
+        if (usePlan)
+        {
+            using var seed = new LocalStore(storage);
+            seed.SaveChatGpt(new(Guid.NewGuid(), [FixtureAccount()]));
+        }
+        int posts = 0;
+        var plan = new ChatGptPlanClient(new ChatGptTransport(Respond));
+        await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher,
+            (config, credential) => new DesktopConnection(new ProviderConnection(config, credential, new ChatGptTransport(Respond))),
+            new LocalStore(storage), listModels: (_, _, _, _) => Task.FromResult<IReadOnlyList<CatalogModel>>([new("fixture-model", null)]),
+            chatGptPlan: plan, automaticAppDiscovery: _ => catalog);
+
+        if (usePlan)
+        {
+            await vm.RefreshChatGptModelsAsync();
+            vm.UseChatGpt();
+            Assert.True(vm.UsingChatGpt);
+        }
+        else
+        {
+            FillProfile(vm, ProviderKind.OpenAI, "Offline BYOK fixture");
+            vm.Form.Protocol = ApiProtocol.Responses;
+            var key = Guid.NewGuid().ToString("N");
+            await vm.RefreshModelsAsync(key);
+            vm.PickModel(Assert.Single(vm.ModelChoices));
+            Assert.True(vm.Configure(key), vm.Feedback);
+        }
+
+        Assert.True(vm.GrantWorkspace(fixture.WorkspaceRoot, writable: true));
+        if (work) vm.Work.Execute(null);
+        else vm.Chat.Execute(null);
+        Assert.Equal(work, vm.InWorkMode);
+        vm.Input = "Open Fixture Desk";
+        var objective = vm.SubmitComposerAsync();
+        try
+        {
+            await WaitForReview(vm);
+            var approval = Assert.IsType<ApprovalRequest>(vm.Pending);
+            Assert.Equal("application.launch", approval.Action.Tool);
+            Assert.Contains(exe, approval.Action.Details.ReviewPreview);
+            Assert.Empty(vm.TrackedProcesses);
+            Assert.True(vm.Decide(approval, true));
+            await objective;
+            Assert.Equal(3, posts);
+            Assert.Contains(vm.Inspected!.Steps, step => step.Name == "application.launch" && step.State == "Verified" &&
+                step.Evidence.Contains("HWND", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (!objective.IsCompleted) { vm.CancelCurrent(); await objective; }
+        }
+
+        async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Get) return ModelResponse();
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var payload = json.RootElement;
+            var wireTools = payload.GetProperty("tools");
+            if (usePlan)
+            {
+                var toolNamespace = Assert.Single(wireTools.EnumerateArray());
+                Assert.Equal("kynovelt", toolNamespace.GetProperty("name").GetString());
+                wireTools = toolNamespace.GetProperty("tools");
+            }
+            var names = wireTools.EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
+            foreach (var name in new[] { "application_launch", "application_list", "desktop_list_windows", "desktop_focus_window", "file_metadata" })
+                Assert.Contains(name, names);
+            Assert.Contains("Windows desktop AI agent", payload.GetProperty("instructions").GetString());
+            int turn = Interlocked.Increment(ref posts);
+            if (turn == 1) return LaunchCall("ambiguous", "Fixture");
+            var result = payload.GetProperty("input").EnumerateArray().Last(item =>
+                item.TryGetProperty("type", out var type) && type.GetString() == "function_call_output");
+            string feedback = result.GetProperty("output").GetString()!;
+            if (turn == 2)
+            {
+                Assert.Contains("ambiguous_app", feedback);
+                Assert.Contains("fixture-desk", feedback);
+                Assert.Contains("fixture-player", feedback);
+                Assert.DoesNotContain(exe, feedback);
+                return LaunchCall("open-desk", "fixture-desk");
+            }
+            Assert.Contains("Verified", feedback);
+            Assert.Contains("windowHandle", feedback);
+            return ChatGptEvent(Greeting);
+        }
+
+        HttpResponseMessage LaunchCall(string callId, string name)
+        {
+            var function = new Dictionary<string, object>
+            {
+                ["type"] = "function_call", ["status"] = "completed", ["name"] = "application_launch",
+                ["call_id"] = callId, ["arguments"] = JsonSerializer.Serialize(new { appId = name })
+            };
+            if (usePlan) function["namespace"] = "kynovelt";
+            return ChatGptEvent(JsonSerializer.Serialize(new { type = "response.completed",
+                response = new { status = "completed", output = new[] { function } } }));
+        }
+    }, timeoutSeconds: 40);
+
     [Fact]
     public void DiscoveryIndexesEveryPackageAndFindsAUniqueOrdinaryName()
     {

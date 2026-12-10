@@ -115,7 +115,7 @@ internal sealed class GeminiProvider(HttpClient client, ProviderSettings setting
         if (Settings.GeminiThinkingLevel is string level)
             payload["generationConfig"] = new { thinkingConfig = new { thinkingLevel = level } };
         if (!legacy || request.Tools.Count > 0)
-            payload["systemInstruction"] = new { parts = new[] { new { text = image == null ? Instructions : Instructions + ImageInstructions } } };
+            payload["systemInstruction"] = new { parts = new[] { new { text = SystemInstructions(request, image) } } };
         if (request.Tools.Count > 0)
         {
             var declarations = request.Tools.Select(t => new { name = t.WireName, description = t.Description, parametersJsonSchema = Schema(t) }).ToArray();

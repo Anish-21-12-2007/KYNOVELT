@@ -399,8 +399,19 @@ public sealed class TerminalTool : ITool
     private ActionDetails ValidateApplicationLaunch(string appId, string[] extraArgs, string? requestedWorkingDir)
     {
         validatedRisk = null;
-        var app = apps.Find(appId)
-            ?? throw new RejectedRequest($"Application '{appId}' is not in the local application catalog.");
+        if (appId is not { Length: > 0 and <= 128 } || appId.Any(char.IsControl))
+            throw new RejectedRequest("Use a short local application name or catalog ID.");
+        var matches = apps.ResolveMatches(appId);
+        if (matches.Count != 1)
+        {
+            var choices = matches.Where(a => a.Kind != ApplicationKind.Console &&
+                    !knownCredential(a.DisplayName) && !EntryContent.LooksSecret(a.DisplayName) &&
+                    a.Id.Length <= 48 && a.Id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-') && !knownCredential(a.Id))
+                .Take(8).Select(a => new ApplicationCandidate(a.Id, a.DisplayName)).ToArray();
+            throw new ApplicationLookupRejected(matches.Count == 0 ? "No matching installed application was found." :
+                "Several installed applications match. Use an exact catalog ID.", new(choices));
+        }
+        var app = matches[0];
 
         if (!app.Available)
             throw new RejectedRequest($"Application '{app.DisplayName}' is not available on this machine.");

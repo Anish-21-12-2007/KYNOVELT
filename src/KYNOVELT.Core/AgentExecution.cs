@@ -23,6 +23,10 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
         { Status: ExecutionStatus.Verified } => "none",
         { PointerEffect.Outcome: PointerEffectOutcome.Boundary } => "scroll_boundary: reobserve and choose another approach",
         { Message: "Destination already exists." } => "destination_exists: inspect or choose an authorized new name",
+        { Evidence: ApplicationLookupEvidence { Candidates.Count: > 0 } } =>
+            "ambiguous_app: use the exact catalog ID if the user's intended app is clear; otherwise ask which app they meant",
+        { Evidence: ApplicationLookupEvidence } =>
+            "app_not_found: use application_list to check alternate installed app names",
         { Status: ExecutionStatus.Unverified } => "uncertain: inspect effects before retrying",
         { Failure: FailureKind.DesktopFocusChanged } => "desktop_focus_changed: discard prior window and screen references, obtain a fresh observation and submit a new proposal",
         { Failure: FailureKind.Validation } => "invalid_request: reobserve and correct arguments",
@@ -36,6 +40,8 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
         bool failedApplicationLaunch = schema?.Name == "application.launch" &&
             result is { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } };
         string? data = result.Status == ExecutionStatus.Verified || failedApplicationLaunch ? result.ModelData : null;
+        if (schema?.Name == "application.launch" && result.Evidence is ApplicationLookupEvidence lookup)
+            data = JsonSerializer.Serialize(new { candidates = lookup.Candidates });
         if (data != null)
         {
             int maxDataBytes = Math.Max(768, schema?.FeedbackBytes ?? 24 * 1024);

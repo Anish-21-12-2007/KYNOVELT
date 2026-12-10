@@ -18,7 +18,7 @@ internal sealed partial class WorkspaceViewModel
     private Guid chatGptHost;
     private bool chatGptStoreError;
     private bool rememberChatGpt;
-    private bool enableChatGptTools;
+    private bool enableChatGptTools = true;
     private bool isSigningInChatGpt;
     private string chatGptNotice = "";
     private SessionProfile? chatGptProfile;
@@ -415,7 +415,7 @@ internal sealed partial class WorkspaceViewModel
     {
         ChatGptModels.Clear();
         chatGptModel = null;
-        EnableChatGptTools = false;
+        EnableChatGptTools = true;
     }
 
     private static string FormatChatGptFailureNotice(ChatGptFailure error) =>

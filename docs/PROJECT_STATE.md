@@ -10,6 +10,12 @@ The production catalog probe found 100 entries on the test machine, including 41
 
 Debug and Release built with zero warnings and errors. All five focused Phase 1 tests passed, and the inline approval card was rendered with the offline provider fixture. The final standard-user Debug sweep passed 892 tests, failed four, and skipped the existing privilege-dependent symbolic-link case. On a focused retry the BYOK vision continuation and Character Map click passed. The Notepad save and native wheel and drag cases remained blocked at foreground activation and quiet input handoff, respectively. The earlier full Release sweep passed 891 tests, failed four native desktop cases including the optional real Calculator case, and skipped the same symbolic-link case. Foreground, input, and verification safeguards stayed active in every run.
 
+### Phase 1 provider tool-calling fix
+
+The Plan model selector and BYOK form previously defaulted tool calling off. Selecting a BYOK catalog entry with unspecified capabilities also reset it off. Plan and BYOK now default to offering local actions, and older saved BYOK profiles without an explicit preference marker adopt the new default. A current explicit opt-out is saved with the profile. Catalog entries known to lack native functions still select text-only mode.
+
+The request policy tells the model to use the offered Windows tools for app requests. Ambiguous names return a bounded list of safe app names and catalog IDs. The exact `ms-settings:` alias resolves to the cataloged Settings application. The Debug build passed with zero warnings and errors, and the requested filtered suite passed 43 tests. Captured requests used offline Plan and BYOK transports in Chat and Work, then launched and independently verified an approved, real Win32 fixture window.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

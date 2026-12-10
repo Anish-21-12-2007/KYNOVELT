@@ -280,8 +280,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         if (CanSteer) return SubmitRevision(Input, fromBar: false);
         if (InWorkMode && Input.TrimStart().StartsWith('/')) return SubmitLocalCommand(Input);
         if (InWorkMode && !WorkConversationReady) return Task.CompletedTask;
-        return SubmitAsync(conversationOnly: InWorkMode || automaticAppDiscovery != null
-            ? !WorkProviderReady : !(graphicalIntent || calculatorIntent || visionIntent));
+        return SubmitAsync(conversationOnly: !WorkProviderReady);
     }
 
     public Task SubmitAsync(bool conversationOnly = false)

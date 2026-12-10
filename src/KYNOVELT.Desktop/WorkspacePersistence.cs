@@ -40,8 +40,14 @@ internal sealed partial class WorkspaceViewModel
         foreach (var saved in state.Profiles.Where(p => ProviderPreset.IsSupported(p.Kind)))
         {
             var key = store?.ReadCredential(saved);
-            try { Profiles.Add(OpenProfile(saved, key)); }
-            catch (Exception) { Profiles.Add(OpenProfile(saved, null)); }
+            // Older profiles used the same false value for the default and for a manual choice.
+            var current = saved.NativeFunctionsConfigured ? saved : saved with
+            {
+                NativeFunctionsConfigured = true,
+                Config = saved.Config with { Capabilities = saved.Config.Capabilities with { NativeFunctions = true } }
+            };
+            try { Profiles.Add(OpenProfile(current, key)); }
+            catch (Exception) { Profiles.Add(OpenProfile(current, null)); }
         }
         profile = Profiles.FirstOrDefault(p => p.Saved.Id == state.ActiveProfile);
         foreach (var saved in state.Conversations)
@@ -218,7 +224,8 @@ internal sealed partial class WorkspaceViewModel
                 throw new ArgumentException("An API key belongs only in the masked credential field.");
 
             if (retain && !supplied) config = config with { Credential = existing!.Config.Credential };
-            var saved = new SavedProfile(existing?.Saved.Id ?? Guid.NewGuid(), display, Form.Kind, config, Form.Remember);
+            var saved = new SavedProfile(existing?.Saved.Id ?? Guid.NewGuid(), display, Form.Kind, config, Form.Remember)
+                { NativeFunctionsConfigured = true };
             next = OpenProfile(saved, key);
             if (!supplied && retain && existing!.Config == config && existing.Saved.Remember == saved.Remember)
             {
@@ -371,7 +378,7 @@ internal sealed partial class WorkspaceViewModel
     {
         if (model == null || !Editable || !ModelChoices.Contains(model)) return;
         Form.Model = model.Id;
-        Form.Tools = model.NativeFunctions == true;
+        Form.Tools = model.NativeFunctions != false;
     }
 
     public Task RefreshModelsAsync(string enteredKey)

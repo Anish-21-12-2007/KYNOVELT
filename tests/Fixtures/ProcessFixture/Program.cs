@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -24,6 +25,8 @@ internal static class Program
     {
         if (args.Length == 0)
         {
+            if (File.Exists(Path.Combine(AppContext.BaseDirectory, "launch-window.fixture")))
+                return RunWindow(["--window", "KYNOVELT isolated provider launch fixture"]);
             Console.Error.WriteLine("ProcessFixture requires a mode argument.");
             return 2;
         }

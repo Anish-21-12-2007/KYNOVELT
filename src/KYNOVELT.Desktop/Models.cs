@@ -183,7 +183,7 @@ internal sealed class ProviderForm : Observable
         Kind = ProviderKind.OpenAI;
         var defaults = ProviderPreset.For(Kind);
         Protocol = defaults.Protocol;
-        Model = ""; DisplayName = ""; Timeout = "120"; Remember = false; Tools = false; Vision = false; MaxTokens = ""; ThinkingLevel = "Default";
+        Model = ""; DisplayName = ""; Timeout = "120"; Remember = false; Tools = true; Vision = false; MaxTokens = ""; ThinkingLevel = "Default";
     }
     public void Load(SavedProfile p)
     {
@@ -202,7 +202,7 @@ internal sealed class ProviderForm : Observable
             if (!ProviderPreset.IsSupported(value) || !Set(ref kind, value)) return;
             var p = ProviderPreset.For(Kind);
             Model = ""; Protocol = p.Protocol;
-            Tools = false; Vision = false; Remember = false; MaxTokens = "";
+            Tools = true; Vision = false; Remember = false; MaxTokens = "";
             Changed(nameof(Protocols)); Changed(nameof(Destination));
             Changed(nameof(ModelCatalogDestination));
         }

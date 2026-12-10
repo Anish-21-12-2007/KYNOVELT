@@ -178,6 +178,10 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
                 return Finish(ActionState.Cancelled, result);
             if (result.Status is ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed)
                 return Finish(ActionState.Failed, result with { Failure = FailureKind.Execution });
+            if (tool.Schema.Name == "application.launch" && result is
+                { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } launch } &&
+                launch.Target == details.Target)
+                return Finish(ActionState.Unverified, result);
             return Finish(ActionState.Unverified, new(ExecutionStatus.Unverified,
                 result.Status == ExecutionStatus.Unverified ? result.Message : "Independent verification evidence is missing.",
                 Failure: FailureKind.Verification)
@@ -195,7 +199,8 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
         catch (RejectedRequest ex)
         {
             if (fromAgent && running) return Finish(ActionState.Unverified, Interrupted());
-            return Finish(ActionState.Failed, new(ExecutionStatus.Rejected, ex.Message, Failure: ex.Failure));
+            var lookup = !running && call.Name == "application.launch" ? (ex as ApplicationLookupRejected)?.Lookup : null;
+            return Finish(ActionState.Failed, new(ExecutionStatus.Rejected, ex.Message, lookup, Failure: ex.Failure));
         }
         catch (System.Text.Json.JsonException) when (!running)
         {

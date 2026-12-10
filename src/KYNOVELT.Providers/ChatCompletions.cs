@@ -13,7 +13,7 @@ internal sealed class ChatCompletions(HttpClient client, ProviderSettings settin
 
     protected override object Payload(AgentRequest request, bool legacy, string? image)
     {
-        var messages = new List<object> { new { role = "system", content = image == null ? Instructions : Instructions + ImageInstructions } };
+        var messages = new List<object> { new { role = "system", content = SystemInstructions(request, image) } };
         messages.AddRange(request.History.Select(m => new { role = Role(m), content = m.Text }));
         bool initialImage = image != null && request.Exchanges.Count == 0;
         messages.Add(!initialImage ? new { role = "user", content = request.Objective } : new

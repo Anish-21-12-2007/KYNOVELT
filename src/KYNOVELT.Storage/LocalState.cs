@@ -9,6 +9,8 @@ namespace KYNOVELT.Storage;
 
 public sealed record SavedProfile(Guid Id, string DisplayName, ProviderKind Kind, ProviderConfiguration Config, bool Remember)
 {
+    public bool NativeFunctionsConfigured { get; init; }
+
     public SavedProfile WithoutCredential() =>
         this with { Remember = false, Config = Config with { Credential = new(Guid.NewGuid()) } };
 }

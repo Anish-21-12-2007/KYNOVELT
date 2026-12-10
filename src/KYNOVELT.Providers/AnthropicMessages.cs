@@ -45,7 +45,7 @@ internal sealed class AnthropicMessages(HttpClient client, ProviderSettings sett
         var payload = new Dictionary<string, object>
         {
             ["model"] = Model, ["max_tokens"] = Settings.AnthropicMaxTokens ?? 4096,
-            ["system"] = image == null ? Instructions : Instructions + ImageInstructions, ["messages"] = messages
+            ["system"] = SystemInstructions(request, image), ["messages"] = messages
         };
         if (request.Tools.Count > 0)
         {

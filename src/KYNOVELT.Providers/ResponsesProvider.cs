@@ -87,7 +87,7 @@ internal sealed class ResponsesProvider(HttpClient client, ProviderSettings sett
             payload["input"] = items;
             payload["include"] = new[] { "reasoning.encrypted_content" };
         }
-        if (!legacy || request.Tools.Count > 0) payload["instructions"] = image == null ? Instructions : Instructions + ImageInstructions;
+        if (!legacy || request.Tools.Count > 0) payload["instructions"] = SystemInstructions(request, image);
         if (!string.IsNullOrWhiteSpace(request.ReasoningEffort)) payload["reasoning"] = new { effort = request.ReasoningEffort.Trim() };
         if (plan) payload["stream"] = true;
         if (request.Tools.Count > 0)

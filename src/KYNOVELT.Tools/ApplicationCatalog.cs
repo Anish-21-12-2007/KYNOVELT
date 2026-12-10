@@ -57,24 +57,30 @@ public sealed partial class ApplicationCatalog
 
     public ApprovedApplicationEntry? Find(string appId)
     {
-        if (string.IsNullOrWhiteSpace(appId)) return null;
+        var matches = ResolveMatches(appId);
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => throw new RejectedRequest("Several installed apps match that name. List the matching apps and use an approved exact ID.")
+        };
+    }
+
+    internal IReadOnlyList<ApprovedApplicationEntry> ResolveMatches(string appId)
+    {
+        if (string.IsNullOrWhiteSpace(appId)) return [];
         string trimmed = appId.Trim();
         lock (gate)
         {
             var exact = entries.FirstOrDefault(e => e.Id.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
-            if (exact != null) return exact;
+            if (exact != null) return [exact];
             string name = NormalizeName(trimmed);
-            if (name.Length == 0) return null;
+            if (name.Length == 0) return [];
             var matches = Search(trimmed).Where(e => e.Available).ToArray();
-            var exactNames = matches.Where(e => NormalizeName(e.DisplayName) == name ||
-                NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
-            if (exactNames.Length != 0) matches = exactNames;
-            return matches.Length switch
-            {
-                0 => null,
-                1 => matches[0],
-                _ => throw new RejectedRequest("Several installed apps match that name. List the matching apps and use an approved exact ID.")
-            };
+            var exactDisplay = matches.Where(e => NormalizeName(e.DisplayName) == name).ToArray();
+            if (exactDisplay.Length != 0) return exactDisplay;
+            var exactFileNames = matches.Where(e => NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
+            return exactFileNames.Length == 0 ? matches : exactFileNames;
         }
     }
 
@@ -110,6 +116,9 @@ public sealed partial class ApplicationCatalog
 
     private static string NormalizeName(string? value)
     {
+        if (value?.Equals("ms-settings:", StringComparison.OrdinalIgnoreCase) == true) return "SETTINGS";
+        if (value != null && value.IndexOfAny(['/', '\\', ':']) == -1 && value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            value = value[..^4];
         string name = new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
         return name switch
         {
@@ -117,6 +126,8 @@ public sealed partial class ApplicationCatalog
             "GOOGLECHROME" => "CHROME",
             "MICROSOFTEDGE" => "EDGE",
             "FILEEXPLORER" => "EXPLORER",
+            "CALC" => "CALCULATOR",
+            "WINDOWSSETTINGS" => "SETTINGS",
             "CLAUDECLI" => "CLAUDECODE",
             _ => name
         };
