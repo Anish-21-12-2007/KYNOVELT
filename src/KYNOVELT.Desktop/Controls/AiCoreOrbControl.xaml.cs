@@ -1,12 +1,13 @@
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
-using Microsoft.Web.WebView2.Core;
+using System.Windows.Media.Animation;
 
 namespace KYNOVELT.Desktop.Controls;
 
+/// <summary>
+/// Lightweight native WPF animated vector orb driven by smooth radial gradients and Storyboards.
+/// </summary>
 public partial class AiCoreOrbControl : UserControl
 {
     public static readonly DependencyProperty OrbStateProperty =
@@ -15,23 +16,25 @@ public partial class AiCoreOrbControl : UserControl
 
     public static readonly DependencyProperty AudioLevelProperty =
         DependencyProperty.Register(nameof(AudioLevel), typeof(double), typeof(AiCoreOrbControl),
-            new PropertyMetadata(0.0, OnVisualPropertyChanged));
+            new PropertyMetadata(0.0, OnAudioLevelChanged));
 
     public static readonly DependencyProperty QualityProperty =
         DependencyProperty.Register(nameof(Quality), typeof(string), typeof(AiCoreOrbControl),
-            new PropertyMetadata("balanced", OnVisualPropertyChanged));
+            new PropertyMetadata("balanced"));
 
-    private readonly DispatcherTimer animTimer;
-    private bool initializingWebView, webViewReady, disposed;
-    private double phase;
+    private string? activeStoryboardKey;
+    private bool disposed;
 
     public AiCoreOrbControl()
     {
         InitializeComponent();
-        animTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Background, OnTick, Dispatcher);
-        Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
-        IsVisibleChanged += (_, _) => SyncAnimationTimer();
+        Loaded += (_, _) => SyncOrbState();
+        Unloaded += (_, _) => StopActiveStoryboard();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) SyncOrbState();
+            else StopActiveStoryboard();
+        };
     }
 
     public string OrbState
@@ -58,173 +61,126 @@ public partial class AiCoreOrbControl : UserControl
             control.SyncOrbState();
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    private static void OnAudioLevelChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        SyncOrbState();
-        SyncAnimationTimer();
-        if (!webViewReady && !initializingWebView && WebHudEnvironment.HasModule("ai-core"))
-            _ = InitializeWebViewAsync();
+        if (d is AiCoreOrbControl control)
+            control.ApplyAudioLevel();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e)
+    private void ApplyAudioLevel()
     {
-        animTimer.Stop();
-    }
-
-    private void SyncAnimationTimer()
-    {
-        if (disposed) return;
-        if (IsVisible && !webViewReady)
-            animTimer.Start();
-        else
-            animTimer.Stop();
-    }
-
-    private void OnTick(object? sender, EventArgs e)
-    {
-        if (!IsVisible || webViewReady) return;
-        string state = (OrbState ?? "idle").Trim().ToLowerInvariant();
-        double speed = state switch
-        {
-            "executing" => 2.6,
-            "thinking" => 2.0,
-            "alert" => 2.8,
-            "speaking" => 1.8,
-            "listening" => 1.4,
-            _ => 0.75
-        };
-
-        phase += 0.08 * speed;
-        OuterSpin.Angle = (OuterSpin.Angle + 1.1 * speed) % 360.0;
-        InnerSpin.Angle = (InnerSpin.Angle - 1.6 * speed + 360.0) % 360.0;
         double level = Math.Clamp(AudioLevel, 0.0, 1.0);
-        double pulse = 1.0 + Math.Sin(phase) * 0.04 + level * 0.14;
-        CoreScale.ScaleX = pulse;
-        CoreScale.ScaleY = pulse;
-    }
-
-    private async Task InitializeWebViewAsync()
-    {
-        if (initializingWebView || webViewReady || disposed) return;
-        initializingWebView = true;
-        try
+        string state = (OrbState ?? "idle").Trim().ToLowerInvariant();
+        double gain = state switch
         {
-            var env = await WebHudEnvironment.GetEnvironmentAsync();
-            if (env == null || disposed) return;
-            await OrbWebView.EnsureCoreWebView2Async(env);
-            if (disposed || OrbWebView.CoreWebView2 == null) return;
-
-            var core = OrbWebView.CoreWebView2;
-            if (!WebHudEnvironment.ConfigureLocalHudWebView(core, "ai-core")) return;
-
-            core.WebMessageReceived += OnCoreWebMessage;
-            OrbWebView.Source = new Uri($"https://{WebHudEnvironment.VirtualHost}/ai-core/index.html");
-        }
-        catch
-        {
-            // Keep smooth WPF fallback active when WebView2 is unavailable
-        }
-        finally
-        {
-            initializingWebView = false;
-        }
-    }
-
-    private void OnCoreWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
-    {
-        if (disposed || !WebHudEnvironment.IsModuleDocument(e.Source, "ai-core")) return;
-        try
-        {
-            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
-            if (doc.RootElement.TryGetProperty("type", out var typeEl) && typeEl.GetString() == "ready")
-            {
-                webViewReady = true;
-                OrbWebView.Visibility = Visibility.Visible;
-                FallbackVisual.Visibility = Visibility.Collapsed;
-                animTimer.Stop();
-                PushStateToWebView();
-            }
-        }
-        catch
-        {
-            // Ignore malformed telemetry packets
-        }
+            "listening" => 0.22,
+            "speaking" => 0.26,
+            _ => 0.08
+        };
+        double scale = 1.0 + level * gain;
+        AudioLevelScale.ScaleX = scale;
+        AudioLevelScale.ScaleY = scale;
+        if (state == "speaking")
+            WaveRing.Opacity = Math.Clamp(0.25 + level * 0.7, 0.2, 0.95);
     }
 
     private void SyncOrbState()
     {
-        string state = (OrbState ?? "idle").Trim().ToLowerInvariant();
-        string quality = (Quality ?? "balanced").Trim().ToUpperInvariant();
-        StateBadge.Text = $"AI CORE · {state.ToUpperInvariant()}";
-        QualityBadge.Text = quality;
+        if (disposed) return;
 
-        string brushKey = state switch
+        string state = (OrbState ?? "idle").Trim().ToLowerInvariant();
+
+        (Color highlight, Color mid, Color deep, Color haloInner, Color haloMid, string storyboardKey, double orbitOpacity, double waveOpacity) = state switch
         {
-            "executing" => "HudOnline",
-            "alert" => "HudDanger",
-            "thinking" => "HudCyanBright",
-            "speaking" => "Accent",
-            "listening" => "HudCyanBright",
-            _ => "HudOnline"
+            "listening" => (
+                Color.FromRgb(0xBB, 0xF7, 0xD0),
+                Color.FromRgb(0x22, 0xC5, 0x5E),
+                Color.FromRgb(0x14, 0x45, 0x2A),
+                Color.FromArgb(0x70, 0x22, 0xC5, 0x5E),
+                Color.FromArgb(0x28, 0x22, 0xC5, 0x5E),
+                "ListeningStoryboard",
+                0.55,
+                0.0),
+            "thinking" or "executing" => (
+                Color.FromRgb(0xE0, 0xE7, 0xFF),
+                Color.FromRgb(0x5E, 0x6A, 0xD2),
+                Color.FromRgb(0x27, 0x2E, 0x6B),
+                Color.FromArgb(0x78, 0x5E, 0x6A, 0xD2),
+                Color.FromArgb(0x32, 0x5E, 0x6A, 0xD2),
+                "ThinkingStoryboard",
+                0.92,
+                0.0),
+            "speaking" => (
+                Color.FromRgb(0xC7, 0xD2, 0xFE),
+                Color.FromRgb(0x81, 0x8C, 0xF8),
+                Color.FromRgb(0x31, 0x2E, 0x81),
+                Color.FromArgb(0x80, 0x81, 0x8C, 0xF8),
+                Color.FromArgb(0x34, 0x5E, 0x6A, 0xD2),
+                "SpeakingStoryboard",
+                0.65,
+                0.45),
+            "alert" => (
+                Color.FromRgb(0xFE, 0xCA, 0xCA),
+                Color.FromRgb(0xEF, 0x44, 0x44),
+                Color.FromRgb(0x5C, 0x19, 0x19),
+                Color.FromArgb(0x75, 0xEF, 0x44, 0x44),
+                Color.FromArgb(0x2C, 0xEF, 0x44, 0x44),
+                "AlertStoryboard",
+                0.25,
+                0.0),
+            _ => (
+                Color.FromRgb(0xC7, 0xD2, 0xFE),
+                Color.FromRgb(0x5E, 0x6A, 0xD2),
+                Color.FromRgb(0x1E, 0x24, 0x48),
+                Color.FromArgb(0x60, 0x5E, 0x6A, 0xD2),
+                Color.FromArgb(0x24, 0x5E, 0x6A, 0xD2),
+                "IdleStoryboard",
+                0.30,
+                0.0)
         };
-        if (TryFindResource(brushKey) is Brush b)
+
+        CoreHighlight.Color = highlight;
+        CoreMid.Color = mid;
+        CoreDeep.Color = deep;
+        HaloStopInner.Color = haloInner;
+        HaloStopMid.Color = haloMid;
+        OrbitStop1.Color = highlight;
+        InnerOrbitBrush.Color = mid;
+        OrbitShimmer.Opacity = orbitOpacity;
+        InnerOrbit.Opacity = orbitOpacity * 0.55;
+        WaveRing.Opacity = waveOpacity;
+        if (state != "listening")
+            PulseRing.Opacity = 0;
+
+        ApplyAudioLevel();
+
+        if (!IsVisible)
         {
-            StateDot.Fill = b;
-            OuterRing.Stroke = b;
-            PulseCore.BorderBrush = b;
+            StopActiveStoryboard();
+            return;
         }
 
-        string innerKey = state switch
+        if (!string.Equals(activeStoryboardKey, storyboardKey, StringComparison.Ordinal))
         {
-            "alert" => "HudDanger",
-            "thinking" => "HudPurple",
-            "executing" => "Accent",
-            "speaking" => "HudCyanBright",
-            "listening" => "HudOnline",
-            _ => "HudCyanBright"
-        };
-        if (TryFindResource(innerKey) is Brush innerBrush)
-            InnerRing.Stroke = innerBrush;
-
-        if (webViewReady)
-            PushStateToWebView();
+            StopActiveStoryboard();
+            if (TryFindResource(storyboardKey) is Storyboard sb)
+            {
+                activeStoryboardKey = storyboardKey;
+                sb.Begin(this, isControllable: true);
+            }
+        }
     }
 
-    private void PushStateToWebView()
+    private void StopActiveStoryboard()
     {
-        if (!webViewReady || disposed || OrbWebView.CoreWebView2 == null) return;
-        try
-        {
-            var payload = JsonSerializer.Serialize(new
-            {
-                type = "setState",
-                state = (OrbState ?? "idle").Trim().ToLowerInvariant(),
-                level = Math.Clamp(AudioLevel, 0.0, 1.0),
-                quality = (Quality ?? "balanced").Trim().ToLowerInvariant(),
-                transparent = true,
-                hud = false
-            });
-            OrbWebView.CoreWebView2.PostWebMessageAsJson(payload);
-        }
-        catch
-        {
-            // Ignore transient disposal races
-        }
+        if (activeStoryboardKey != null && TryFindResource(activeStoryboardKey) is Storyboard sb)
+            sb.Stop(this);
+        activeStoryboardKey = null;
     }
 
     internal void DisposeHost()
     {
         disposed = true;
-        animTimer.Stop();
-        try
-        {
-            if (OrbWebView.CoreWebView2 != null)
-                OrbWebView.CoreWebView2.WebMessageReceived -= OnCoreWebMessage;
-            OrbWebView.Dispose();
-        }
-        catch
-        {
-            // Ignore teardown race
-        }
+        StopActiveStoryboard();
     }
 }

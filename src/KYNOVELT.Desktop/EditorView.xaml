@@ -40,6 +40,7 @@
                         <TextBlock Text="FILES" Style="{StaticResource Label}" Margin="0,0,0,4" />
                         <TreeView Grid.Row="1" x:Name="SourceTree" ItemsSource="{Binding ProjectTreeItems}"
                                   IsEnabled="{Binding CanBrowseWorkspace}" AutomationProperties.Name="Project file tree"
+                                  Background="{DynamicResource HudTerminalBg}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}"
                                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                   ScrollViewer.CanContentScroll="True" MouseDoubleClick="OpenTreeFile" KeyDown="OpenTreeFileKey">
                             <TreeView.ItemTemplate>
@@ -111,10 +112,12 @@
                                 <ColumnDefinition x:Name="PreviewGapColumn" Width="0" />
                                 <ColumnDefinition x:Name="WebsiteColumn" Width="0" />
                             </Grid.ColumnDefinitions>
-                            <Border x:Name="SourceFrame" BorderThickness="1" BorderBrush="{DynamicResource Line}">
-                                <edit:TextEditor x:Name="Source" ShowLineNumbers="True" FontFamily="Consolas" FontSize="14"
-                                                 Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
-                                                 Foreground="{DynamicResource {x:Static SystemColors.WindowTextBrushKey}}"
+                            <Border x:Name="SourceFrame" BorderThickness="1" BorderBrush="{DynamicResource Line}" CornerRadius="6" Background="{DynamicResource HudTerminalBg}">
+                                <edit:TextEditor x:Name="Source" ShowLineNumbers="True" FontFamily="Cascadia Code, Cascadia Mono, Consolas" FontSize="13.5"
+                                                 Background="{DynamicResource HudTerminalBg}"
+                                                 Foreground="{DynamicResource Ink}"
+                                                 LineNumbersForeground="{DynamicResource MutedSubtle}"
+                                                 Padding="6"
                                                  AutomationProperties.Name="Source editor" />
                             </Border>
                             <GridSplitter Grid.Column="1" x:Name="WebsiteSplitter" Width="4" Visibility="Collapsed"
@@ -122,7 +125,8 @@
                             <local:WebsitePane Grid.Column="2" x:Name="Website" Visibility="Collapsed" />
                         </Grid>
                         <ListBox Grid.Row="3" x:Name="DiffPreview" Height="140" ItemsSource="{Binding SelectedEditorTab.DiffRows}"
-                                 AutomationProperties.Name="Exact prepared diff" Margin="0,6,0,0" FontFamily="Consolas"
+                                 AutomationProperties.Name="Exact prepared diff" Margin="0,6,0,0" FontFamily="Cascadia Code, Consolas"
+                                 Background="{DynamicResource HudTerminalBg}" Foreground="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}"
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" VirtualizingPanel.VirtualizationMode="Recycling">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>

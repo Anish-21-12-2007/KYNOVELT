@@ -578,6 +578,7 @@ public partial class WorkspaceTests
         await using var vm = BackgroundDesktop(new Offline(), null, services);
         vm.CloseToTray = true;
         vm.ConfirmTrayHideExplained();
+        vm.SettingsTabIndex = 4;
         vm.Settings.Execute(null);
 
         var window = new MainWindow(vm) { Width = 1220, Height = 784, ShowInTaskbar = false, ShowActivated = false };
@@ -621,7 +622,7 @@ public partial class WorkspaceTests
                 bgCard.BringIntoView();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 window.UpdateLayout();
-                Assert.True(bgCard.ActualWidth <= 616, $"Expected <= 616, got {bgCard.ActualWidth}");
+                Assert.True(bgCard.ActualWidth <= 576, $"Expected <= 576, got {bgCard.ActualWidth}");
                 SaveWindowPng(window, "task12-offline-background-dark.png");
 
                 // Paused state capture in Light theme

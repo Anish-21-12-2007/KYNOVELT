@@ -1016,14 +1016,21 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         return history.ToArray();
     }
 
+    private ThreadItem? activeRunThread;
+
     private void Begin(string state, CancellationToken requestCancellation = default)
     {
         cancel = requestCancellation.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(requestCancellation) : new();
-        busy = true; activity = state; Refresh();
+        busy = true; activity = state;
+        if (activeRunThread != null) activeRunThread.IsActive = false;
+        activeRunThread = thread;
+        activeRunThread.IsActive = true;
+        Refresh();
     }
     private void End()
     {
         cancel?.Dispose(); cancel = null; busy = false; activeTaskFromBar = false; foregroundAttention = "";
+        if (activeRunThread != null) { activeRunThread.IsActive = false; activeRunThread = null; }
         activity = stopped ? "Emergency stopped" : paused ? "Paused for new objectives" : "Idle"; Refresh();
     }
     private void ObserveProposal(ApprovalRequest request)

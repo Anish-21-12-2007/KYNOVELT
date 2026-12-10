@@ -3,8 +3,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using KYNOVELT.Core;
 using KYNOVELT.Desktop.Controls;
 using KYNOVELT.Storage;
 using KYNOVELT.Tools;
@@ -58,12 +60,11 @@ public partial class MainWindow : Window
 
     private void ApplyResponsiveLayout()
     {
-        RailWidth.Width = new GridLength(ActualWidth < 1000 ? 184 : 214);
-        Inspector.Width = ActualWidth < 880 ? 213 : ActualWidth < 1000 ? 280 : 310;
-        HeaderTelemetryChips.Visibility = ActualWidth >= 1400 ? Visibility.Visible : Visibility.Collapsed;
-        RailDiagnosticsCard.Visibility = ActualHeight >= 630 ? Visibility.Visible : Visibility.Collapsed;
-        bool workbenchFits = ActualHeight >= 650;
-        WorkbenchDock.Visibility = vm.IsWorkbenchOpen && workbenchFits ? Visibility.Visible : Visibility.Collapsed;
+        RailWidth.Width = vm.IsSidebarOpen
+            ? new GridLength(ActualWidth < 960 ? 196 : 220)
+            : new GridLength(0);
+        if (vm.IsWorkbenchOpen)
+            WorkbenchDock.Width = Math.Clamp(ActualWidth * 0.36, 320, 560);
     }
 
     internal static WorkspaceViewModel OpenWorkspace(BackgroundServices? background = null)
@@ -116,7 +117,7 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.WorkBarAvailable)) SyncWorkBar();
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.CanReview) && vm.CanReview) SurfacePendingReview();
-        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.ShowWorkbench) or nameof(WorkspaceViewModel.IsWorkbenchOpen) or nameof(WorkspaceViewModel.Page)) ApplyResponsiveLayout();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.ShowWorkbench) or nameof(WorkspaceViewModel.IsWorkbenchOpen) or nameof(WorkspaceViewModel.IsSidebarOpen) or nameof(WorkspaceViewModel.Page)) ApplyResponsiveLayout();
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.SelectedEditorTab) or nameof(WorkspaceViewModel.SelectedProjectChange) or nameof(WorkspaceViewModel.ProjectGitDiffText))
             SyncMonacoHost();
     }
@@ -139,7 +140,7 @@ public partial class MainWindow : Window
         {
             WorkbenchMonaco.ShowRawDiffLines(vm.ProjectGitDiffText.Split('\n').Select(l => l.TrimEnd('\r')));
         }
-        else
+        else if (vm.IsWorkbenchOpen)
         {
             WorkbenchMonaco.OpenFile("untitled.txt", "", readOnly: true);
         }
@@ -148,7 +149,7 @@ public partial class MainWindow : Window
     private void NavigateWorkbenchBrowser(string url)
     {
         if (disposed || exiting) return;
-        vm.SelectedWorkbenchTab = 2;
+        vm.SelectedWorkbenchTab = 3;
         if (!vm.ShowWorkbench) vm.ShowWorkbench = true;
         _ = WorkbenchBrowser.NavigateAsync(url);
     }
@@ -183,6 +184,79 @@ public partial class MainWindow : Window
             $"Open PowerShell in {vm.InteractiveShellDirectory}?\n\nCommands you enter run with your Windows permissions. The starting directory does not restrict what the shell can access.",
             "Open interactive PowerShell", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
     }
+
+    private void OpenModelMenu(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        var menu = new ContextMenu();
+        if (vm.Profiles.Count > 0)
+        {
+            foreach (var p in vm.Profiles)
+            {
+                var item = new MenuItem
+                {
+                    Header = p.Label,
+                    IsCheckable = true,
+                    IsChecked = ReferenceEquals(p, vm.ActiveProfile),
+                    IsEnabled = vm.Editable
+                };
+                item.Click += (_, _) => vm.ActiveProfile = p;
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new Separator());
+        }
+        if (vm.HasChatGptAccount && vm.ChatGptModels.Count > 0)
+        {
+            var chatGptSub = new MenuItem { Header = "ChatGPT plan models", IsEnabled = vm.Editable };
+            foreach (var m in vm.ChatGptModels.Take(12))
+            {
+                var modelItem = new MenuItem
+                {
+                    Header = m.DisplayName,
+                    IsCheckable = true,
+                    IsChecked = ReferenceEquals(m, vm.ChatGptSelectedModel) && vm.UsingChatGpt
+                };
+                modelItem.Click += (_, _) =>
+                {
+                    vm.ChatGptSelectedModel = m;
+                    vm.UseChatGpt();
+                };
+                chatGptSub.Items.Add(modelItem);
+            }
+            menu.Items.Add(chatGptSub);
+            menu.Items.Add(new Separator());
+        }
+        else if (!vm.HasChatGptAccount)
+        {
+            var signIn = new MenuItem { Header = "Sign in with ChatGPT…", IsEnabled = vm.Editable };
+            signIn.Click += (_, _) => { if (vm.QuickContinueChatGptCommand.CanExecute(null)) vm.QuickContinueChatGptCommand.Execute(null); };
+            menu.Items.Add(signIn);
+        }
+        var settingsItem = new MenuItem { Header = "Provider settings…", IsEnabled = vm.Editable };
+        settingsItem.Click += (_, _) =>
+        {
+            vm.SettingsTabIndex = 0;
+            vm.Settings.Execute(null);
+        };
+        menu.Items.Add(settingsItem);
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void OpenModeMenu(object sender, RoutedEventArgs e)
+    {
+        var b = (Button)sender;
+        b.ContextMenu.PlacementTarget = b;
+        b.ContextMenu.Placement = PlacementMode.Bottom;
+        b.ContextMenu.IsOpen = true;
+    }
+
+    private void SelectMode(object sender, RoutedEventArgs e) =>
+        vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
+            () => MessageBox.Show(this,
+                "Allow routine and sensitive operations in KYNOVELT’s granted scope without repeated review? High-impact actions still require approval. Windows permissions still apply.",
+                "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void ShowVoiceModeWindow()
     {
@@ -370,7 +444,6 @@ public partial class MainWindow : Window
         vm.PropertyChanged -= OnWorkspaceChanged;
         WorkbenchXterm.InputReceived -= OnWorkbenchXtermInput;
         WorkbenchXterm.Resized -= OnWorkbenchXtermResized;
-        WorkbenchOrb.DisposeHost();
         WorkbenchXterm.DisposeHost();
         WorkbenchMonaco.DisposeHost();
         WorkbenchBrowser.DisposeHost();

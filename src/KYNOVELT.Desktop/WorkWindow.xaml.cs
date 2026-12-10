@@ -90,6 +90,16 @@ public partial class WorkWindow : Window
         return SystemParameters.WorkArea;
     }
 
+    private void TaskInputKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || DataContext is not WorkspaceViewModel vm) return;
+        if (vm.SubmitWork.CanExecute(null))
+        {
+            vm.SubmitWork.Execute(null);
+            e.Handled = true;
+        }
+    }
+
     private void OpenCommands(object sender, RoutedEventArgs e)
     {
         var button = (Button)sender;

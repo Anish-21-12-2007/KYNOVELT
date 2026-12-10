@@ -1,246 +1,82 @@
 <UserControl x:Class="KYNOVELT.Desktop.VoiceModePanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls" SizeChanged="FitPanel">
-    <Grid Background="{DynamicResource Canvas}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-
-        <!-- Voice HUD Header -->
-        <Border Background="{DynamicResource HudHeaderBg}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="0,0,0,1" Padding="14,10">
-            <Grid>
+             xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls"
+             Width="280" MinWidth="260">
+    <Border Margin="8" Background="#F2111317" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="22" Padding="12,10">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.45" />
+        </Border.Effect>
+        <StackPanel>
+            <!-- Compact Floating Pill Row (260x84 equivalent) -->
+            <Grid Background="Transparent" MouseLeftButtonDown="OnDragSurface" Cursor="SizeAll">
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="50" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <DockPanel LastChildFill="True" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <Image DockPanel.Dock="Left" Source="{StaticResource BrandMark}" Width="26" Height="26" Margin="0,0,9,0" />
-                    <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="KYNOVELT VOICE CORE" Style="{StaticResource HudHeaderTag}" FontSize="12" />
-                        <TextBlock Text="{Binding VoiceModelStatus}" ToolTip="{Binding VoiceModelStatus}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </DockPanel>
-                <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                    <!-- SenseVoice Language & Emotion Badges -->
-                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Margin="0,2,6,2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding VoiceLanguageBadge,StringFormat='LANG: {0}'}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
-                    </Border>
-                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudPurpleBg}" BorderBrush="{DynamicResource HudPurple}" Margin="0,2,6,2" VerticalAlignment="Center"
-                            Visibility="{Binding HasVoiceEmotion,Converter={StaticResource Visible}}">
-                        <TextBlock Text="{Binding VoiceEmotionBadge}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource HudPurple}" />
-                    </Border>
-                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudOnlineBg}" BorderBrush="{DynamicResource HudOnline}" Margin="0,2,8,2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding VoiceStateLabel}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource HudOnline}" />
-                    </Border>
-                    <Button Content="Emergency stop" Command="{Binding Emergency}" Style="{StaticResource HudDangerButton}" Padding="10,4" Margin="0,2,0,2" />
-                </WrapPanel>
+
+                <!-- Native WPF Animated Vector Orb (Zero WebView2 / Zero Three.js) -->
+                <controls:AiCoreOrbControl x:Name="VoiceOrb" Grid.Column="0" Width="48" Height="48"
+                                           OrbState="{Binding AiCoreState}"
+                                           AudioLevel="{Binding AudioLevel}"
+                                           Quality="{Binding PerformanceQualityKey}" />
+
+                <!-- 1-Line Live Status + Listen Trigger -->
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,6,0">
+                    <TextBlock Text="{Binding VoiceStateLabel}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.Name="Voice state" />
+                    <Button Command="{Binding ToggleVoiceListeningCommand}" Style="{StaticResource HudMiniButton}"
+                            HorizontalAlignment="Left" Padding="0,2" Margin="0,1,0,0"
+                            AutomationProperties.Name="Toggle voice listening">
+                        <TextBlock Text="{Binding VoiceListenButtonLabel}" FontSize="11" Foreground="{DynamicResource Accent}" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Minimal Icon Controls: Mute Mic, Interrupt / Stop, Switch to Text -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Command="{Binding ToggleMicCommand}" Style="{StaticResource GhostButton}" Padding="6,6"
+                            ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="Mute mic">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE720;" Foreground="{DynamicResource Ink}" />
+                    </Button>
+                    <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource GhostButton}" Padding="6,6"
+                            ToolTip="Interrupt / Stop" AutomationProperties.Name="Interrupt voice">
+                        <Border Width="9" Height="9" CornerRadius="2" Background="{DynamicResource HudDanger}" />
+                    </Button>
+                    <Button Click="SwitchToText" Style="{StaticResource GhostButton}" Padding="6,6"
+                            ToolTip="Switch to text" AutomationProperties.Name="Switch to text">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="12.5" Text="&#xE8BD;" Foreground="{DynamicResource Muted}" />
+                    </Button>
+                </StackPanel>
             </Grid>
-        </Border>
 
-        <!-- Centered AI Core Orb Flanked by 30-Bar Symmetric Dynamic Spectrum + Live Streaming & Transcripts -->
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="18,12">
-                <Border Style="{StaticResource HudGlowCard}" Background="{DynamicResource HudVoid}" Padding="14" Margin="0,0,0,12">
-                    <StackPanel>
-                        <DockPanel Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding AudioLevel,StringFormat='LEVEL {0:P0}'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
-                            <TextBlock Text="SYMMETRIC VOICE CORE SPECTRUM" Style="{StaticResource HudHeaderTag}" FontSize="10" />
+            <!-- Compact Live Transcript / Reply Drawer (Expands widget to ~220px height when active) -->
+            <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="12" Padding="10,8" Margin="0,10,0,0"
+                    Visibility="{Binding HasVoiceContent,Converter={StaticResource Visible}}">
+                <StackPanel>
+                    <StackPanel Visibility="{Binding HasVoiceTranscript,Converter={StaticResource Visible}}" Margin="0,0,0,6">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Use draft" Command="{Binding UseVoiceDraftCommand}"
+                                    Style="{StaticResource HudMiniButton}" Padding="5,1" />
+                            <TextBlock Text="Transcript" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
                         </DockPanel>
-
-                        <Grid x:Name="Spectrum" Height="206">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="220" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Left Symmetric Spectrum (15 bars) -->
-                            <Border Grid.Column="0" Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,10" Margin="0,18,10,18">
-                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <ItemsControl ItemsSource="{Binding VoiceWaveformLeft}" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Width="6" Height="{Binding Height}" Margin="2.5,0" CornerRadius="3"
-                                                        Background="{DynamicResource HudAccentGradient}" Opacity="{Binding Opacity}" VerticalAlignment="Center" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </Viewbox>
-                            </Border>
-
-                            <!-- Centered Larger 3D Holographic AI Core Orb -->
-                            <controls:AiCoreOrbControl x:Name="VoiceOrb" Grid.Column="1"
-                                                       MaxWidth="212" MaxHeight="204"
-                                                       OrbState="{Binding AiCoreState}"
-                                                       AudioLevel="{Binding AudioLevel}"
-                                                       Quality="{Binding PerformanceQualityKey}" />
-
-                            <!-- Right Symmetric Spectrum (15 bars) -->
-                            <Border Grid.Column="2" Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="8,10" Margin="10,18,0,18">
-                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                    <ItemsControl ItemsSource="{Binding VoiceWaveformRight}" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <StackPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Width="6" Height="{Binding Height}" Margin="2.5,0" CornerRadius="3"
-                                                        Background="{DynamicResource HudAccentGradient}" Opacity="{Binding Opacity}" VerticalAlignment="Center" />
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </Viewbox>
-                            </Border>
-                        </Grid>
-
-                        <Grid Margin="0,6,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="MIC LEVEL" Style="{StaticResource Label}" Margin="0,0,10,0" VerticalAlignment="Center" />
-                            <ProgressBar Grid.Column="1" Style="{StaticResource HudProgressBar}" Minimum="0" Maximum="1" Value="{Binding AudioLevel,Mode=OneWay}" />
-                        </Grid>
+                        <TextBox Text="{Binding LiveTranscription,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                 MaxHeight="48" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
+                                 Foreground="{DynamicResource Ink}" FontSize="12" Padding="0" Margin="0,2,0,0"
+                                 AutomationProperties.Name="Local dictation transcript" />
                     </StackPanel>
-                </Border>
 
-                <!-- Dictation & Live Streaming Assistant Response -->
-                <Grid Margin="0,0,0,12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource HudCard}">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock DockPanel.Dock="Right" Text="LOCAL ASR" FontFamily="Consolas" FontSize="9.5" Foreground="{DynamicResource Muted}" />
-                                <TextBlock Text="DICTATION" Style="{StaticResource HudHeaderTag}" />
-                            </DockPanel>
-                            <TextBox Text="{Binding LiveTranscription,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                     MinHeight="72" MaxHeight="132" VerticalScrollBarVisibility="Auto"
-                                     Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}"
-                                     AutomationProperties.Name="Local dictation transcript" />
-                            <Button Content="Place in draft" Command="{Binding UseVoiceDraftCommand}" Style="{StaticResource Primary}"
-                                    HorizontalAlignment="Left" Margin="0,8,0,0" />
-                        </StackPanel>
-                    </Border>
-                    <Border Grid.Column="2" Style="{StaticResource HudCard}">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,6">
-                                <TextBlock DockPanel.Dock="Right" Text="STREAMING LIVE" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Accent}"
-                                           Visibility="{Binding IsStreamingReply,Converter={StaticResource Visible}}" />
-                                <TextBlock Text="ASSISTANT RESPONSE &amp; PLAYBACK" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" />
-                            </DockPanel>
-                            <TextBox Text="{Binding VoiceDisplayReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                     MinHeight="72" MaxHeight="132" VerticalScrollBarVisibility="Auto"
-                                     Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Ink}"
-                                     AutomationProperties.Name="Spoken text" />
-                            <Button Content="Read last model reply" Command="{Binding ReadLastReplyCommand}" Style="{StaticResource Action}"
-                                    HorizontalAlignment="Left" Margin="0,8,0,0" />
-                        </StackPanel>
-                    </Border>
-                </Grid>
-
-                <!-- Trusted Voice Conversation, Speaker, Speed & Non-Wrapping Controls -->
-                <Border Style="{StaticResource HudCard}">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="VOICE SYNTHESIS ENGINE" Style="{StaticResource Label}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding VoiceEngineChoices}" SelectedItem="{Binding SelectedVoiceEngine}"
-                                          AutomationProperties.Name="Voice engine selector" Margin="0,0,0,8" />
-                                <TextBlock Text="SPEAKER / VOICE" Style="{StaticResource Label}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding VoiceSpeakerChoices}" SelectedItem="{Binding SelectedVoiceSpeaker}"
-                                          AutomationProperties.Name="Voice speaker selector" Margin="0,0,0,10" />
-                                <Button Content="Download Offline Voice Models (Kokoro / SenseVoice)"
-                                        Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" HorizontalAlignment="Left">
-                                    <Button.ContentTemplate>
-                                        <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" TextAlignment="Center" /></DataTemplate>
-                                    </Button.ContentTemplate>
-                                </Button>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <CheckBox Content="Continuous conversation" IsChecked="{Binding VoiceConversationEnabled}"
-                                                  IsEnabled="{Binding CanEnableVoiceConversation}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
-                                                  Margin="0,0,0,3" AutomationProperties.Name="Continuous voice conversation" />
-                                        <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap"
-                                                   Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,0,0,6" />
-                                        <CheckBox Content="Auto-Speak Model Replies" IsChecked="{Binding AutoSpeakReplies}"
-                                                  IsEnabled="{Binding CanConfigureVoice}" Foreground="{DynamicResource Ink}"
-                                                  AutomationProperties.Name="Auto-speak model replies" />
-                                    </StackPanel>
-                                </Border>
-                                <UniformGrid x:Name="VoiceSliders" Columns="1">
-                                    <StackPanel x:Name="VolumeColumn">
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VoiceVolume,StringFormat='{}{0:0}%'}" FontFamily="Consolas" Foreground="{DynamicResource Accent}" />
-                                            <TextBlock Text="OUTPUT VOLUME" Style="{StaticResource Label}" />
-                                        </DockPanel>
-                                        <Slider Minimum="0" Maximum="100" Value="{Binding VoiceVolume}" TickFrequency="5" IsSnapToTickEnabled="True"
-                                                AutomationProperties.Name="Voice volume" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VoiceSpeed,StringFormat='{}{0:0.00}x'}" FontFamily="Consolas" Foreground="{DynamicResource Accent}" />
-                                            <TextBlock Text="SPEECH SPEED" Style="{StaticResource Label}" />
-                                        </DockPanel>
-                                        <Slider Minimum="0.75" Maximum="1.50" Value="{Binding VoiceSpeed}" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                                                AutomationProperties.Name="Speech speed" Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </UniformGrid>
-                            </StackPanel>
-                        </Grid>
-
+                    <StackPanel Visibility="{Binding HasVoiceReply,Converter={StaticResource Visible}}">
+                        <TextBlock Text="KYNOVELT" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
+                        <TextBox Text="{Binding VoiceDisplayReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                 MaxHeight="60" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
+                                 Foreground="{DynamicResource Muted}" FontSize="12" Padding="0" Margin="0,2,0,0"
+                                 AutomationProperties.Name="Spoken text" />
                     </StackPanel>
-                </Border>
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Footer Controls -->
-        <Border Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="0,1,0,0" Padding="14,8">
-            <StackPanel>
-                <UniformGrid Columns="4" Margin="0,0,0,7">
-                    <Button Command="{Binding ToggleVoiceListeningCommand}" Style="{StaticResource Primary}" Margin="0,0,6,0" AutomationProperties.Name="Toggle voice listening">
-                        <TextBlock Text="{Binding VoiceListenButtonLabel}" TextWrapping="Wrap" TextAlignment="Center" />
-                    </Button>
-                    <Button Command="{Binding ToggleMicCommand}" Style="{StaticResource Action}" Margin="3,0,3,0">
-                        <TextBlock Text="{Binding MicButtonLabel}" TextWrapping="Wrap" TextAlignment="Center" />
-                    </Button>
-                    <Button Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="3,0,3,0">
-                        <TextBlock Text="Test Voice" TextWrapping="Wrap" TextAlignment="Center" />
-                    </Button>
-                    <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource HudWarningButton}" Margin="6,0,0,0">
-                        <TextBlock Text="Interrupt (Barge-In)" TextWrapping="Wrap" TextAlignment="Center" />
-                    </Button>
-                </UniformGrid>
-                <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="Dictation stays local by default; enabling Voice Conversation submits finalized transcripts through the trusted composer."
-                           Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
-                <TextBlock Grid.Column="1" Text="{Binding ModeLabel}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                </Grid>
-            </StackPanel>
-        </Border>
-    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Border>
 </UserControl>

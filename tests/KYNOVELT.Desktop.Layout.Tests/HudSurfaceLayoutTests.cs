@@ -89,61 +89,63 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     });
 
     [Theory]
-    [InlineData(1280, 820)]
-    [InlineData(1024, 656)]
-    [InlineData(940, 710)]
-    [InlineData(680, 560)]
-    public void VoiceWindowKeepsTransportAndReviewReachable(int width, int height) => host.Run(() =>
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VoiceWindowCompactAndTranscriptModesFitCleanly(bool showTranscript) => host.Run(() =>
     {
-        var window = new VoiceModeWindow { Width = width, Height = height, WindowStartupLocation = WindowStartupLocation.Manual,
-            ShowActivated = false, ShowInTaskbar = false };
+        var window = new VoiceModeWindow
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            ShowActivated = false,
+            ShowInTaskbar = false
+        };
         try
         {
+            var data = new VoiceLayoutData
+            {
+                HasVoiceTranscript = showTranscript,
+                HasVoiceReply = showTranscript,
+                HasVoiceContent = showTranscript
+            };
             var panel = Assert.IsType<VoiceModePanel>(window.Content);
             window.Content = null;
-            var handle = new WindowInteropHelper(window).EnsureHandle();
-            Assert.True(GetWindowRect(handle, out var outer));
-            Assert.True(GetClientRect(handle, out var client));
-            var dips = HwndSource.FromHwnd(handle)!.CompositionTarget!.TransformFromDevice.Transform(new Vector(client.Right, client.Bottom));
-            int clientWidth = (int)Math.Round(dips.X), clientHeight = (int)Math.Round(dips.Y);
-            Assert.InRange(clientWidth, width - 40, width);
-            Assert.InRange(clientHeight, height - 80, height);
-            panel.DataContext = new VoiceLayoutData();
-            var root = Page(panel, clientWidth, clientHeight, shell: false);
-            var scroll = Descendants<ScrollViewer>(panel).First();
-            var transport = new[] { "Start Listening", "Mute mic", "Test Voice", "Interrupt (Barge-In)" }.Select(text => Label(panel, text)).ToArray();
-            Assert.All(transport, text => Fits(text, root, root));
-            Fits(ButtonWith(root, "Emergency stop"), root, root);
-            Fits(Named<TextBox>(root, "Local dictation transcript"), scroll, root);
-            Fits(Named<TextBox>(root, "Spoken text"), scroll, root);
+            panel.DataContext = data;
+            int targetHeight = showTranscript ? 235 : 88;
+            var root = Page(panel, 280, targetHeight, shell: false);
+            Assert.InRange(panel.ActualWidth, 260, 280);
             Assert.False(panel.IsLoaded);
-            Assert.Equal(0, scroll.ScrollableWidth);
-            output.WriteLine($"Outer {width}x{height} DIP / {outer.Right - outer.Left}x{outer.Bottom - outer.Top} native px; client {clientWidth}x{clientHeight} DIP; vertical overflow {scroll.ScrollableHeight:F1} DIP.");
-            Save(root, $"voice-{width}x{height}-top");
-            if (width == 1280) Assert.InRange(scroll.ScrollableHeight, 0, 1);
-            var before = transport.Select(text => RectIn(text, root)).ToArray();
-            scroll.ScrollToEnd();
-            Settle(root);
-            Assert.Equal(before, transport.Select(text => RectIn(text, root)).ToArray());
-            var download = ButtonWith(panel, "Download Offline Voice Models (Kokoro / SenseVoice)");
-            Fits(download, scroll, root);
-            Fits(Label(download, (string)download.Content), download, root);
-            Fits(Named<Slider>(root, "Voice volume"), scroll, root);
-            Fits(Named<Slider>(root, "Speech speed"), scroll, root);
-            if (scroll.ScrollableHeight > 1) Save(root, $"voice-{width}x{height}-end");
+            Fits(Named<TextBlock>(root, "Voice state"), root, root);
+            Fits(Named<Button>(root, "Toggle voice listening"), root, root);
+            Fits(Named<Button>(root, "Mute mic"), root, root);
+            Fits(Named<Button>(root, "Interrupt voice"), root, root);
+            Fits(Named<Button>(root, "Switch to text"), root, root);
+            if (showTranscript)
+            {
+                Fits(Named<TextBox>(root, "Local dictation transcript"), root, root);
+                Fits(Named<TextBox>(root, "Spoken text"), root, root);
+            }
+            Save(root, showTranscript ? "voice-transcript" : "voice-compact");
+            output.WriteLine($"Voice panel rendered {(showTranscript ? "transcript" : "compact")} at {panel.ActualWidth:F0}x{panel.ActualHeight:F0} DIP.");
         }
         finally { window.Close(); }
     });
 
-    [Fact]
-    public void VoicePanelFitsExact1280By820ContentRaster() => host.Run(() =>
+    [Theory]
+    [InlineData(1050, 680)]
+    [InlineData(780, 500)]
+    public void SettingsVoiceAudioTabFitsControlsWithoutClipping(int width, int height) => host.Run(() =>
     {
-        var root = Page(new VoiceModePanel { DataContext = new VoiceLayoutData() }, 1280, 820, shell: false);
-        var scroll = Descendants<ScrollViewer>(root).First();
-        Assert.Equal(0, scroll.ScrollableHeight);
+        var view = new SettingsView { DataContext = new VoiceLayoutData { SettingsTabIndex = 2 } };
+        var root = Page(view, width, height);
+        var scroll = Descendants<ScrollViewer>(view).First();
+        Assert.Equal(0, scroll.ScrollableWidth);
+        Fits(Named<ComboBox>(root, "Voice engine selector"), scroll, root);
+        Fits(Named<ComboBox>(root, "Voice speaker selector"), scroll, root);
+        Fits(Named<Slider>(root, "Voice volume"), scroll, root);
         Fits(Named<Slider>(root, "Speech speed"), scroll, root);
-        Fits(Label(root, "Interrupt (Barge-In)"), root, root);
-        Save(root, "voice-panel");
+        var download = ButtonWith(view, "Download Offline Voice Models (Kokoro / SenseVoice)");
+        Fits(download, scroll, root);
+        Save(root, $"settings-voice-{width}x{height}");
     });
 
     private static Border Page(FrameworkElement view, int width, int height, bool shell = true)

@@ -526,12 +526,12 @@ public partial class WorkspaceTests
             window.UpdateLayout();
 
             var root = (FrameworkElement)window.Content;
-            var computerUseButton = FindByAutomationName<Button>(root, "Computer use");
-            var terminalButton = FindByAutomationName<Button>(root, "Terminal");
-            Assert.True(computerUseButton.IsEnabled);
-            Assert.True(terminalButton.IsEnabled);
-            AssertVisibleWithinWidth(computerUseButton, root);
-            AssertVisibleWithinWidth(terminalButton, root);
+            var projectsButton = FindByAutomationName<Button>(root, "Projects");
+            var settingsButton = FindByAutomationName<Button>(root, "Settings");
+            Assert.True(projectsButton.IsEnabled);
+            Assert.True(settingsButton.IsEnabled);
+            AssertVisibleWithinWidth(projectsButton, root);
+            AssertVisibleWithinWidth(settingsButton, root);
 
             var terminalPanel = Assert.IsType<TerminalView>(window.FindName("TerminalPanel"));
             var allowTerminalBox = FindByAutomationName<CheckBox>(terminalPanel, "Allow terminal commands");
@@ -556,7 +556,7 @@ public partial class WorkspaceTests
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
 
-            AssertVisibleWithinWidth(terminalButton, root);
+            AssertVisibleWithinWidth(settingsButton, root);
             AssertVisibleWithinWidth(allowTerminalBox, root);
             AssertVisibleWithinWidth(shareOutputBox, root);
             AssertVisibleWithinWidth(allowAppsBox, root);
@@ -579,14 +579,13 @@ public partial class WorkspaceTests
             var pendingTask = vm.SubmitAsync();
             await WaitForReview(vm);
             Assert.True(vm.InChat);
-            Assert.True(vm.ShowInspector);
 
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
 
-            var inspector = Assert.IsType<InspectorView>(window.FindName("Inspector"));
-            var approve = Assert.IsType<Button>(inspector.FindName("ApproveButton"));
-            var deny = Assert.IsType<Button>(inspector.FindName("DenyButton"));
+            var chatPanel = Assert.IsType<ChatView>(window.FindName("ChatPanel"));
+            var approve = Assert.IsType<Button>(chatPanel.FindName("ApproveButton"));
+            var deny = Assert.IsType<Button>(chatPanel.FindName("DenyButton"));
             Assert.Same(vm.Pending, approve.Tag);
             Assert.Same(vm.Pending, deny.Tag);
             Assert.Contains("fixture-stderr", vm.Inspected!.Proposal);

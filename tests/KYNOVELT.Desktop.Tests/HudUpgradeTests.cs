@@ -91,7 +91,10 @@ public sealed class HudUpgradeTests
             dir = Path.GetDirectoryName(dir);
         }
         Assert.NotNull(orbCsPath);
-        Assert.DoesNotContain("/ai-core/index.html?", File.ReadAllText(orbCsPath!));
+        string orbSource = File.ReadAllText(orbCsPath!);
+        Assert.DoesNotContain("/ai-core/index.html?", orbSource);
+        Assert.DoesNotContain("WebView2", orbSource);
+        Assert.DoesNotContain("Three", orbSource, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -442,23 +445,27 @@ public sealed class HudUpgradeTests
     });
 
     [Fact]
-    public Task WorkbenchAutoCollapsesOnSpaciousPagesAndCanBeToggled() => OnDesktop(async () =>
+    public Task WorkbenchDefaultsClosedAndTogglesCleanly() => OnDesktop(async () =>
     {
         await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
         Assert.True(vm.InChat);
-        Assert.True(vm.IsWorkbenchOpen);
-
-        vm.ComputerUse.Execute(null);
-        Assert.True(vm.InComputerUse);
         Assert.False(vm.IsWorkbenchOpen);
 
         vm.ToggleWorkbenchCommand.Execute(null);
         Assert.True(vm.IsWorkbenchOpen);
+
+        vm.OpenWorkbenchTerminalCommand.Execute(null);
+        Assert.True(vm.IsWorkbenchOpen);
+        Assert.Equal(2, vm.SelectedWorkbenchTab);
+
+        vm.ToggleWorkbenchCommand.Execute(null);
+        Assert.False(vm.IsWorkbenchOpen);
 
         vm.Projects.Execute(null);
         Assert.True(vm.InProjects);
-        vm.ToggleWorkbenchCommand.Execute(null);
         Assert.False(vm.IsWorkbenchOpen);
+        vm.ToggleWorkbenchCommand.Execute(null);
+        Assert.True(vm.IsWorkbenchOpen);
 
         vm.CommandCenter.Execute(null);
         Assert.True(vm.InChat);

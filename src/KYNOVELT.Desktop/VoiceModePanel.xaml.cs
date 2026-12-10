@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace KYNOVELT.Desktop;
 
@@ -12,12 +13,17 @@ public partial class VoiceModePanel : UserControl
 
     internal void DisposeHost() => VoiceOrb.DisposeHost();
 
-    private void FitPanel(object sender, SizeChangedEventArgs e)
+    private void OnDragSurface(object sender, MouseButtonEventArgs e)
     {
-        if (e.HeightChanged) Spectrum.Height = Math.Clamp(e.NewSize.Height - 610, 120, 206);
-        if (!e.WidthChanged) return;
-        bool sideBySide = e.NewSize.Width >= 840;
-        VoiceSliders.Columns = sideBySide ? 2 : 1;
-        VolumeColumn.Margin = sideBySide ? new Thickness(0, 0, 12, 0) : new Thickness(0, 0, 0, 6);
+        if (Window.GetWindow(this) is VoiceModeWindow win)
+            win.DragWindow(e);
+    }
+
+    private void SwitchToText(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is WorkspaceViewModel vm)
+            vm.CommandCenter.Execute(null);
+        if (Window.GetWindow(this) is VoiceModeWindow win)
+            win.Close();
     }
 }

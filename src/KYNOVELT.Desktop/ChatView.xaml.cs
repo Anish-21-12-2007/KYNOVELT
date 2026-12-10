@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using KYNOVELT.Core;
 
@@ -8,30 +7,28 @@ namespace KYNOVELT.Desktop;
 
 public partial class ChatView : UserControl
 {
-    private void LeaveGraphicalObjective(object sender, RoutedEventArgs e) => ((WorkspaceViewModel)DataContext).LeaveGraphicalObjective();
     public ChatView() => InitializeComponent();
     private WorkspaceViewModel Vm => (WorkspaceViewModel)DataContext;
-    private void ManageChatGptUsage(object sender, RoutedEventArgs e) => Vm.OpenChatGptUsage();
+
     private void EditorKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control) return;
         Vm.Send.Execute(null);
         e.Handled = true;
     }
-    private void InsertPrompt(object sender, RoutedEventArgs e) { Vm.Input = (string)((Button)sender).Tag; Editor.Focus(); Editor.CaretIndex = Editor.Text.Length; }
-    private void OpenModes(object sender, RoutedEventArgs e)
+
+    private void OnScroll(object sender, ScrollChangedEventArgs e)
     {
-        var b = (Button)sender; b.ContextMenu.PlacementTarget = b; b.ContextMenu.Placement = PlacementMode.Top; b.ContextMenu.IsOpen = true;
+        if (e.ExtentHeightChange > 0 && e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - e.ExtentHeightChange - 2)
+            MessagesScroll.ScrollToEnd();
     }
-    private void SelectMode(object sender, RoutedEventArgs e) => Vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
-        () => MessageBox.Show(Window.GetWindow(this), "Allow routine and sensitive operations in KYNOVELT’s granted scope without repeated review? High-impact actions still require approval. Windows permissions still apply.",
-        "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
-    private void OnScroll(object sender, ScrollChangedEventArgs e) { if (e.ExtentHeightChange > 0 && e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - e.ExtentHeightChange - 2) MessagesScroll.ScrollToEnd(); }
+
     private void SpeakMessage(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Message msg })
             _ = Vm.SpeakReplyAsync(msg.Text);
     }
+
     private void CopyMessage(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Message msg } && !string.IsNullOrEmpty(msg.Text))
@@ -40,6 +37,46 @@ public partial class ChatView : UserControl
             catch (System.Runtime.InteropServices.ExternalException) { }
         }
     }
-    private void OpenWorkspacesChip(object sender, MouseButtonEventArgs e) { if (Vm.Workspaces.CanExecute(null)) Vm.Workspaces.Execute(null); }
-    private void OpenVoiceChip(object sender, MouseButtonEventArgs e) { if (Vm.ToggleVoiceModeCommand.CanExecute(null)) Vm.ToggleVoiceModeCommand.Execute(null); }
+
+    private void Approve(object sender, RoutedEventArgs e) => Decide(sender, true);
+    private void Deny(object sender, RoutedEventArgs e) => Decide(sender, false);
+    private void Decide(object sender, bool approve) => Vm.Decide(((Button)sender).Tag as ApprovalRequest, approve);
+
+    private void SendAnswer(object sender, RoutedEventArgs e) =>
+        Vm.SendClarification(((Button)sender).Tag as ApprovalRequest);
+
+    private void OpenImagePreview(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel { IsReviewingVisionImage: true, VisionImagePreview: { } frame } vm) return;
+        var preview = new Window
+        {
+            Owner = Window.GetWindow(this),
+            Title = "KYNOVELT — Reviewed image",
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = Math.Min(SystemParameters.WorkArea.Width, frame.PixelWidth + 35),
+            Height = Math.Min(SystemParameters.WorkArea.Height, frame.PixelHeight + 75),
+            Background = FindResource("Canvas") as System.Windows.Media.Brush,
+            Content = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = new Image
+                {
+                    Source = frame,
+                    Width = frame.PixelWidth,
+                    Height = frame.PixelHeight,
+                    Stretch = System.Windows.Media.Stretch.Uniform
+                }
+            }
+        };
+        void CloseWhenReviewEnds(object? _, System.ComponentModel.PropertyChangedEventArgs __)
+        {
+            if (!vm.IsReviewingVisionImage || !ReferenceEquals(vm.VisionImagePreview, frame)) preview.Close();
+        }
+        vm.PropertyChanged += CloseWhenReviewEnds;
+        preview.Closed += (_, _) => vm.PropertyChanged -= CloseWhenReviewEnds;
+        preview.KeyDown += (_, args) => { if (args.Key == Key.Escape) preview.Close(); };
+        preview.Show();
+    }
 }

@@ -2,11 +2,13 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace KYNOVELT.Desktop.Controls;
 
 public partial class WebBrowserControl : UserControl
 {
+    private WebView2? browserWebView;
     private bool initializing, webViewReady, disposed;
     private string pendingUrl = "";
 
@@ -25,7 +27,7 @@ public partial class WebBrowserControl : UserControl
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
             (uri.Scheme is not ("https" or "http" or "about")))
         {
-            StatusLabel.Text = "Only http://, https://, or about: URLs are permitted in Live Preview.";
+            StatusLabel.Text = "Only http://, https://, or about: URLs are permitted in Preview.";
             return;
         }
 
@@ -35,11 +37,11 @@ public partial class WebBrowserControl : UserControl
         if (!webViewReady)
             await EnsureInitializedAsync();
 
-        if (webViewReady && BrowserWebView.CoreWebView2 != null && !disposed)
+        if (webViewReady && browserWebView?.CoreWebView2 != null && !disposed)
         {
             PlaceholderPanel.Visibility = Visibility.Collapsed;
-            BrowserWebView.Visibility = Visibility.Visible;
-            BrowserWebView.Source = uri;
+            WebViewContainer.Visibility = Visibility.Visible;
+            browserWebView.Source = uri;
         }
     }
 
@@ -51,13 +53,18 @@ public partial class WebBrowserControl : UserControl
         {
             var env = await WebHudEnvironment.GetEnvironmentAsync();
             if (env == null || disposed) return;
+
+            browserWebView ??= new WebView2();
+            if (!WebViewContainer.Children.Contains(browserWebView))
+                WebViewContainer.Children.Add(browserWebView);
+
             var profile = env.CreateCoreWebView2ControllerOptions();
             profile.IsInPrivateModeEnabled = true;
             profile.ProfileName = "KYNOVELTManualBrowser";
-            await BrowserWebView.EnsureCoreWebView2Async(env, profile);
-            if (disposed || BrowserWebView.CoreWebView2 == null) return;
+            await browserWebView.EnsureCoreWebView2Async(env, profile);
+            if (disposed || browserWebView.CoreWebView2 == null) return;
 
-            var core = BrowserWebView.CoreWebView2;
+            var core = browserWebView.CoreWebView2;
             core.Settings.AreDevToolsEnabled = false;
             core.Settings.IsStatusBarEnabled = true;
             core.Settings.IsWebMessageEnabled = false;
@@ -75,8 +82,8 @@ public partial class WebBrowserControl : UserControl
             };
             core.SourceChanged += (_, _) =>
             {
-                if (BrowserWebView.Source != null)
-                    UrlInput.Text = BrowserWebView.Source.AbsoluteUri;
+                if (browserWebView?.Source != null)
+                    UrlInput.Text = browserWebView.Source.AbsoluteUri;
             };
             webViewReady = true;
         }
@@ -103,17 +110,17 @@ public partial class WebBrowserControl : UserControl
 
     private void GoBack(object sender, RoutedEventArgs e)
     {
-        if (webViewReady && BrowserWebView.CanGoBack) BrowserWebView.GoBack();
+        if (webViewReady && browserWebView?.CanGoBack == true) browserWebView.GoBack();
     }
 
     private void GoForward(object sender, RoutedEventArgs e)
     {
-        if (webViewReady && BrowserWebView.CanGoForward) BrowserWebView.GoForward();
+        if (webViewReady && browserWebView?.CanGoForward == true) browserWebView.GoForward();
     }
 
     private void RefreshPage(object sender, RoutedEventArgs e)
     {
-        if (webViewReady) BrowserWebView.Reload();
+        if (webViewReady && browserWebView != null) browserWebView.Reload();
         else if (!string.IsNullOrWhiteSpace(pendingUrl)) _ = NavigateAsync(pendingUrl);
     }
 
@@ -137,7 +144,7 @@ public partial class WebBrowserControl : UserControl
     internal void DisposeHost()
     {
         disposed = true;
-        try { BrowserWebView.Dispose(); }
+        try { browserWebView?.Dispose(); }
         catch { /* Ignore teardown race */ }
     }
 }

@@ -795,11 +795,11 @@ public sealed partial class ProjectWorkspaceTests
 
             var root = (FrameworkElement)window.Content;
             var projectsButton = FindByAutomationName<Button>(root, "Projects");
-            var computerUseButton = FindByAutomationName<Button>(root, "Computer use");
+            var settingsButton = FindByAutomationName<Button>(root, "Settings");
             Assert.True(projectsButton.IsEnabled);
-            Assert.True(computerUseButton.IsEnabled);
+            Assert.True(settingsButton.IsEnabled);
             AssertVisibleWithinWidth(projectsButton, root);
-            AssertVisibleWithinWidth(computerUseButton, root);
+            AssertVisibleWithinWidth(settingsButton, root);
 
             var projectsPanel = Assert.IsType<ProjectsView>(window.FindName("ProjectsPanel"));
             var policyNotice = FindByAutomationName<TextBlock>(projectsPanel, "Build and test policy notice");
@@ -843,6 +843,7 @@ public sealed partial class ProjectWorkspaceTests
             window.UpdateLayout();
 
             AssertVisibleWithinWidth(projectsButton, root);
+            AssertVisibleWithinWidth(settingsButton, root);
             AssertVisibleWithinWidth(policyNotice, root);
             AssertVisibleWithinWidth(openReadOnly, root);
             AssertVisibleWithinWidth(openReadWrite, root);
@@ -887,15 +888,14 @@ public sealed partial class ProjectWorkspaceTests
             var pendingTask = vm.SubmitAsync();
             await WaitForReview(vm);
             Assert.True(vm.InChat);
-            Assert.True(vm.ShowInspector);
             Assert.Equal("project.patch", vm.Pending!.Action.Tool);
 
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
 
-            var inspector = Assert.IsType<InspectorView>(window.FindName("Inspector"));
-            var approve = Assert.IsType<Button>(inspector.FindName("ApproveButton"));
-            var deny = Assert.IsType<Button>(inspector.FindName("DenyButton"));
+            var chatPanel = Assert.IsType<ChatView>(window.FindName("ChatPanel"));
+            var approve = Assert.IsType<Button>(chatPanel.FindName("ApproveButton"));
+            var deny = Assert.IsType<Button>(chatPanel.FindName("DenyButton"));
             Assert.Same(vm.Pending, approve.Tag);
             Assert.Same(vm.Pending, deny.Tag);
             Assert.Contains("Diff (+", vm.Inspected!.Proposal);

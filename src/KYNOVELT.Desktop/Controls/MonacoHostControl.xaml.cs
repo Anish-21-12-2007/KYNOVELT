@@ -2,11 +2,13 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace KYNOVELT.Desktop.Controls;
 
 public partial class MonacoHostControl : UserControl
 {
+    private WebView2? monacoWebView;
     private bool initializing, webViewReady, disposed, isDiffMode;
     private string pendingPath = "untitled.txt", pendingContent = "", pendingLanguage = "";
     private string pendingOrig = "", pendingMod = "", pendingOrigLabel = "Original", pendingModLabel = "Modified";
@@ -15,7 +17,8 @@ public partial class MonacoHostControl : UserControl
     public MonacoHostControl()
     {
         InitializeComponent();
-        Loaded += OnLoaded;
+        Loaded += OnVisibilityOrLoadChanged;
+        IsVisibleChanged += (_, _) => OnVisibilityOrLoadChanged(this, EventArgs.Empty);
     }
 
     public event Action<string, string>? ContentChanged;
@@ -44,7 +47,7 @@ public partial class MonacoHostControl : UserControl
             FallbackEditor.Text = pendingContent;
         UpdateFallbackMode();
 
-        if (webViewReady && MonacoWebView.CoreWebView2 != null)
+        if (webViewReady && monacoWebView?.CoreWebView2 != null)
         {
             PostJson(new
             {
@@ -69,7 +72,7 @@ public partial class MonacoHostControl : UserControl
         FallbackDiffList.ItemsSource = BuildUnifiedDiffLines(pendingOrig, pendingMod, originalLabel, modifiedLabel);
         UpdateFallbackMode();
 
-        if (webViewReady && MonacoWebView.CoreWebView2 != null)
+        if (webViewReady && monacoWebView?.CoreWebView2 != null)
         {
             PostJson(new
             {
@@ -100,7 +103,7 @@ public partial class MonacoHostControl : UserControl
         FallbackDiffList.ItemsSource = parsed;
         UpdateFallbackMode();
 
-        if (webViewReady && MonacoWebView.CoreWebView2 != null)
+        if (webViewReady && monacoWebView?.CoreWebView2 != null)
         {
             string orig = string.Join("\n", lines.Where(l => !l.StartsWith('+') || l.StartsWith("+++", StringComparison.Ordinal)));
             string mod = string.Join("\n", lines.Where(l => !l.StartsWith('-') || l.StartsWith("---", StringComparison.Ordinal)));
@@ -124,28 +127,33 @@ public partial class MonacoHostControl : UserControl
         FallbackDiffList.Visibility = isDiffMode ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    private void OnVisibilityOrLoadChanged(object? sender, EventArgs e)
     {
-        if (!webViewReady && !initializing && IsVisible && WebHudEnvironment.HasModule("monaco"))
+        if (!webViewReady && !initializing && !disposed && IsLoaded && IsVisible && WebHudEnvironment.HasModule("monaco"))
             _ = InitializeWebViewAsync();
     }
 
     private async Task InitializeWebViewAsync()
     {
-        if (initializing || webViewReady || disposed) return;
+        if (initializing || webViewReady || disposed || !IsVisible) return;
         initializing = true;
         try
         {
             var env = await WebHudEnvironment.GetEnvironmentAsync();
-            if (env == null || disposed) return;
-            await MonacoWebView.EnsureCoreWebView2Async(env);
-            if (disposed || MonacoWebView.CoreWebView2 == null) return;
+            if (env == null || disposed || !IsVisible) return;
 
-            var core = MonacoWebView.CoreWebView2;
+            monacoWebView ??= new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent };
+            if (!WebViewContainer.Children.Contains(monacoWebView))
+                WebViewContainer.Children.Add(monacoWebView);
+
+            await monacoWebView.EnsureCoreWebView2Async(env);
+            if (disposed || monacoWebView.CoreWebView2 == null) return;
+
+            var core = monacoWebView.CoreWebView2;
             if (!WebHudEnvironment.ConfigureLocalHudWebView(core, "monaco")) return;
 
             core.WebMessageReceived += OnMonacoMessage;
-            MonacoWebView.Source = new Uri($"https://{WebHudEnvironment.VirtualHost}/monaco/index.html");
+            monacoWebView.Source = new Uri($"https://{WebHudEnvironment.VirtualHost}/monaco/index.html");
         }
         catch
         {
@@ -168,7 +176,7 @@ public partial class MonacoHostControl : UserControl
             if (type == "ready")
             {
                 webViewReady = true;
-                MonacoWebView.Visibility = Visibility.Visible;
+                WebViewContainer.Visibility = Visibility.Visible;
                 FallbackHost.Visibility = Visibility.Collapsed;
                 if (isDiffMode)
                     ShowDiff(pendingOrig, pendingMod, pendingOrigLabel, pendingModLabel, pendingLanguage);
@@ -196,10 +204,10 @@ public partial class MonacoHostControl : UserControl
 
     private void PostJson(object payload)
     {
-        if (disposed || MonacoWebView.CoreWebView2 == null) return;
+        if (disposed || monacoWebView?.CoreWebView2 == null) return;
         try
         {
-            MonacoWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+            monacoWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
         }
         catch
         {
@@ -237,9 +245,9 @@ public partial class MonacoHostControl : UserControl
         disposed = true;
         try
         {
-            if (MonacoWebView.CoreWebView2 != null)
-                MonacoWebView.CoreWebView2.WebMessageReceived -= OnMonacoMessage;
-            MonacoWebView.Dispose();
+            if (monacoWebView?.CoreWebView2 != null)
+                monacoWebView.CoreWebView2.WebMessageReceived -= OnMonacoMessage;
+            monacoWebView?.Dispose();
         }
         catch
         {

@@ -1,220 +1,513 @@
-<UserControl x:Class="KYNOVELT.Desktop.SettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <DockPanel>
-        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="18,8">
-            <DockPanel LastChildFill="True">
-                <Button DockPanel.Dock="Right" x:Name="SaveProfileButton" Content="{Binding SaveProfileLabel}" Style="{StaticResource Primary}" IsEnabled="{Binding Editable}" Click="Apply" VerticalAlignment="Center" Margin="10,0,0,0" />
-                <StackPanel>
-                    <TextBlock Text="{Binding FormTitle}" Style="{StaticResource Label}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Form.Destination}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="11" Margin="0,3,0,0" />
-                    <TextBlock x:Name="ProfileEditorFeedback" Text="{Binding Feedback}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" />
-                </StackPanel>
-            </DockPanel>
+<UserControl x:Class="KYNOVELT.Desktop.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:KYNOVELT.Desktop">
+    <UserControl.Resources>
+        <local:SettingsTabMatchConverter x:Key="TabMatch" />
+    </UserControl.Resources>
+    <Grid Background="{DynamicResource Canvas}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="196" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Settings Navigation -->
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,18">
+            <StackPanel>
+                <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,14" />
+
+                <Button Click="SelectSettingsTab" Tag="0" AutomationProperties.Name="Providers and Auth tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsTabIndex}" Value="0">
+                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <TextBlock Text="Providers &amp; Auth" FontSize="12.5" />
+                </Button>
+
+                <Button Click="SelectSettingsTab" Tag="1" AutomationProperties.Name="Permissions and Apps tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsTabIndex}" Value="1">
+                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <TextBlock Text="Permissions &amp; Apps" FontSize="12.5" />
+                </Button>
+
+                <Button Click="SelectSettingsTab" Tag="2" AutomationProperties.Name="Voice and Audio tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsTabIndex}" Value="2">
+                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <TextBlock Text="Voice &amp; Audio" FontSize="12.5" />
+                </Button>
+
+                <Button Click="SelectSettingsTab" Tag="3" AutomationProperties.Name="Memory and Skills tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsTabIndex}" Value="3">
+                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <TextBlock Text="Memory &amp; Skills" FontSize="12.5" />
+                </Button>
+
+                <Button Click="SelectSettingsTab" Tag="4" AutomationProperties.Name="System and Shortcuts tab" HorizontalContentAlignment="Left" Padding="10,8">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SettingsTabIndex}" Value="4">
+                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <TextBlock Text="System &amp; Shortcuts" FontSize="12.5" />
+                </Button>
+            </StackPanel>
         </Border>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="24,18" MaxWidth="920">
-                <DockPanel>
-                    <CheckBox DockPanel.Dock="Right" Content="Dark theme" IsChecked="{Binding Dark,Mode=OneWay}" Click="ChangeTheme" VerticalAlignment="Center" />
-                    <TextBlock Text="Provider settings" Style="{StaticResource Heading}" />
+
+        <!-- Right Settings Content -->
+        <DockPanel Grid.Column="1">
+            <!-- Save Bar (Providers & Auth tab) -->
+            <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="24,10"
+                    Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=0}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" x:Name="SaveProfileButton" Content="{Binding SaveProfileLabel}" Style="{StaticResource Primary}"
+                            IsEnabled="{Binding Editable}" Click="Apply" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    <StackPanel>
+                        <TextBlock Text="{Binding FormTitle}" Style="{StaticResource Label}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Form.Destination}" TextWrapping="Wrap" FontFamily="Cascadia Code, Consolas" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" />
+                        <TextBlock x:Name="ProfileEditorFeedback" Text="{Binding Feedback}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" />
+                    </StackPanel>
                 </DockPanel>
-                <TextBlock Text="Choose a ChatGPT plan or an API-key provider." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,14" />
-                <TextBlock Text="{Binding StorageStatus}" Foreground="{DynamicResource Alert}" TextWrapping="Wrap" />
-                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                        CornerRadius="5" Padding="14" Margin="0,0,0,14" AutomationProperties.Name="ChatGPT plan connection">
-                    <StackPanel>
-                        <TextBlock Text="ChatGPT plan" FontSize="16" FontWeight="SemiBold" />
-                        <TextBlock Text="Eligible requests use your own ChatGPT plan or applicable credits."
-                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,8" />
-                        <TextBlock Text="{Binding ChatGptState}" Foreground="{DynamicResource Accent}"
-                                   FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding ChatGptRetention}" Foreground="{DynamicResource Muted}" FontSize="11" />
-                        <ComboBox ItemsSource="{Binding ChatGptAccounts}" SelectedItem="{Binding ChatGptSelected}"
-                                  DisplayMemberPath="Label" IsEnabled="{Binding Editable}" AutomationProperties.Name="ChatGPT account registration"
-                                  Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}" Margin="0,5,0,4" />
-                        <CheckBox Content="Remember this sign-in on this PC" IsChecked="{Binding RememberChatGpt}"
-                                  IsEnabled="{Binding Editable}" Margin="0,6,0,8" />
-                        <WrapPanel>
-                            <Button Content="Continue with ChatGPT" IsEnabled="{Binding CanConnectChatGpt}"
-                                    Style="{StaticResource Action}" Click="ConnectChatGpt" Margin="0,0,8,5" />
-                            <Button Content="Add another ChatGPT account" Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}"
-                                    IsEnabled="{Binding CanConnectChatGpt}" Click="AddChatGptAccount" Style="{StaticResource Action}" Margin="0,0,8,5" />
-                            <Button Content="Copy connection diagnostics" Click="CopyConnectionDiagnostics" Style="{StaticResource Action}"
-                                    AutomationProperties.AutomationId="CopyConnectionDiagnostics" Margin="0,0,8,5" />
-                            <Button Content="Manage usage" Style="{StaticResource Action}" Click="ManageChatGptUsage" Margin="0,0,8,5" />
-                            <Button Content="Cancel request" Style="{StaticResource Action}" Command="{Binding Cancel}"
-                                    Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="0,0,8,5" />
-                        </WrapPanel>
-                        <TextBlock Text="Sign-in opens auth.openai.com in your browser. Models and inference use api.openai.com."
-                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11" />
-                        <StackPanel Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}" Margin="0,8,0,0">
-                            <WrapPanel>
-                                <Button Content="Sign in again" IsEnabled="{Binding CanReconnectChatGpt}" Click="ReconnectChatGpt"
-                                        Style="{StaticResource Action}" Margin="0,0,6,5" />
-                                <Button Content="Enable plan usage" IsEnabled="{Binding CanReconnectChatGpt}" Click="EnableChatGptPlan"
-                                        Style="{StaticResource Action}" Margin="0,0,6,5" />
-                                <Button Content="Refresh models" IsEnabled="{Binding CanRefreshChatGpt}" Click="RefreshChatGptModels"
-                                        Style="{StaticResource Action}" Margin="0,0,6,5" />
-                            </WrapPanel>
-                            <ComboBox ItemsSource="{Binding ChatGptModels}" SelectedItem="{Binding ChatGptSelectedModel}"
-                                      DisplayMemberPath="DisplayName" IsEnabled="{Binding Editable}" AutomationProperties.Name="ChatGPT plan model" Margin="0,2,0,6" />
-                            <CheckBox Content="Allow this model to propose local actions" IsChecked="{Binding EnableChatGptTools}"
-                                      IsEnabled="{Binding CanSelectChatGptModel}" Margin="0,0,0,7" />
-                            <WrapPanel>
-                                <Button Content="Test model" IsEnabled="{Binding CanSelectChatGptModel}" Click="TestChatGpt"
-                                        ToolTip="Sends one text request using your ChatGPT plan" Style="{StaticResource Action}" Margin="0,0,6,5" />
-                                <Button Content="Use this model" IsEnabled="{Binding CanUseChatGpt}" Click="UseChatGpt"
-                                        Style="{StaticResource Primary}" Margin="0,0,6,5" />
-                                <Button Content="Disconnect" IsEnabled="{Binding CanDisconnectChatGpt}" Click="DisconnectChatGpt"
-                                        Style="{StaticResource Action}" Margin="0,0,6,5" />
-                                <Button Content="Forget local account" IsEnabled="{Binding CanDisconnectChatGpt}" Click="ForgetChatGpt"
-                                        Style="{StaticResource Action}" Margin="0,0,6,5" />
-                            </WrapPanel>
-                        </StackPanel>
-                        <TextBlock Text="{Binding ChatGptNotice}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-                <TextBlock Text="API-key providers" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,7" />
-                <TextBlock Text="{Binding UnsupportedProfilesNotice}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
-                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+            </Border>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="28,22" MaxWidth="780">
+                    <TextBlock Text="{Binding StorageStatus}" Foreground="{DynamicResource Alert}" TextWrapping="Wrap" Margin="0,0,0,8" />
+
+                    <!-- TAB 0: Providers & Auth -->
+                    <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=0}">
+                        <DockPanel Margin="0,0,0,14">
+                            <CheckBox DockPanel.Dock="Right" Content="Dark theme" IsChecked="{Binding Dark,Mode=OneWay}" Click="ChangeTheme" VerticalAlignment="Center" />
                             <StackPanel>
-                                <TextBlock Text="Active profile" Style="{StaticResource Label}" />
-                                <ComboBox ItemsSource="{Binding ApiProfiles}" SelectedItem="{Binding ActiveApiProfile}" DisplayMemberPath="Label" IsEnabled="{Binding Editable}" x:Name="ActiveProfilePicker" AutomationProperties.Name="Active API-key provider profile" Margin="0,4,10,0" />
+                                <TextBlock Text="Providers &amp; Auth" Style="{StaticResource Heading}" />
+                                <TextBlock Text="Connect a ChatGPT plan or configure API-key providers." Foreground="{DynamicResource Muted}" Margin="0,4,0,0" />
                             </StackPanel>
-                            <WrapPanel Grid.Column="1" VerticalAlignment="Bottom">
-                                <Button x:Name="NewProfileButton" Content="New profile" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="NewProfile" />
-                                <Button Content="Edit active profile" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Margin="6,0,0,0" Click="Edit" />
-                            </WrapPanel>
-                        </Grid>
-                        <TextBlock Text="{Binding ActiveApiProfile.Config.Destination.AbsoluteUri}" FontFamily="Consolas" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,0" />
-                        <WrapPanel Margin="0,6,0,0">
-                            <TextBlock Text="{Binding ActiveApiProfile.Status, TargetNullValue='No active API-key provider'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <TextBlock Text="{Binding ActiveApiProfile.CredentialStatus}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <Button Content="Test saved profile" Style="{StaticResource Action}" Command="{Binding Test}" ToolTip="Sends one short text request to the active saved profile's destination and may incur provider usage." />
-                            <Button Content="Cancel request" Style="{StaticResource Action}" Command="{Binding Cancel}" Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="6,0,0,0" />
-                        </WrapPanel>
-                        <TextBlock Text="{Binding ActiveApiProfile.ConnectionCheckFeedback}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" />
-                    </StackPanel>
-                </Border>
-                <TextBlock Text="{Binding FormTitle}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,16,0,7" />
-                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" IsEnabled="{Binding Editable}">
-                    <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="Provider preset" Style="{StaticResource Label}" />
-                                <ComboBox AutomationProperties.Name="Provider preset" ItemsSource="{Binding Form.Presets}" DisplayMemberPath="Label"
-                                          SelectedValuePath="Kind" SelectedValue="{Binding Form.Kind}" Margin="0,4,0,8" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Profile name" Style="{StaticResource Label}" />
-                                <TextBox AutomationProperties.Name="Profile name" Text="{Binding Form.DisplayName,UpdateSourceTrigger=PropertyChanged}" MaxLength="120" Margin="0,4,0,8" />
-                            </StackPanel>
-                        </Grid>
-                        <TextBlock Text="API key" Style="{StaticResource Label}" />
-                        <PasswordBox x:Name="KeyInput" MaxLength="4096" AutomationProperties.Name="API key" PasswordChar="●" Margin="0,4,0,6" />
-                        <CheckBox x:Name="RememberApiKey" Content="Remember API key on this PC" IsChecked="{Binding Form.Remember}" ToolTip="Otherwise the key is kept for this session." Margin="0,0,0,10" />
-                        <TextBlock Text="Exact model identifier" Style="{StaticResource Label}" />
-                        <DockPanel Margin="0,4,0,6">
-                            <Button DockPanel.Dock="Right" Content="Refresh models" Style="{StaticResource Action}" Click="RefreshModels" Margin="8,0,0,0" />
-                            <TextBox AutomationProperties.Name="Exact model identifier" Text="{Binding Form.Model,UpdateSourceTrigger=PropertyChanged}" MaxLength="256" />
                         </DockPanel>
-                        <ComboBox x:Name="Catalog" AutomationProperties.Name="Models from provider" ItemsSource="{Binding ModelChoices}" SelectionChanged="SelectModel" Margin="0,0,0,5">
-                            <ComboBox.Style>
-                                <Style TargetType="{x:Type ComboBox}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ModelChoices.Count}" Value="0">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ComboBox.Style>
-                        </ComboBox>
-                        <TextBlock Text="{Binding Form.ModelCatalogDestination,StringFormat='Model refresh sends your key to {0}.'}"
-                                   Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,3" />
-                        <TextBlock Text="{Binding CatalogStatus}" Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" />
-                        <CheckBox Content="Enable native function calls for this model" IsChecked="{Binding Form.Tools}" Margin="0,9,0,3" />
-                        <CheckBox IsChecked="{Binding Form.Vision}" Margin="0,5,0,3" AutomationProperties.Name="Confirm model image-input support">
-                            <TextBlock Text="I confirmed this model and protocol support image input" TextWrapping="Wrap" />
-                        </CheckBox>
-                        <TextBlock Text="Text is available through the selected adapter. Voice, vision, streaming, and structured output are unavailable in KYNOVELT." Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" />
-                        <Expander Header="Advanced connection settings" Margin="0,9,0,0">
-                            <StackPanel Margin="0,8,0,2">
-                                <TextBlock Text="Protocol" Style="{StaticResource Label}" />
-                                <ComboBox ItemsSource="{Binding Form.Protocols}" SelectedItem="{Binding Form.Protocol}" AutomationProperties.Name="API protocol" Margin="0,4,0,7" />
-                                <TextBlock Text="Network timeout (seconds)" Style="{StaticResource Label}" />
-                                <TextBox AutomationProperties.Name="Network timeout in seconds" Text="{Binding Form.Timeout,UpdateSourceTrigger=PropertyChanged}" MaxLength="3" Margin="0,4,0,7" />
-                                <StackPanel Visibility="{Binding Form.ShowsMaxTokens,Converter={StaticResource Visible}}">
-                                    <TextBlock Text="Anthropic output token limit (default 4096)" Style="{StaticResource Label}" />
-                                    <TextBox AutomationProperties.Name="Anthropic output token limit" Text="{Binding Form.MaxTokens,UpdateSourceTrigger=PropertyChanged}" MaxLength="4" Margin="0,4,0,7" />
+
+                        <!-- ChatGPT Plan -->
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14" AutomationProperties.Name="ChatGPT plan connection">
+                            <StackPanel>
+                                <TextBlock Text="ChatGPT plan" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock Text="Eligible requests use your own ChatGPT plan or applicable credits."
+                                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,3,0,8" />
+                                <TextBlock Text="{Binding ChatGptState}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ChatGptRetention}" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="0,2,0,0" />
+                                <ComboBox ItemsSource="{Binding ChatGptAccounts}" SelectedItem="{Binding ChatGptSelected}"
+                                          DisplayMemberPath="Label" IsEnabled="{Binding Editable}" AutomationProperties.Name="ChatGPT account registration"
+                                          Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}" Margin="0,8,0,6" />
+                                <CheckBox Content="Remember this sign-in on this PC" IsChecked="{Binding RememberChatGpt}"
+                                          IsEnabled="{Binding Editable}" Margin="0,4,0,10" />
+                                <WrapPanel>
+                                    <Button Content="Continue with ChatGPT" IsEnabled="{Binding CanConnectChatGpt}"
+                                            Style="{StaticResource Primary}" Click="ConnectChatGpt" Margin="0,0,8,6" />
+                                    <Button Content="Add another ChatGPT account" Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}"
+                                            IsEnabled="{Binding CanConnectChatGpt}" Click="AddChatGptAccount" Style="{StaticResource Action}" Margin="0,0,8,6" />
+                                    <Button Content="Copy connection diagnostics" Click="CopyConnectionDiagnostics" Style="{StaticResource Action}"
+                                            AutomationProperties.AutomationId="CopyConnectionDiagnostics" Margin="0,0,8,6" />
+                                    <Button Content="Manage usage" Style="{StaticResource Action}" Click="ManageChatGptUsage" Margin="0,0,8,6" />
+                                    <Button Content="Cancel request" Style="{StaticResource Action}" Command="{Binding Cancel}"
+                                            Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="0,0,8,6" />
+                                </WrapPanel>
+                                <TextBlock Text="Sign-in opens auth.openai.com in your browser. Models and inference use api.openai.com."
+                                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11.5" />
+                                <StackPanel Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}" Margin="0,10,0,0">
+                                    <WrapPanel>
+                                        <Button Content="Sign in again" IsEnabled="{Binding CanReconnectChatGpt}" Click="ReconnectChatGpt"
+                                                Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                        <Button Content="Enable plan usage" IsEnabled="{Binding CanReconnectChatGpt}" Click="EnableChatGptPlan"
+                                                Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                        <Button Content="Refresh models" IsEnabled="{Binding CanRefreshChatGpt}" Click="RefreshChatGptModels"
+                                                Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                    </WrapPanel>
+                                    <ComboBox ItemsSource="{Binding ChatGptModels}" SelectedItem="{Binding ChatGptSelectedModel}"
+                                              DisplayMemberPath="DisplayName" IsEnabled="{Binding Editable}" AutomationProperties.Name="ChatGPT plan model" Margin="0,4,0,8" />
+                                    <CheckBox Content="Allow this model to propose local actions" IsChecked="{Binding EnableChatGptTools}"
+                                              IsEnabled="{Binding CanSelectChatGptModel}" Margin="0,0,0,8" />
+                                    <WrapPanel>
+                                        <Button Content="Test model" IsEnabled="{Binding CanSelectChatGptModel}" Click="TestChatGpt"
+                                                ToolTip="Sends one text request using your ChatGPT plan" Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                        <Button Content="Use this model" IsEnabled="{Binding CanUseChatGpt}" Click="UseChatGpt"
+                                                Style="{StaticResource Primary}" Margin="0,0,6,6" />
+                                        <Button Content="Disconnect" IsEnabled="{Binding CanDisconnectChatGpt}" Click="DisconnectChatGpt"
+                                                Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                        <Button Content="Forget local account" IsEnabled="{Binding CanDisconnectChatGpt}" Click="ForgetChatGpt"
+                                                Style="{StaticResource Action}" Margin="0,0,6,6" />
+                                    </WrapPanel>
                                 </StackPanel>
-                                <StackPanel Visibility="{Binding Form.ShowsThinking,Converter={StaticResource Visible}}">
-                                    <TextBlock Text="Gemini thinking level" Style="{StaticResource Label}" />
-                                    <ComboBox AutomationProperties.Name="Gemini thinking level" ItemsSource="{Binding Form.ThinkingLevels}" SelectedItem="{Binding Form.ThinkingLevel}" Margin="0,4,0,7" />
-                                </StackPanel>
+                                <TextBlock Text="{Binding ChatGptNotice}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- API-key Providers -->
+                        <TextBlock Text="API-key providers" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,8" />
+                        <TextBlock Text="{Binding UnsupportedProfilesNotice}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Active profile" Style="{StaticResource Label}" />
+                                        <ComboBox ItemsSource="{Binding ApiProfiles}" SelectedItem="{Binding ActiveApiProfile}" DisplayMemberPath="Label"
+                                                  IsEnabled="{Binding Editable}" x:Name="ActiveProfilePicker"
+                                                  AutomationProperties.Name="Active API-key provider profile" Margin="0,5,10,0" />
+                                    </StackPanel>
+                                    <WrapPanel Grid.Column="1" VerticalAlignment="Bottom">
+                                        <Button x:Name="NewProfileButton" Content="New profile" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="NewProfile" />
+                                        <Button Content="Edit active profile" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Margin="6,0,0,0" Click="Edit" />
+                                    </WrapPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding ActiveApiProfile.Config.Destination.AbsoluteUri}" FontFamily="Cascadia Code, Consolas" FontSize="11"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,6,0,0" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <TextBlock Text="{Binding ActiveApiProfile.Status, TargetNullValue='No active API-key provider'}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBlock Text="{Binding ActiveApiProfile.CredentialStatus}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <Button Content="Test saved profile" Style="{StaticResource Action}" Command="{Binding Test}"
+                                            ToolTip="Sends one short text request to the active saved profile's destination and may incur provider usage." />
+                                    <Button Content="Cancel request" Style="{StaticResource Action}" Command="{Binding Cancel}"
+                                            Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="6,0,0,0" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ActiveApiProfile.ConnectionCheckFeedback}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Profile Editor -->
+                        <TextBlock Text="{Binding FormTitle}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,8" />
+                        <Border Style="{StaticResource HudCard}" IsEnabled="{Binding Editable}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Provider preset" Style="{StaticResource Label}" />
+                                        <ComboBox AutomationProperties.Name="Provider preset" ItemsSource="{Binding Form.Presets}" DisplayMemberPath="Label"
+                                                  SelectedValuePath="Kind" SelectedValue="{Binding Form.Kind}" Margin="0,5,0,10" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Profile name" Style="{StaticResource Label}" />
+                                        <TextBox AutomationProperties.Name="Profile name" Text="{Binding Form.DisplayName,UpdateSourceTrigger=PropertyChanged}"
+                                                 MaxLength="120" Margin="0,5,0,10" Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="API key" Style="{StaticResource Label}" />
+                                <PasswordBox x:Name="KeyInput" MaxLength="4096" AutomationProperties.Name="API key" PasswordChar="●"
+                                             Margin="0,5,0,6" Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" />
+                                <CheckBox x:Name="RememberApiKey" Content="Remember API key on this PC" IsChecked="{Binding Form.Remember}"
+                                          ToolTip="Otherwise the key is kept for this session." Margin="0,0,0,10" />
+                                <TextBlock Text="Exact model identifier" Style="{StaticResource Label}" />
+                                <DockPanel Margin="0,5,0,6">
+                                    <Button DockPanel.Dock="Right" Content="Refresh models" Style="{StaticResource Action}" Click="RefreshModels" Margin="8,0,0,0" />
+                                    <TextBox AutomationProperties.Name="Exact model identifier" Text="{Binding Form.Model,UpdateSourceTrigger=PropertyChanged}"
+                                             MaxLength="256" Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" />
+                                </DockPanel>
+                                <ComboBox x:Name="Catalog" AutomationProperties.Name="Models from provider" ItemsSource="{Binding ModelChoices}" SelectionChanged="SelectModel" Margin="0,0,0,6">
+                                    <ComboBox.Style>
+                                        <Style TargetType="{x:Type ComboBox}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ModelChoices.Count}" Value="0">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ComboBox.Style>
+                                </ComboBox>
+                                <TextBlock Text="{Binding Form.ModelCatalogDestination,StringFormat='Model refresh sends your key to {0}.'}"
+                                           Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,3" />
+                                <TextBlock Text="{Binding CatalogStatus}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" />
+                                <CheckBox Content="Enable native function calls for this model" IsChecked="{Binding Form.Tools}" Margin="0,10,0,4" />
+                                <CheckBox IsChecked="{Binding Form.Vision}" Margin="0,4,0,4" AutomationProperties.Name="Confirm model image-input support">
+                                    <TextBlock Text="I confirmed this model and protocol support image input" TextWrapping="Wrap" />
+                                </CheckBox>
+                                <Expander Header="Advanced connection settings" Margin="0,10,0,0" Foreground="{DynamicResource Muted}">
+                                    <StackPanel Margin="0,8,0,2">
+                                        <TextBlock Text="Protocol" Style="{StaticResource Label}" />
+                                        <ComboBox ItemsSource="{Binding Form.Protocols}" SelectedItem="{Binding Form.Protocol}" AutomationProperties.Name="API protocol" Margin="0,4,0,8" />
+                                        <TextBlock Text="Network timeout (seconds)" Style="{StaticResource Label}" />
+                                        <TextBox AutomationProperties.Name="Network timeout in seconds" Text="{Binding Form.Timeout,UpdateSourceTrigger=PropertyChanged}"
+                                                 MaxLength="3" Margin="0,4,0,8" Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" />
+                                        <StackPanel Visibility="{Binding Form.ShowsMaxTokens,Converter={StaticResource Visible}}">
+                                            <TextBlock Text="Anthropic output token limit (default 4096)" Style="{StaticResource Label}" />
+                                            <TextBox AutomationProperties.Name="Anthropic output token limit" Text="{Binding Form.MaxTokens,UpdateSourceTrigger=PropertyChanged}"
+                                                     MaxLength="4" Margin="0,4,0,8" Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" />
+                                        </StackPanel>
+                                        <StackPanel Visibility="{Binding Form.ShowsThinking,Converter={StaticResource Visible}}">
+                                            <TextBlock Text="Gemini thinking level" Style="{StaticResource Label}" />
+                                            <ComboBox AutomationProperties.Name="Gemini thinking level" ItemsSource="{Binding Form.ThinkingLevels}" SelectedItem="{Binding Form.ThinkingLevel}" Margin="0,4,0,8" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Privacy & Local Data -->
+                        <Expander Header="Privacy &amp; local data" Foreground="{DynamicResource Muted}">
+                            <StackPanel Margin="0,10,0,0">
+                                <TextBlock Text="These controls delete local records. Files created in execution workspaces remain on disk."
+                                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <WrapPanel>
+                                    <Button Content="Remove API key" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Click="RemoveKey" Margin="0,0,6,6" />
+                                    <Button Content="Delete active profile" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Click="DeleteProfile" Margin="0,0,6,6" />
+                                    <Button Content="Delete selected conversation" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="DeleteConversation" Margin="0,0,6,6" />
+                                    <Button Content="Clear conversation history" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="ClearHistory" Margin="0,0,6,6" />
+                                    <Button Content="Clear stored app data" Style="{StaticResource HudDangerButton}" IsEnabled="{Binding CanManageData}" Click="ClearData" Margin="0,0,6,6" />
+                                </WrapPanel>
                             </StackPanel>
                         </Expander>
                     </StackPanel>
-                </Border>
-                <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="5" Padding="14" Margin="0,14,0,0" AutomationProperties.Name="Background operation and shortcuts">
-                    <StackPanel>
-                        <TextBlock Text="Background operation &amp; shortcuts" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,4" />
-                        <TextBlock Text="{Binding LifecycleSummary}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
-                        <TextBlock Text="{Binding CloseBehaviorDescription}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8" />
-                        <CheckBox Content="Close to system tray instead of exiting" IsChecked="{Binding CloseToTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,5" AutomationProperties.Name="Close to system tray instead of exiting" />
-                        <CheckBox Content="Enable Computer Use for authorized desktop targets" IsChecked="{Binding ComputerUseEnabled}" IsEnabled="{Binding CanChangeComputerUse}" Margin="0,0,0,5" AutomationProperties.Name="Enable Computer Use preference" />
-                        <CheckBox Content="Show generic notifications when hidden and awaiting approval" IsChecked="{Binding EnableApprovalNotifications}" IsEnabled="{Binding Editable}" Margin="0,0,0,5" AutomationProperties.Name="Show generic approval notifications" />
-                        <CheckBox Content="Launch KYNOVELT when I sign in to Windows" IsChecked="{Binding LaunchAtStartup}" IsEnabled="{Binding Editable}" Margin="0,0,0,3" AutomationProperties.Name="Launch KYNOVELT when I sign in to Windows" />
-                        <TextBlock Text="{Binding StartupStatus}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="20,0,0,6" />
-                        <CheckBox Content="Start hidden in system tray when launched at sign-in" IsChecked="{Binding StartHiddenInTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Start hidden in system tray" />
-                        <TextBlock Text="{Binding TrayStatus}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8" />
-                        <CheckBox Content="Enable global keyboard shortcuts" IsChecked="{Binding EnableGlobalShortcuts}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Enable global keyboard shortcuts" />
-                        <Grid IsEnabled="{Binding Editable}" Margin="0,0,0,6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
+
+                    <!-- TAB 1: Permissions & Apps -->
+                    <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=1}">
+                        <TextBlock Text="Permissions &amp; Apps" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Control desktop automation, approved Windows apps, vetted diagnostics, and workspace grants."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,16" />
+
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="Open KYNOVELT shortcut" Style="{StaticResource Label}" />
-                                <TextBox Text="{Binding OpenShortcutInput,UpdateSourceTrigger=PropertyChanged}" MaxLength="64" Margin="0,4,0,0" AutomationProperties.Name="Open KYNOVELT shortcut" />
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="Open Computer Use Target View" Command="{Binding ComputerUse}" Style="{StaticResource Action}" />
+                                    <StackPanel>
+                                        <TextBlock Text="Desktop &amp; Computer Use" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding ComputerUseBadge}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <CheckBox Content="Enable Computer Use for authorized desktop targets" IsChecked="{Binding ComputerUseEnabled}"
+                                          IsEnabled="{Binding CanChangeComputerUse}" Margin="0,0,0,6" AutomationProperties.Name="Enable Computer Use preference" />
+                                <CheckBox Content="Take Control (Authorized target)" IsChecked="{Binding AllowTakeControl}" Margin="0,0,0,4" />
+                                <CheckBox Content="Click / Pointer actions" IsChecked="{Binding AllowPointerClick}" IsEnabled="{Binding AllowTakeControl}" Margin="20,0,0,4" />
+                                <CheckBox Content="Type / Keyboard actions" IsChecked="{Binding AllowKeyboardType}" IsEnabled="{Binding AllowTakeControl}" Margin="20,0,0,4" />
+                                <CheckBox Content="Scroll / Slider gestures" IsChecked="{Binding AllowScroll}" IsEnabled="{Binding AllowTakeControl}" Margin="20,0,0,4" />
+                                <CheckBox Content="View Only (Observation only)" IsChecked="{Binding ViewOnlyMode}" Margin="0,4,0,0" />
                             </StackPanel>
-                            <StackPanel Grid.Column="2">
-                                <TextBlock Text="Emergency stop shortcut" Style="{StaticResource Label}" />
-                                <TextBox Text="{Binding EmergencyStopShortcutInput,UpdateSourceTrigger=PropertyChanged}" MaxLength="64" Margin="0,4,0,0" AutomationProperties.Name="Emergency stop shortcut" />
+                        </Border>
+
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="Open Terminal &amp; Apps" Command="{Binding Terminal}" Style="{StaticResource Action}" />
+                                    <StackPanel>
+                                        <TextBlock Text="Terminal Diagnostics &amp; Windows Apps" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="Session-only toggles reset on shutdown." FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <CheckBox Content="Allow model terminal diagnostics" IsChecked="{Binding AllowTerminalExecution}" IsEnabled="{Binding CanConfigureTerminal}" Margin="0,0,0,4" />
+                                <CheckBox Content="Share bounded scrubbed output with the active AI provider" IsChecked="{Binding ShareTerminalOutput}" IsEnabled="{Binding CanShareTerminalOutput}" Margin="0,0,0,4" />
+                                <CheckBox Content="Allow approved Windows applications" IsChecked="{Binding AllowApplicationControl}" IsEnabled="{Binding CanConfigureTerminal}" Margin="0,0,0,4" />
+                                <CheckBox Content="Allow developer diagnostics (installed tool versions)" IsChecked="{Binding AllowDeveloperToolchain}" IsEnabled="{Binding CanConfigureTerminal}" Margin="0,0,0,4" />
+                                <CheckBox Content="Allow the Blender version check" IsChecked="{Binding AllowBlender}" IsEnabled="{Binding CanConfigureTerminal}" Margin="0,0,0,8" />
+                                <TextBlock Text="Local web app URL for Browser automation" Style="{StaticResource Label}" Margin="0,2,0,4" />
+                                <TextBox Text="{Binding BrowserWorkPageInput,UpdateSourceTrigger=PropertyChanged}" MaxLength="320" IsEnabled="{Binding CanConfigureTerminal}"
+                                         Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" Margin="0,0,0,6" />
+                                <CheckBox Content="Enroll this page for browser Work" IsChecked="{Binding AllowBrowserAutomation}" IsEnabled="{Binding CanConfigureTerminal}" />
                             </StackPanel>
-                        </Grid>
-                        <TextBlock Text="{Binding ShortcutStatus}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
-                        <TextBlock Text="{Binding SessionLifecycleNotice}" Foreground="{DynamicResource Muted}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6" />
-                        <WrapPanel>
-                            <Button Content="Apply shortcuts" Style="{StaticResource Action}" Command="{Binding ApplyShortcutsCommand}" Margin="0,0,6,5" />
-                            <Button Content="{Binding PauseButtonLabel}" Style="{StaticResource Action}" Command="{Binding PauseResume}" Margin="0,0,6,5" AutomationProperties.Name="Pause or resume new objectives" />
-                            <Button Content="Hide to tray" Style="{StaticResource Action}" Command="{Binding HideToTrayCommand}" Margin="0,0,6,5" />
-                            <Button Content="Exit KYNOVELT" Style="{StaticResource Action}" Foreground="{DynamicResource Alert}" Command="{Binding ExitAppCommand}" Margin="0,0,6,5" />
-                        </WrapPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource HudCard}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Manage Workspaces" Command="{Binding Workspaces}" Style="{StaticResource Action}" />
+                                    <StackPanel>
+                                        <TextBlock Text="Authorized Workspace" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding WorkspaceRootLabel}" FontFamily="Cascadia Code, Consolas" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding WorkspaceAccessLabel}" FontSize="12" Foreground="{DynamicResource Accent}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Border>
-                <Expander Header="Privacy &amp; local data" Margin="0,12,0,0">
-                    <StackPanel Margin="0,8,0,0">
-                        <TextBlock Text="These controls delete local records. Files created in execution workspaces remain on disk." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" />
-                        <WrapPanel Margin="0,6,0,0">
-                            <Button Content="Remove API key" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Click="RemoveKey" Margin="0,0,6,5" />
-                            <Button Content="Delete active profile" Style="{StaticResource Action}" IsEnabled="{Binding CanEditProfile}" Click="DeleteProfile" Margin="0,0,6,5" />
-                            <Button Content="Delete selected conversation" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="DeleteConversation" Margin="0,0,6,5" />
-                            <Button Content="Clear conversation history" Style="{StaticResource Action}" IsEnabled="{Binding Editable}" Click="ClearHistory" Margin="0,0,6,5" />
-                            <Button Content="Clear stored app data" Style="{StaticResource Action}" IsEnabled="{Binding CanManageData}" Click="ClearData" Margin="0,0,6,5" />
-                        </WrapPanel>
+
+                    <!-- TAB 2: Voice & Audio -->
+                    <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=2}">
+                        <DockPanel Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Content="Open Voice Mode" Command="{Binding ToggleVoiceModeCommand}" Style="{StaticResource Primary}" VerticalAlignment="Center" />
+                            <StackPanel>
+                                <TextBlock Text="Voice &amp; Audio" Style="{StaticResource Heading}" />
+                                <TextBlock Text="{Binding VoiceModelStatus}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
+                                        <ComboBox ItemsSource="{Binding VoiceEngineChoices}" SelectedItem="{Binding SelectedVoiceEngine}"
+                                                  AutomationProperties.Name="Voice engine selector" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Speaker / Voice" Style="{StaticResource Label}" Margin="0,0,0,5" />
+                                        <ComboBox ItemsSource="{Binding VoiceSpeakerChoices}" SelectedItem="{Binding SelectedVoiceSpeaker}"
+                                                  AutomationProperties.Name="Voice speaker selector" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VoiceVolume,StringFormat='{}{0:0}%'}" FontFamily="Cascadia Code, Consolas" Foreground="{DynamicResource Accent}" />
+                                            <TextBlock Text="Output volume" Style="{StaticResource Label}" />
+                                        </DockPanel>
+                                        <Slider Minimum="0" Maximum="100" Value="{Binding VoiceVolume}" TickFrequency="5" IsSnapToTickEnabled="True"
+                                                AutomationProperties.Name="Voice volume" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding VoiceSpeed,StringFormat='{}{0:0.00}x'}" FontFamily="Cascadia Code, Consolas" Foreground="{DynamicResource Accent}" />
+                                            <TextBlock Text="Speech speed" Style="{StaticResource Label}" />
+                                        </DockPanel>
+                                        <Slider Minimum="0.75" Maximum="1.50" Value="{Binding VoiceSpeed}" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                                AutomationProperties.Name="Speech speed" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <CheckBox Content="Continuous conversation (submit finalized voice transcripts while Voice Mode is open)"
+                                                  IsChecked="{Binding VoiceConversationEnabled}" IsEnabled="{Binding CanEnableVoiceConversation}"
+                                                  FontWeight="SemiBold" Margin="0,0,0,4" AutomationProperties.Name="Continuous voice conversation" />
+                                        <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="20,0,0,8" />
+                                        <CheckBox Content="Auto-speak model replies" IsChecked="{Binding AutoSpeakReplies}"
+                                                  IsEnabled="{Binding CanConfigureVoice}" AutomationProperties.Name="Auto-speak model replies" />
+                                    </StackPanel>
+                                </Border>
+
+                                <WrapPanel>
+                                    <Button Content="Test Voice" Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
+                                    <Button Content="Download Offline Voice Models (Kokoro / SenseVoice)"
+                                            Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,0,4" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
-                </Expander>
-            </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+
+                    <!-- TAB 3: Memory & Skills -->
+                    <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=3}">
+                        <DockPanel Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Content="Open Memory &amp; Skills" Command="{Binding MemoryPage}" Style="{StaticResource Primary}" VerticalAlignment="Center" />
+                            <StackPanel>
+                                <TextBlock Text="Memory &amp; Skills" Style="{StaticResource Heading}" />
+                                <TextBlock Text="Configure how conversation history and local memory tools are shared with the active provider."
+                                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <CheckBox Content="Send recent chat context from this conversation" IsChecked="{Binding IncludeContext}"
+                                          IsEnabled="{Binding CanConfigureContext}" Margin="0,0,0,8" />
+                                <CheckBox Content="Allow reviewed memory &amp; skill tools for this profile and conversation"
+                                          IsChecked="{Binding IncludeMemoryAndSkillContext}" IsEnabled="{Binding CanConfigureMemoryTools}"
+                                          AutomationProperties.Name="Allow reviewed Work memory and skill tools for this profile and conversation"
+                                          Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding MemoryToolsNotice}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- TAB 4: System & Shortcuts -->
+                    <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=4}">
+                        <TextBlock Text="System &amp; Shortcuts" Style="{StaticResource Heading}" />
+                        <TextBlock Text="Manage background tray operation, startup behavior, and global keyboard shortcuts."
+                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,16" />
+
+                        <Border Style="{StaticResource HudCard}" AutomationProperties.Name="Background operation and shortcuts">
+                            <StackPanel>
+                                <TextBlock Text="Background operation &amp; shortcuts" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding LifecycleSummary}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding CloseBehaviorDescription}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10" />
+                                <CheckBox Content="Close to system tray instead of exiting" IsChecked="{Binding CloseToTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Close to system tray instead of exiting" />
+                                <CheckBox Content="Show generic notifications when hidden and awaiting approval" IsChecked="{Binding EnableApprovalNotifications}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Show generic approval notifications" />
+                                <CheckBox Content="Launch KYNOVELT when I sign in to Windows" IsChecked="{Binding LaunchAtStartup}" IsEnabled="{Binding Editable}" Margin="0,0,0,4" AutomationProperties.Name="Launch KYNOVELT when I sign in to Windows" />
+                                <TextBlock Text="{Binding StartupStatus}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="20,0,0,6" />
+                                <CheckBox Content="Start hidden in system tray when launched at sign-in" IsChecked="{Binding StartHiddenInTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Start hidden in system tray" />
+                                <TextBlock Text="{Binding TrayStatus}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <CheckBox Content="Enable global keyboard shortcuts" IsChecked="{Binding EnableGlobalShortcuts}" IsEnabled="{Binding Editable}" Margin="0,0,0,8" AutomationProperties.Name="Enable global keyboard shortcuts" />
+                                <Grid IsEnabled="{Binding Editable}" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="Open KYNOVELT shortcut" Style="{StaticResource Label}" />
+                                        <TextBox Text="{Binding OpenShortcutInput,UpdateSourceTrigger=PropertyChanged}" MaxLength="64" Margin="0,4,0,0"
+                                                 Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}"
+                                                 AutomationProperties.Name="Open KYNOVELT shortcut" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Emergency stop shortcut" Style="{StaticResource Label}" />
+                                        <TextBox Text="{Binding EmergencyStopShortcutInput,UpdateSourceTrigger=PropertyChanged}" MaxLength="64" Margin="0,4,0,0"
+                                                 Padding="8,5" Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}"
+                                                 AutomationProperties.Name="Emergency stop shortcut" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding ShortcutStatus}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding SessionLifecycleNotice}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <WrapPanel>
+                                    <Button Content="Apply shortcuts" Style="{StaticResource Primary}" Command="{Binding ApplyShortcutsCommand}" Margin="0,0,8,5" />
+                                    <Button Content="{Binding PauseButtonLabel}" Style="{StaticResource Action}" Command="{Binding PauseResume}" Margin="0,0,8,5" AutomationProperties.Name="Pause or resume new objectives" />
+                                    <Button Content="Hide to tray" Style="{StaticResource Action}" Command="{Binding HideToTrayCommand}" Margin="0,0,8,5" />
+                                    <Button Content="Exit KYNOVELT" Style="{StaticResource HudDangerButton}" Command="{Binding ExitAppCommand}" Margin="0,0,0,5" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
 </UserControl>

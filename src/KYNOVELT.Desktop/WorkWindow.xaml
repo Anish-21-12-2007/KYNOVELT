@@ -1,259 +1,185 @@
 <Window x:Class="KYNOVELT.Desktop.WorkWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="KYNOVELT — Work bar" Icon="Assets/Kynovelt.ico"
-        Width="610" MinWidth="400" SizeToContent="Height" WindowStartupLocation="Manual"
+        Title="KYNOVELT" Icon="Assets/Kynovelt.ico"
+        Width="560" MinWidth="400" SizeToContent="Height" WindowStartupLocation="Manual"
         ShowActivated="False" ShowInTaskbar="False" WindowStyle="None" ResizeMode="NoResize"
-        FontFamily="Segoe UI Variable Text, Segoe UI" Background="{DynamicResource HudVoid}" Foreground="{DynamicResource Ink}"
+        AllowsTransparency="True" Background="Transparent"
+        FontFamily="Segoe UI Variable Text, Segoe UI, Inter" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <Window.InputBindings>
-        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SubmitWork}"/>
+        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SubmitWork}" />
     </Window.InputBindings>
-    <Border Background="{DynamicResource HudGlassGradient}" BorderBrush="{DynamicResource HudBorderGlow}" BorderThickness="1.5" CornerRadius="10" Padding="12,10">
+    <Border Margin="8" Background="#F2171A20" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="16" Padding="14,10">
         <Border.Effect>
-            <DropShadowEffect Color="#00E5FF" BlurRadius="16" ShadowDepth="0" Opacity="0.16" />
+            <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.45" />
         </Border.Effect>
         <StackPanel>
-            <!-- HUD Top Drag Header with Compact Reactive AI Core Emblem -->
-            <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Command="{Binding ToggleVoiceModeCommand}" Padding="8,4" Margin="0,0,5,0"
-                            ToolTip="Open Voice Core HUD / Quick Mic" AutomationProperties.Name="Quick voice toggle">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource Action}">
+            <!-- Compact 1-Line Raycast / Spotlight Command Bar -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Draggable K Emblem -->
+                <Border Background="Transparent" MouseLeftButtonDown="DragHeader" Cursor="SizeAll"
+                        ToolTip="Drag floating assistant" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <Image Width="24" Height="24" Source="{StaticResource BrandMark}" />
+                </Border>
+
+                <!-- Input -->
+                <Grid Grid.Column="1" VerticalAlignment="Center">
+                    <TextBox x:Name="TaskInput" AutomationProperties.Name="Work task"
+                             Text="{Binding BarInput,UpdateSourceTrigger=PropertyChanged}"
+                             IsEnabled="{Binding CanEditTaskMessage}" KeyDown="TaskInputKeyDown"
+                             Padding="4,6" FontSize="14" AcceptsReturn="False" MaxLength="4096"
+                             VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0"
+                             Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}" />
+                    <TextBlock Text="Ask KYNOVELT or run a command..." Margin="6,0,4,0" VerticalAlignment="Center"
+                               FontSize="14" IsHitTestVisible="False" Foreground="{DynamicResource MutedSubtle}" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsVoiceListening}" Value="True">
-                                        <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
-                                        <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
+                                    <DataTrigger Binding="{Binding BarInput}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </Button.Style>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE720;" Foreground="{DynamicResource Accent}" Margin="0,0,4,0" />
-                            <TextBlock Text="Mic" FontSize="11" />
-                        </StackPanel>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+
+                <!-- Mic, Run, Expand-to-Main, Hide -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button Style="{StaticResource GhostButton}" Command="{Binding ToggleVoiceModeCommand}"
+                            Padding="7,5" Margin="0,0,4,0" ToolTip="Voice mode" AutomationProperties.Name="Quick voice toggle">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="13.5" Text="&#xE720;" Foreground="{DynamicResource Muted}" />
                     </Button>
-                    <Button Content="Workspace" ToolTip="Open full KYNOVELT" Style="{StaticResource Action}"
-                            Padding="8,4" Margin="0,0,5,0" Click="OpenWorkspace" />
-                    <Button Content="Hide" Style="{StaticResource Action}" Padding="8,4" Click="HideClicked" />
+                    <Button x:Name="SubmitTaskButton" Content="{Binding BarSubmitLabel}" Command="{Binding SubmitWork}"
+                            ToolTip="Run task (Enter / Ctrl+Enter)" Style="{StaticResource Primary}" Padding="10,5" Margin="0,0,4,0" />
+                    <Button ToolTip="Expand to main workspace" Style="{StaticResource GhostButton}"
+                            Padding="7,5" Margin="0,0,2,0" Click="OpenWorkspace" AutomationProperties.Name="Expand to main">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE740;" Foreground="{DynamicResource Muted}" />
+                    </Button>
+                    <Button ToolTip="Hide floating bar" Style="{StaticResource GhostButton}"
+                            Padding="7,5" Click="HideClicked" AutomationProperties.Name="Hide floating bar">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE711;" Foreground="{DynamicResource Muted}" />
+                    </Button>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Background="Transparent" MouseLeftButtonDown="DragHeader" Cursor="SizeAll" ToolTip="Drag to move">
-                    <!-- Compact Reactive AI Core Pulse Emblem -->
-                    <Grid Width="32" Height="32" VerticalAlignment="Center">
-                        <Ellipse StrokeThickness="1.5" Opacity="0.9">
-                            <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                    <Setter Property="Stroke" Value="{DynamicResource HudOnline}" />
-                                    <Setter Property="Fill" Value="{DynamicResource HudCyanWash}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding AiCoreState}" Value="thinking">
-                                            <Setter Property="Stroke" Value="{DynamicResource HudCyanBright}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding AiCoreState}" Value="executing">
-                                            <Setter Property="Stroke" Value="{DynamicResource Accent}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding AiCoreState}" Value="alert">
-                                            <Setter Property="Stroke" Value="{DynamicResource HudDanger}" />
-                                            <Setter Property="Fill" Value="{DynamicResource HudDangerBg}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Ellipse.Style>
-                        </Ellipse>
-                        <Ellipse Margin="3" Stroke="{DynamicResource HudBorderGlow}" StrokeThickness="1" StrokeDashArray="4,3" />
-                        <Image Width="18" Height="18" Source="{StaticResource BrandMark}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Grid>
-                    <StackPanel Margin="9,0,8,0" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="KYNOVELT · ASSISTANT BAR" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource Accent}" />
-                            <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource HudBorderGlow}" Padding="5,1" Margin="6,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding AiCoreStateLabel}" FontFamily="Consolas" FontSize="8.5" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
-                            </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding ComputerUseBadge}" FontSize="10" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="250"
-                                   AutomationProperties.Name="Active computer use scope" />
-                    </StackPanel>
-                    <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudOnlineBg}" BorderBrush="{DynamicResource HudOnline}" VerticalAlignment="Center" Padding="6,2">
-                        <TextBlock Text="{Binding CapabilityBadgeLabel}" FontFamily="Consolas" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource HudOnline}" />
-                    </Border>
-                </StackPanel>
-            </DockPanel>
-
-            <!-- Mini Screen Preview + Live Status Strip + Step Verification Badges -->
-            <Border Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,8,0,6">
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Border Visibility="{Binding HasMiniPreview,Converter={StaticResource Visible}}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="4" Margin="0,0,9,0">
-                            <Image Source="{Binding MiniPreviewImage}" Width="80" Height="50" Stretch="UniformToFill" />
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding WorkActivity}" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
-                            <TextBlock Text="{Binding Inspected.Title}" Visibility="{Binding HasRun,Converter={StaticResource Visible}}" FontSize="11" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Inspected.Progress}" Visibility="{Binding HasRun,Converter={StaticResource Visible}}" FontSize="10" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <Border Grid.Column="2" Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource Accent}" VerticalAlignment="Center" Margin="6,0,0,0">
-                            <TextBlock Text="{Binding ModeLabel}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
-                        </Border>
-                    </Grid>
-
-                    <!-- Step Verification Badges -->
-                    <ItemsControl ItemsSource="{Binding Inspected.Steps}" Visibility="{Binding HasRun,Converter={StaticResource Visible}}" Margin="0,6,0,0">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border CornerRadius="6" BorderThickness="1" Padding="6,2" Margin="0,0,5,3">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="{DynamicResource HudCyanWash}" />
-                                            <Setter Property="BorderBrush" Value="{DynamicResource HudBorderGlow}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsVerified}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource HudOnlineBg}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudOnline}" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsAwaitingApproval}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource HudWarningBg}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudWarning}" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource HudDangerBg}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource HudDanger}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding Name}" FontFamily="Consolas" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Ink}" />
-                                        <TextBlock Text=" · " FontFamily="Consolas" FontSize="9.5" Foreground="{DynamicResource Muted}" />
-                                        <TextBlock Text="{Binding State}" FontFamily="Consolas" FontSize="9.5" Foreground="{DynamicResource Accent}" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <!-- Command Composer -->
-            <Grid Margin="0,2,0,6">
-                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBox x:Name="TaskInput" AutomationProperties.Name="Work task" Text="{Binding BarInput,UpdateSourceTrigger=PropertyChanged}"
-                         IsEnabled="{Binding CanEditTaskMessage}" Padding="9,6" FontSize="13" AcceptsReturn="False" MaxLength="4096"
-                         VerticalContentAlignment="Center" Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" />
-                <TextBlock Text="Assign a task or enter a local command" Margin="11,0,4,0" VerticalAlignment="Center"
-                           IsHitTestVisible="False" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis">
-                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/>
-                        <Style.Triggers><DataTrigger Binding="{Binding BarInput}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
-                    </Style></TextBlock.Style>
-                </TextBlock>
-                <Button x:Name="SubmitTaskButton" Grid.Column="1" Content="{Binding BarSubmitLabel}" Command="{Binding SubmitWork}"
-                        ToolTip="Run task (Ctrl+Enter)" Style="{StaticResource Primary}" Margin="6,0,0,0"/>
             </Grid>
 
-            <!-- Quick Commands + Controls -->
-            <DockPanel LastChildFill="True">
-                <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                    <Button Content="Progress" Command="{Binding ProgressReport}" Style="{StaticResource Action}" Padding="7,3" Visibility="{Binding Busy,Converter={StaticResource Visible}}" Margin="0,0,4,0"/>
-                    <Button Content="{Binding WorkPauseLabel}" Command="{Binding PauseResume}" Style="{StaticResource HudWarningButton}" Padding="8,3" Margin="0,0,4,0" />
-                    <Button Content="Cancel" Command="{Binding Cancel}" Style="{StaticResource Action}" Padding="8,3" Margin="0,0,4,0" />
-                    <Button Content="Emergency stop" Command="{Binding Emergency}" Style="{StaticResource HudDangerButton}" Padding="9,3" />
-                </WrapPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Content="Commands ▾" AutomationProperties.Name="Local commands" Click="OpenCommands" Style="{StaticResource Action}" Padding="7,3" Margin="0,0,8,0">
-                        <Button.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem Header="Create and ZIP a starter project" Tag="/starter web Demo" Click="ChooseCommand"/>
-                                <MenuItem Header="ZIP a folder" Tag="/zip " Click="ChooseCommand"/>
-                                <MenuItem Header="Inspect a ZIP" Tag="/inspect " Click="ChooseCommand"/>
-                                <MenuItem Header="Validate a manifest" Tag="/validate " Click="ChooseCommand"/>
-                                <MenuItem Header="Open an approved app" Tag="/open " Click="ChooseCommand"/>
-                                <MenuItem Header="Check project structure" Tag="/check project" Click="ChooseCommand"/>
-                                <MenuItem Header="Check Git status" Tag="/check git-status" Click="ChooseCommand"/>
-                                <MenuItem Header="Run a catalog command" Tag="/check " Click="ChooseCommand"/>
-                                <MenuItem Header="Use authorized Calculator" Tag="/calc 7 * 6" Click="ChooseCommand"/>
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
-                    <TextBlock VerticalAlignment="Center" Text="{Binding WorkModel}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" MaxWidth="170"/>
-                </StackPanel>
-            </DockPanel>
+            <!-- Active Status Strip (Visible when running, paused, or foreground attention) -->
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="10" Padding="10,7" Margin="0,10,0,0">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Busy}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding HasForegroundAttention}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="{Binding WorkPauseLabel}" Command="{Binding PauseResume}" Style="{StaticResource Action}"
+                                Padding="8,3" FontSize="11.5" Margin="0,0,5,0" />
+                        <Button Content="Stop" Command="{Binding Emergency}" Style="{StaticResource HudDangerButton}"
+                                Padding="9,3" FontSize="11.5" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding WorkActivity}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Ink}"
+                                   TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-            <!-- Rich Scrollable Assistant Response Card (up to 140px, Copy / Speak) -->
+            <!-- Compact Reply Preview -->
             <Border Visibility="{Binding HasBarReply,Converter={StaticResource Visible}}"
-                    Style="{StaticResource HudCard}" Background="{DynamicResource HudModelBubbleBg}" BorderBrush="{DynamicResource HudBorderGlow}"
-                    Padding="10,7" Margin="0,8,0,0">
+                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
+                    CornerRadius="10" Padding="12,9" Margin="0,10,0,0">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,4">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button Content="Speak" Style="{StaticResource HudMiniButton}" Click="SpeakBarReply" Margin="0,0,5,0" ToolTip="Speak assistant reply" />
-                            <Button Content="Copy" Style="{StaticResource HudMiniButton}" Click="CopyBarReply" ToolTip="Copy assistant reply" />
+                            <Button Content="Speak" Style="{StaticResource HudMiniButton}" Click="SpeakBarReply" Margin="0,0,4,0" />
+                            <Button Content="Copy" Style="{StaticResource HudMiniButton}" Click="CopyBarReply" />
                         </StackPanel>
-                        <TextBlock Text="{Binding BarReplyHeaderLabel}" Style="{StaticResource HudHeaderTag}" FontSize="9.5" />
+                        <TextBlock Text="KYNOVELT" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
                     </DockPanel>
-                    <ScrollViewer MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto">
                         <TextBox Text="{Binding BarDisplayReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                                  BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}"
-                                 Padding="0" FontSize="12" AutomationProperties.Name="Assistant bar response" />
+                                 Padding="0" FontSize="12.5" AutomationProperties.Name="Assistant bar response" />
                     </ScrollViewer>
                 </StackPanel>
             </Border>
 
-            <TextBlock Visibility="{Binding HasFeedback,Converter={StaticResource Visible}}" Text="{Binding Feedback}" TextWrapping="Wrap" MaxHeight="44" Foreground="{DynamicResource Muted}" FontSize="11" Margin="0,4,0,0" />
+            <TextBlock Visibility="{Binding HasFeedback,Converter={StaticResource Visible}}" Text="{Binding Feedback}"
+                       TextWrapping="Wrap" MaxHeight="44" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="4,8,4,0" />
             <TextBlock Text="{Binding ForegroundAttention}" Visibility="{Binding HasForegroundAttention,Converter={StaticResource Visible}}"
-                       Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Foreground="{DynamicResource HudWarning}" FontSize="11.5" TextWrapping="Wrap" Margin="4,6,4,0"
                        AutomationProperties.LiveSetting="Polite" />
 
-            <!-- INLINE Clarification Answer Card (work.ask_user) -->
+            <!-- Inline Clarification Prompt -->
             <Border Visibility="{Binding AwaitingClarification,Converter={StaticResource Visible}}"
-                    Style="{StaticResource HudGlowCard}" Background="{DynamicResource Subtle}" BorderBrush="{DynamicResource Accent}"
-                    Padding="10,8" Margin="0,7,0,0" AutomationProperties.Name="Inline clarification prompt">
+                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Accent}" BorderThickness="1"
+                    CornerRadius="10" Padding="12,10" Margin="0,10,0,0" AutomationProperties.Name="Inline clarification prompt">
                 <StackPanel>
-                    <TextBlock Text="WAITING FOR YOUR ANSWER" Style="{StaticResource HudHeaderTag}" FontSize="10" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="{Binding ClarificationPrompt}" TextWrapping="Wrap" Margin="0,5,0,6"
+                    <TextBlock Text="Question from KYNOVELT" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock Text="{Binding ClarificationPrompt}" TextWrapping="Wrap" Margin="0,6,0,8" FontSize="12.5"
                                Typography.StandardLigatures="False" AutomationProperties.Name="Model question" />
                     <TextBox x:Name="ClarificationInput" Text="{Binding ClarificationDraft,UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.Name="Inline clarification answer" MaxLength="600" MinHeight="42" MaxHeight="100"
+                             AutomationProperties.Name="Inline clarification answer" MaxLength="600" MinHeight="42" MaxHeight="96"
                              AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                             Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" Padding="7,5" />
+                             Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Ink}" Padding="8,6" />
                     <TextBlock Text="{Binding ClarificationDestination}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
-                               Margin="0,4,0,0" FontSize="10" AutomationProperties.Name="Answer destination" />
+                               Margin="0,5,0,0" FontSize="10.5" AutomationProperties.Name="Answer destination" />
                     <TextBlock Text="{Binding ClarificationNotice}" TextWrapping="Wrap" Foreground="{DynamicResource Alert}"
                                FontSize="11" AutomationProperties.LiveSetting="Polite" />
-                    <WrapPanel Margin="0,6,0,0">
+                    <WrapPanel Margin="0,8,0,0">
                         <Button Content="Send Answer" Tag="{Binding Pending}" Click="SendInlineClarification" Style="{StaticResource Primary}"
                                 IsEnabled="{Binding CanSendClarification}" Padding="10,4" Margin="0,0,6,0" AutomationProperties.Name="Send clarification answer" />
-                        <Button Content="Cancel Task" Command="{Binding Cancel}" Style="{StaticResource Action}" Padding="9,4" Margin="0,0,6,0" />
-                        <Button Content="Open Workspace" Click="OpenWorkspace" Style="{StaticResource Action}" Padding="9,4"
+                        <Button Content="Cancel" Command="{Binding Cancel}" Style="{StaticResource Action}" Padding="9,4" Margin="0,0,6,0" />
+                        <Button Content="Open Main" Click="OpenWorkspace" Style="{StaticResource Action}" Padding="9,4"
                                 Visibility="{Binding NeedsForegroundToClarify,Converter={StaticResource Visible}}" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Standard Tool Approval Card -->
-            <Border Visibility="{Binding ShowActionReview,Converter={StaticResource Visible}}" Background="{DynamicResource HudWarningBg}" BorderBrush="{DynamicResource HudWarning}" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,6,0,0">
+            <!-- Inline Approval Card -->
+            <Border Visibility="{Binding ShowActionReview,Converter={StaticResource Visible}}"
+                    Background="{DynamicResource Surface}" BorderBrush="{DynamicResource HudWarning}" BorderThickness="1"
+                    CornerRadius="10" Padding="12,10" Margin="0,10,0,0">
                 <StackPanel>
                     <TextBlock x:Name="PendingReviewText" Text="{Binding PendingReviewSummary}"
-                               Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Ink}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
                                AutomationProperties.Name="Pending approval summary" />
                     <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" AutomationProperties.Name="Exact application launch details"
                              Visibility="{Binding ShowApplicationLaunchReview,Converter={StaticResource Visible}}"
-                             IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto" />
-                    <WrapPanel Margin="0,6,0,0">
-                        <Button Content="{Binding ReviewApprovalLabel}" Command="{Binding ApprovePending}" Style="{StaticResource HudOnlineButton}"
+                             Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" Foreground="{DynamicResource Muted}"
+                             FontFamily="Cascadia Code, Consolas" FontSize="11" Padding="8,6" Margin="0,6,0,0"
+                             IsReadOnly="True" TextWrapping="Wrap" MaxHeight="100" VerticalScrollBarVisibility="Auto" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="Allow" Command="{Binding ApprovePending}" Style="{StaticResource Primary}"
                                 Visibility="{Binding CanApproveInline,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
-                        <Button Content="Always Allow (session)" Command="{Binding AlwaysAllowApplication}" Style="{StaticResource HudOnlineButton}"
+                        <Button Content="Always Allow" Command="{Binding AlwaysAllowApplication}" Style="{StaticResource Action}"
                                 Visibility="{Binding CanAlwaysAllowApplication,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
                         <Button Content="Deny" Command="{Binding DenyPending}" Style="{StaticResource HudDangerButton}"
                                 Visibility="{Binding CanApproveInline,Converter={StaticResource Visible}}" Padding="10,4" Margin="0,0,6,0" />
-                        <Button x:Name="ReviewPendingButton" Content="{Binding PendingReviewButtonLabel}" Click="OpenWorkspace" Style="{StaticResource Primary}" Padding="10,4" />
+                        <Button x:Name="ReviewPendingButton" Content="{Binding PendingReviewButtonLabel}" Click="OpenWorkspace"
+                                Style="{StaticResource Action}" Padding="10,4" />
                     </WrapPanel>
                 </StackPanel>
             </Border>

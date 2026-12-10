@@ -832,32 +832,26 @@ public partial class WorkspaceTests
         window.Show();
         try
         {
-            // 1. Light Chat view: prominent Continue with ChatGPT, Computer Use toggle, model selector, Active scopes, Permission mode, Emergency stop
+            // 1. Light Chat view: Continue with ChatGPT, Model pill, Permission mode, Emergency stop
             app.SetDark(false);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
             Assert.True(FindNamedElement<Button>(window, "Continue with ChatGPT")?.IsVisible);
-            Assert.True(FindNamedElement<CheckBox>(window, "Header Computer Use toggle")?.IsVisible);
-            Assert.True(FindNamedElement<CheckBox>(window, "Chat Computer Use toggle")?.IsVisible);
-            Assert.True(FindNamedElement<ComboBox>(window, "ChatGPT plan models")?.IsVisible);
-            Assert.True(FindNamedElement<TextBlock>(window, "Active scopes summary")?.IsVisible);
+            Assert.True(FindNamedElement<Button>(window, "Active provider and model")?.IsVisible);
             Assert.True(FindNamedElement<Button>(window, "Permission mode")?.IsVisible);
             Assert.True(FindNamedElement<Button>(window, "Emergency stop")?.IsVisible);
             SaveWindowPng(window, "task13c2-offline-chat-light.png");
 
-            // 2. Dark narrow Chat view (800x560): active ChatGPT plan profile + model selector + Computer Use + scopes + Permission mode + Emergency stop
+            // 2. Dark narrow Chat view (800x560): active ChatGPT plan profile + model selector + Permission mode + Emergency stop
             vm.UseChatGpt();
             vm.Input = "Hello offline fixture";
             await vm.SubmitAsync();
-            if (vm.ShowInspector) vm.ToggleInspector.Execute(null);
             app.SetDark(true);
             window.Width = 800;
             window.Height = 560;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             window.UpdateLayout();
-            Assert.True(FindNamedElement<CheckBox>(window, "Header Computer Use toggle")?.IsVisible);
-            Assert.True(FindNamedElement<ComboBox>(window, "Active provider and model")?.IsVisible);
-            Assert.True(FindNamedElement<TextBlock>(window, "Active scopes summary")?.IsVisible);
+            Assert.True(FindNamedElement<Button>(window, "Active provider and model")?.IsVisible);
             var permissionBtn = FindNamedElement<Button>(window, "Permission mode");
             Assert.True(permissionBtn?.IsVisible);
             var permBottom = permissionBtn!.TranslatePoint(new Point(0, permissionBtn.ActualHeight), (UIElement)window.Content).Y;

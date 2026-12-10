@@ -190,7 +190,8 @@ public partial class WorkspaceTests
         {
             if (request.Objective == "Explain ZIP.")
             {
-                Assert.Empty(request.Tools);
+                Assert.DoesNotContain(request.Tools, tool => tool.Name == "archive.create");
+                Assert.DoesNotContain(request.Tools, tool => tool.Name == "terminal.run");
                 return Task.FromResult(new AgentReply("A ZIP stores files.", []));
             }
             Assert.Contains(request.Tools, tool => tool.Name == "archive.create");
@@ -387,8 +388,8 @@ public partial class WorkspaceTests
             var task = vm.SubmitAsync();
             await WaitForReview(vm);
             root = vm.Pending!.Action.Details.ResourceScope;
-            var inspector = (InspectorView)window.FindName("Inspector");
-            var approve = (Button)inspector.FindName("ApproveButton");
+            var chatPanel = (ChatView)window.FindName("ChatPanel");
+            var approve = (Button)chatPanel.FindName("ApproveButton");
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Assert.Same(vm.Pending, approve.Tag);
             approve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

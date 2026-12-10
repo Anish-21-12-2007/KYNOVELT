@@ -233,8 +233,8 @@ public partial class WorkspaceTests
                     $"The first image review did not open. Vision: {vm.VisionStatus} Feedback: {vm.Feedback} Task: {vm.Inspected?.Detail}");
                 string digest = ReviewPng(vm, vm.Pending!);
                 await RenderCodexWindowAsync(view);
-                var inspector = Assert.IsType<InspectorView>(view.FindName("Inspector"));
-                var approve = Assert.IsType<Button>(inspector.FindName("ApproveButton"));
+                var chatPanel = Assert.IsType<ChatView>(view.FindName("ChatPanel"));
+                var approve = Assert.IsType<Button>(chatPanel.FindName("ApproveButton"));
                 Assert.True(approve.IsVisible);
                 if (capture) CaptureCodexWindow(view, "task11-vision-image-review.png");
                 approve.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

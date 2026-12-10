@@ -11,6 +11,19 @@ public sealed class InverseBool : IValueConverter
     public object Convert(object value, Type type, object parameter, CultureInfo culture) => value is false;
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+public sealed class SettingsTabMatchConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is int index && parameter is string target && int.TryParse(target, out int expected))
+            return index == expected ? Visibility.Visible : Visibility.Collapsed;
+        return Visibility.Collapsed;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 public partial class SettingsView : UserControl
 {
     public SettingsView()
@@ -27,6 +40,12 @@ public partial class SettingsView : UserControl
         IsVisibleChanged += (_, _) => { if (!IsVisible) KeyInput.Clear(); };
     }
     private WorkspaceViewModel Vm => (WorkspaceViewModel)DataContext;
+
+    private void SelectSettingsTab(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string raw } && int.TryParse(raw, out int index))
+            Vm.SettingsTabIndex = index;
+    }
 
     private void ClearKey(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {

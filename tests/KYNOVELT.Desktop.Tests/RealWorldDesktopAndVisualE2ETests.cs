@@ -219,32 +219,10 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     Console.WriteLine($"Captured MainWindow view: {saved} ({new FileInfo(saved).Length} bytes)");
                 }
 
-                // Return to Command Center & check WebGL 3D AI Core Orb initialization
+                // Return to Command Center & verify Workbench defaults closed (zero WebView2 spawned on idle startup)
                 vm.CommandCenter.Execute(null);
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                if (mainWindow.FindName("WorkbenchOrb") is AiCoreOrbControl orb)
-                {
-                    var deadline = DateTime.UtcNow.AddSeconds(6);
-                    while (DateTime.UtcNow < deadline && orb.OrbWebView.Visibility != Visibility.Visible)
-                    {
-                        await Task.Delay(100);
-                        await Dispatcher.Yield(DispatcherPriority.Background);
-                    }
-
-                    if (orb.OrbWebView.Visibility == Visibility.Visible && orb.OrbWebView.CoreWebView2 != null)
-                    {
-                        await Task.Delay(350); // allow Three.js WebGL frames to render
-                        string orbPngPath = Path.Combine(captureDir, "ai-core-webgl.png");
-                        await using var fs = File.Create(orbPngPath);
-                        await orb.OrbWebView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
-                        await fs.FlushAsync();
-                        Console.WriteLine($"Captured WebGL 3D AI Core Orb: {orbPngPath} ({new FileInfo(orbPngPath).Length} bytes)");
-                    }
-                    else
-                    {
-                        Console.WriteLine($"WebGL AI Core Orb stayed on WPF fallback (OrbWebView.Visibility={orb.OrbWebView.Visibility}, CoreReady={orb.OrbWebView.CoreWebView2 != null}).");
-                    }
-                }
+                Assert.False(vm.IsWorkbenchOpen);
 
                 // 2. WorkWindow (Floating Work Bar)
                 vm.ComputerUseEnabled = true;
@@ -252,18 +230,18 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 var workWin = Application.Current.Windows.OfType<WorkWindow>().FirstOrDefault(w => w.DataContext == vm && w.IsVisible)
                     ?? new WorkWindow { DataContext = vm, ShowInTaskbar = false, ShowActivated = false };
                 if (!workWin.IsVisible) workWin.Show();
-                workWin.Width = 610;
+                workWin.Width = 560;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 workWin.UpdateLayout();
                 await Task.Delay(100);
                 var workRoot = (FrameworkElement)workWin.Content;
                 Assert.True(workRoot.ActualWidth >= 400);
-                Assert.True(workRoot.ActualHeight >= 150);
+                Assert.True(workRoot.ActualHeight >= 60);
                 string workPath = SaveWpfCapture(workRoot, captureDir, "work-bar.png");
                 Console.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");
                 workWin.Close();
 
-                // 3. VoiceModeWindow (Voice Mode HUD)
+                // 3. VoiceModeWindow (Minimal Floating Voice Presence with Native WPF Orb)
                 var voiceWin = new VoiceModeWindow { DataContext = vm, ShowInTaskbar = false, ShowActivated = false };
                 voiceWin.Show();
                 try
@@ -272,8 +250,8 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     voiceWin.UpdateLayout();
                     await Task.Delay(150);
                     var voiceRoot = (FrameworkElement)voiceWin.Content;
-                    Assert.True(voiceRoot.ActualWidth >= 680);
-                    Assert.True(voiceRoot.ActualHeight >= 540);
+                    Assert.InRange(voiceRoot.ActualWidth, 250, 310);
+                    Assert.InRange(voiceRoot.ActualHeight, 80, 260);
                     string voicePath = SaveWpfCapture(voiceRoot, captureDir, "voice-mode-hud.png");
                     Console.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");
                 }

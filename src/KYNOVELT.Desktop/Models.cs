@@ -44,9 +44,11 @@ internal sealed record Message(string Author, string Text)
 internal sealed class ThreadItem : Observable
 {
     private string title = "New conversation";
+    private bool isActive;
     public AgentSession Session { get; init; } = new();
     public string BarDraft { get; set; } = "";
     public string Title { get => title; set => Set(ref title, value); }
+    public bool IsActive { get => isActive; set => Set(ref isActive, value); }
     public ObservableCollection<Message> Messages { get; } = [];
     public ObservableCollection<RunItem> Runs { get; } = [];
     public string Draft { get; set; } = "";
@@ -144,16 +146,57 @@ internal sealed class ActionCard(Guid id, string name) : Observable
                 Changed(nameof(IsVerified));
                 Changed(nameof(IsFailed));
                 Changed(nameof(IsAwaitingApproval));
+                Changed(nameof(CompactIcon));
+                Changed(nameof(CompactSummary));
             }
         }
     }
     public bool IsVerified => State is "Verified" or "Completed" or "Answered" or "Action verified";
     public bool IsFailed => State is "Failed" or "Denied" or "Rejected" or "Cancelled" or "Blocked" or "File operation failed" or "Execution failed" or "Approval timed out";
     public bool IsAwaitingApproval => State is "Awaiting approval" or "AwaitingApproval";
-    public string Target { get => target; set => Set(ref target, value); }
+    public string Target { get => target; set { if (Set(ref target, value)) Changed(nameof(CompactSummary)); } }
     public string Detail { get => detail; set => Set(ref detail, value); }
-    public string Evidence { get => evidence; set => Set(ref evidence, value); }
-    public string Preview { get => preview; set => Set(ref preview, value); }
+    public string Evidence { get => evidence; set { if (Set(ref evidence, value)) Changed(nameof(HasDetails)); } }
+    public string Preview { get => preview; set { if (Set(ref preview, value)) Changed(nameof(HasDetails)); } }
+    public bool HasDetails => !string.IsNullOrWhiteSpace(Target) || !string.IsNullOrWhiteSpace(Detail) || !string.IsNullOrWhiteSpace(Evidence);
+    public string CompactIcon => IsVerified ? "✓" : IsFailed ? "✕" : IsAwaitingApproval ? "!" : "⋯";
+    public string CompactSummary => FormatCompactSummary(Name, Target, IsVerified);
+
+    private static string FormatCompactSummary(string tool, string rawTarget, bool verified)
+    {
+        string shortTarget = rawTarget ?? "";
+        if (!string.IsNullOrWhiteSpace(shortTarget))
+        {
+            string trimmed = shortTarget.Trim().TrimEnd('\\', '/');
+            int slash = trimmed.LastIndexOfAny(['\\', '/']);
+            if (slash >= 0 && slash < trimmed.Length - 1)
+                shortTarget = trimmed[(slash + 1)..];
+            if (shortTarget.Length > 36)
+                shortTarget = shortTarget[..33] + "…";
+        }
+        string verb = tool switch
+        {
+            "application.launch" => verified ? "Opened" : "Open",
+            "application.focus" => verified ? "Focused" : "Focus",
+            "application.close" => verified ? "Closed" : "Close",
+            "file.create" => verified ? "Created" : "Create",
+            "file.edit" or "project.patch" => verified ? "Edited" : "Edit",
+            "file.read" or "project.read" => verified ? "Read" : "Read",
+            "file.trash" => verified ? "Removed" : "Remove",
+            "file.restore" => verified ? "Restored" : "Restore",
+            "terminal.run" => verified ? "Ran" : "Run",
+            "browser.navigate" => verified ? "Opened" : "Open",
+            "browser.inspect" => verified ? "Inspected" : "Inspect",
+            "browser.act" => verified ? "Interacted" : "Interact",
+            "ui.click" or "pointer.act" => verified ? "Clicked" : "Click",
+            "ui.type" or "keyboard.act" => verified ? "Typed in" : "Type in",
+            "screen.observe" => verified ? "Captured" : "Capture",
+            "objective.verify" => verified ? "Verified" : "Verify",
+            "work.ask_user" => "Clarification",
+            _ => tool
+        };
+        return string.IsNullOrWhiteSpace(shortTarget) ? verb : $"{verb} {shortTarget}";
+    }
 }
 internal sealed record MenuChoice(string Label, bool Available = true)
 {

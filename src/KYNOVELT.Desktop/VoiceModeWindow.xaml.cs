@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 
 namespace KYNOVELT.Desktop;
 
@@ -9,9 +10,7 @@ public partial class VoiceModeWindow : Window
         InitializeComponent();
         var workArea = SystemParameters.WorkArea;
         MinWidth = Math.Min(MinWidth, workArea.Width);
-        MinHeight = Math.Min(MinHeight, workArea.Height);
         Width = Math.Min(Width, workArea.Width);
-        Height = Math.Min(Height, workArea.Height);
         Loaded += (_, _) =>
         {
             if (DataContext is WorkspaceViewModel vm)
@@ -28,5 +27,11 @@ public partial class VoiceModeWindow : Window
             if (DataContext is WorkspaceViewModel vm)
                 vm.VoiceModeActive = false;
         };
+    }
+
+    internal void DragWindow(MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed)
+            DragMove();
     }
 }

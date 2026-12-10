@@ -4,18 +4,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace KYNOVELT.Desktop.Controls;
 
 public partial class XtermHostControl : UserControl
 {
     private readonly StringBuilder fallbackBuffer = new();
+    private WebView2? xtermWebView;
     private bool initializing, webViewReady, disposed;
 
     public XtermHostControl()
     {
         InitializeComponent();
-        Loaded += OnLoaded;
+        Loaded += OnVisibilityOrLoadChanged;
+        IsVisibleChanged += (_, _) => OnVisibilityOrLoadChanged(this, EventArgs.Empty);
     }
 
     public event Action<string>? InputReceived;
@@ -48,7 +51,7 @@ public partial class XtermHostControl : UserControl
         FallbackConsole.Text = fallbackBuffer.ToString();
         FallbackConsole.ScrollToEnd();
 
-        if (webViewReady && XtermWebView.CoreWebView2 != null)
+        if (webViewReady && xtermWebView?.CoreWebView2 != null)
             PostJson(new { type = "write", data });
     }
 
@@ -61,32 +64,37 @@ public partial class XtermHostControl : UserControl
     {
         fallbackBuffer.Clear();
         FallbackConsole.Clear();
-        if (webViewReady && XtermWebView.CoreWebView2 != null)
+        if (webViewReady && xtermWebView?.CoreWebView2 != null)
             PostJson(new { type = "clear" });
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs e)
+    private void OnVisibilityOrLoadChanged(object? sender, EventArgs e)
     {
-        if (!webViewReady && !initializing && IsVisible && WebHudEnvironment.HasModule("xterm"))
+        if (!webViewReady && !initializing && !disposed && IsLoaded && IsVisible && WebHudEnvironment.HasModule("xterm"))
             _ = InitializeWebViewAsync();
     }
 
     private async Task InitializeWebViewAsync()
     {
-        if (initializing || webViewReady || disposed) return;
+        if (initializing || webViewReady || disposed || !IsVisible) return;
         initializing = true;
         try
         {
             var env = await WebHudEnvironment.GetEnvironmentAsync();
-            if (env == null || disposed) return;
-            await XtermWebView.EnsureCoreWebView2Async(env);
-            if (disposed || XtermWebView.CoreWebView2 == null) return;
+            if (env == null || disposed || !IsVisible) return;
 
-            var core = XtermWebView.CoreWebView2;
+            xtermWebView ??= new WebView2 { DefaultBackgroundColor = System.Drawing.Color.Transparent };
+            if (!WebViewContainer.Children.Contains(xtermWebView))
+                WebViewContainer.Children.Add(xtermWebView);
+
+            await xtermWebView.EnsureCoreWebView2Async(env);
+            if (disposed || xtermWebView.CoreWebView2 == null) return;
+
+            var core = xtermWebView.CoreWebView2;
             if (!WebHudEnvironment.ConfigureLocalHudWebView(core, "xterm")) return;
 
             core.WebMessageReceived += OnTerminalMessage;
-            XtermWebView.Source = new Uri($"https://{WebHudEnvironment.VirtualHost}/xterm/index.html");
+            xtermWebView.Source = new Uri($"https://{WebHudEnvironment.VirtualHost}/xterm/index.html");
         }
         catch
         {
@@ -111,7 +119,7 @@ public partial class XtermHostControl : UserControl
             if (type == "ready" && !webViewReady)
             {
                 webViewReady = true;
-                XtermWebView.Visibility = Visibility.Visible;
+                WebViewContainer.Visibility = Visibility.Visible;
                 FallbackConsole.Visibility = Visibility.Collapsed;
                 FallbackInputBar.Visibility = Visibility.Collapsed;
                 if (fallbackBuffer.Length > 0)
@@ -159,10 +167,10 @@ public partial class XtermHostControl : UserControl
 
     private void PostJson(object payload)
     {
-        if (disposed || XtermWebView.CoreWebView2 == null) return;
+        if (disposed || xtermWebView?.CoreWebView2 == null) return;
         try
         {
-            XtermWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
+            xtermWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
         }
         catch
         {
@@ -175,9 +183,9 @@ public partial class XtermHostControl : UserControl
         disposed = true;
         try
         {
-            if (XtermWebView.CoreWebView2 != null)
-                XtermWebView.CoreWebView2.WebMessageReceived -= OnTerminalMessage;
-            XtermWebView.Dispose();
+            if (xtermWebView?.CoreWebView2 != null)
+                xtermWebView.CoreWebView2.WebMessageReceived -= OnTerminalMessage;
+            xtermWebView?.Dispose();
         }
         catch
         {

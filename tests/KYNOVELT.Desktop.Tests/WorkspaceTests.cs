@@ -618,13 +618,14 @@ public partial class WorkspaceTests(ITestOutputHelper output)
         await WaitForReview(vm);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         window.UpdateLayout();
-        var inspector = Assert.IsType<InspectorView>(window.FindName("Inspector"));
-        var deny = Assert.IsType<Button>(inspector.FindName("DenyButton"));
+        var chatPanel = Assert.IsType<ChatView>(window.FindName("ChatPanel"));
+        var approvalCard = Assert.IsType<Border>(chatPanel.FindName("InlineApprovalCard"));
+        var deny = Assert.IsType<Button>(chatPanel.FindName("DenyButton"));
         try
         {
+            Assert.True(approvalCard.IsVisible);
             Assert.True(deny.IsVisible);
             Assert.True(deny.ActualWidth >= 40);
-            Assert.InRange(inspector.ActualWidth, 212, 214); // Device-pixel rounding at fractional DPI.
             var pending = Assert.IsType<ApprovalRequest>(deny.Tag);
             Assert.Same(vm.Pending, pending);
             if (Environment.GetEnvironmentVariable("KYNOVELT_TEST_CAPTURE") == "1")

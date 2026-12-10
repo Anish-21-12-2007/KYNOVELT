@@ -30,7 +30,6 @@ internal sealed partial class WorkspaceViewModel
     private bool allowBrowserAutomation;
     private bool allowDeveloperToolchain;
     private bool allowBlender;
-    private bool? workbenchOverrideOnSpacious;
     private bool voiceConversationEnabled;
     private bool autoSpeakReplies;
     private string selectedVoiceSpeaker = "";
@@ -48,8 +47,10 @@ internal sealed partial class WorkspaceViewModel
 
     private SystemMetricsSnapshot metrics = new(0, 0, 0, "0 / 0 GB", 0, "Integrated Display Adapter", 0, "Disk N/A", "0.0 KB/s", "AC", DateTimeOffset.UtcNow);
     private HudPerformanceProfile performanceProfile = HudPerformanceProfile.Balanced;
-    private bool showWorkbench = true;
+    private bool showWorkbench = false;
+    private bool isSidebarOpen = true;
     private int selectedWorkbenchTab;
+    private int settingsTabIndex;
     private bool showNotificationsDrawer;
     private string logFilter = "All";
     private string browserUrlInput = "about:blank";
@@ -94,6 +95,12 @@ internal sealed partial class WorkspaceViewModel
     public Command MemoryPage { get; private set; } = null!;
     public Command SystemMonitorPage { get; private set; } = null!;
     public Command ToggleWorkbenchCommand { get; private set; } = null!;
+    public Command ToggleSidebarCommand { get; private set; } = null!;
+    public Command OpenWorkbenchFilesCommand { get; private set; } = null!;
+    public Command OpenWorkbenchDiffCommand { get; private set; } = null!;
+    public Command OpenWorkbenchTerminalCommand { get; private set; } = null!;
+    public Command OpenWorkbenchPreviewCommand { get; private set; } = null!;
+    public Command OpenWorkbenchActivityCommand { get; private set; } = null!;
     public Command ToggleNotificationsCommand { get; private set; } = null!;
     public Command ClearNotificationsCommand { get; private set; } = null!;
     public Command ToggleVoiceModeCommand { get; private set; } = null!;
@@ -139,7 +146,17 @@ internal sealed partial class WorkspaceViewModel
     public bool InSystemMonitor => page == "System monitor";
     public bool InApplicationSection => InProjects || InEditor || InWorkspaces || InTerminal;
     public bool IsSpaciousPage => InComputerUse || InProjects || InEditor || InWorkspaces || InTerminal || InSettings;
-    public bool IsWorkbenchOpen => showWorkbench && (!IsSpaciousPage || workbenchOverrideOnSpacious == true);
+    public bool IsWorkbenchOpen => showWorkbench;
+    public bool IsSidebarOpen { get => isSidebarOpen; set => Set(ref isSidebarOpen, value); }
+    public int SettingsTabIndex { get => settingsTabIndex; set => Set(ref settingsTabIndex, Math.Clamp(value, 0, 4)); }
+    public bool HasConnectedModel => profile?.Connection != null && profile.Connection is not ChatGptConnection { CanGenerate: false };
+    public string HeaderModelLabel => profile is { } p
+        ? (p.Connection is ChatGptConnection { CanGenerate: false }
+            ? $"{p.Config.Model} · Reconnect"
+            : $"{p.Config.Model} · Connected")
+        : "Connect AI";
+    public string HeaderTitle => InChat ? SelectedThread.Title : Page;
+    public bool IsTaskRunningOrReview => busy || CanReview;
 
     public string StreamingReplyText
     {
@@ -152,10 +169,15 @@ internal sealed partial class WorkspaceViewModel
                 Changed(nameof(HasBarReply));
                 Changed(nameof(BarDisplayReply));
                 Changed(nameof(VoiceDisplayReply));
+                Changed(nameof(HasVoiceReply));
+                Changed(nameof(HasVoiceContent));
             }
         }
     }
     public bool IsStreamingReply => !string.IsNullOrEmpty(streamingReplyText);
+    public bool HasVoiceTranscript => !string.IsNullOrWhiteSpace(liveTranscription);
+    public bool HasVoiceReply => !string.IsNullOrWhiteSpace(VoiceDisplayReply);
+    public bool HasVoiceContent => HasVoiceTranscript || HasVoiceReply || IsStreamingReply;
     public string VoiceDisplayReply
     {
         get
@@ -449,7 +471,7 @@ internal sealed partial class WorkspaceViewModel
     internal SkillStore? SkillStorage => skillStore;
     internal ConPtyManager? PtyManager => conPtyManager;
     public bool HasActivePty => activePtySession is { IsRunning: true };
-    private bool CanUseWorkbenchTerminal => ShowWorkbench && SelectedWorkbenchTab == 0 && ForegroundGraphics && !closing && !stopped;
+    private bool CanUseWorkbenchTerminal => ForegroundGraphics && !closing && !stopped;
     public bool CanStartPtyShell => CanUseWorkbenchTerminal && !HasActivePty;
     public bool CanSendPtyInput => CanUseWorkbenchTerminal && HasActivePty;
     public string InteractiveShellStatus => HasActivePty ? "PowerShell session open" : "Shell closed";
@@ -509,7 +531,6 @@ internal sealed partial class WorkspaceViewModel
         {
             if (Set(ref showWorkbench, value))
             {
-                if (value && IsSpaciousPage) workbenchOverrideOnSpacious = true;
                 Changed(nameof(IsWorkbenchOpen));
                 NotifyInteractiveShell();
             }
@@ -518,16 +539,6 @@ internal sealed partial class WorkspaceViewModel
 
     private void ToggleWorkbenchVisibility()
     {
-        if (IsSpaciousPage)
-        {
-            bool next = !IsWorkbenchOpen;
-            workbenchOverrideOnSpacious = next;
-            if (next && !showWorkbench) showWorkbench = true;
-            Changed(nameof(ShowWorkbench));
-            Changed(nameof(IsWorkbenchOpen));
-            NotifyInteractiveShell();
-            return;
-        }
         ShowWorkbench = !ShowWorkbench;
     }
 
@@ -811,10 +822,26 @@ internal sealed partial class WorkspaceViewModel
         private set
         {
             if (Set(ref liveTranscription, value))
+            {
+                Changed(nameof(HasVoiceTranscript));
+                Changed(nameof(HasVoiceContent));
                 System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+            }
         }
     }
-    public string SpokenResponse { get => spokenResponse; set => Set(ref spokenResponse, value ?? ""); }
+    public string SpokenResponse
+    {
+        get => spokenResponse;
+        set
+        {
+            if (Set(ref spokenResponse, value ?? ""))
+            {
+                Changed(nameof(VoiceDisplayReply));
+                Changed(nameof(HasVoiceReply));
+                Changed(nameof(HasVoiceContent));
+            }
+        }
+    }
     public string[] VoiceEngineChoices { get; } = ["Windows SAPI", "Kokoro-82M (ONNX CPU)"];
     public string SelectedVoiceEngine
     {
@@ -906,6 +933,12 @@ internal sealed partial class WorkspaceViewModel
         MemoryPage = new(() => Navigate("Memory"), () => Editable);
         SystemMonitorPage = new(() => Navigate("System monitor"), () => Editable);
         ToggleWorkbenchCommand = new(ToggleWorkbenchVisibility);
+        ToggleSidebarCommand = new(() => IsSidebarOpen = !IsSidebarOpen);
+        OpenWorkbenchFilesCommand = new(() => { SelectedWorkbenchTab = 0; ShowWorkbench = true; });
+        OpenWorkbenchDiffCommand = new(() => { SelectedWorkbenchTab = 1; ShowWorkbench = true; });
+        OpenWorkbenchTerminalCommand = new(() => { SelectedWorkbenchTab = 2; ShowWorkbench = true; });
+        OpenWorkbenchPreviewCommand = new(() => { SelectedWorkbenchTab = 3; ShowWorkbench = true; });
+        OpenWorkbenchActivityCommand = new(() => { SelectedWorkbenchTab = 4; ShowWorkbench = true; });
         ToggleNotificationsCommand = new(() => ShowNotificationsDrawer = !ShowNotificationsDrawer);
         ClearNotificationsCommand = new(() =>
         {
@@ -971,9 +1004,8 @@ internal sealed partial class WorkspaceViewModel
         AddHudNotification("System Online", "KYNOVELT HUD initialized with Ask Me security policy.", HudSeverity.Success);
         AppendHudLog("System", "INFO", "KYNOVELT HUD initialized.");
 
-        SampleSystemMetrics();
         diagnosticsTimer = new DispatcherTimer(performanceController.Budget.MetricsPollInterval, DispatcherPriority.Background, (_, _) => SampleSystemMetrics(), ui);
-        diagnosticsTimer.Start();
+        diagnosticsTimer.Stop();
         hudInitialized = true;
     }
 
@@ -1515,9 +1547,25 @@ internal sealed partial class WorkspaceViewModel
         Changed(nameof(InAgents));
         Changed(nameof(InMemory));
         Changed(nameof(InSystemMonitor));
+        if (diagnosticsTimer != null)
+        {
+            if (InSystemMonitor && !closing)
+            {
+                SampleSystemMetrics();
+                if (!diagnosticsTimer.IsEnabled) diagnosticsTimer.Start();
+            }
+            else if (diagnosticsTimer.IsEnabled)
+            {
+                diagnosticsTimer.Stop();
+            }
+        }
         Changed(nameof(InApplicationSection));
         Changed(nameof(IsSpaciousPage));
         Changed(nameof(IsWorkbenchOpen));
+        Changed(nameof(HeaderModelLabel));
+        Changed(nameof(HasConnectedModel));
+        Changed(nameof(HeaderTitle));
+        Changed(nameof(IsTaskRunningOrReview));
         Changed(nameof(SystemHeaderStatus));
         Changed(nameof(AiCoreState));
         Changed(nameof(AiCoreStateLabel));
@@ -1530,6 +1578,8 @@ internal sealed partial class WorkspaceViewModel
         Changed(nameof(HasBarReply));
         Changed(nameof(BarDisplayReply));
         Changed(nameof(VoiceDisplayReply));
+        Changed(nameof(HasVoiceReply));
+        Changed(nameof(HasVoiceContent));
         Changed(nameof(CanConfigureVoice));
         if (voiceConversationEnabled && !VoiceConversationMatchesSelection()) ClearVoiceConversationConsent();
         Changed(nameof(CanEnableVoiceConversation));
