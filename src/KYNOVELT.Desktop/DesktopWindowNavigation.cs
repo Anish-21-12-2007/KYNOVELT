@@ -38,11 +38,20 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
     private IReadOnlyList<DesktopCandidate> Discover(CancellationToken token) =>
         DesktopTarget.DiscoverWindows(catalog.Entries, token);
 
-    internal static bool MatchesApplication(ApprovedApplicationEntry app, DesktopCandidate candidate) =>
-        app.Kind == ApplicationKind.Packaged
-            ? string.Equals(candidate.AppUserModelId, app.AppUserModelId, StringComparison.OrdinalIgnoreCase) &&
-                candidate.AppUserModelId.Length != 0
-            : string.Equals(candidate.Image, app.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+    internal static bool MatchesApplication(ApprovedApplicationEntry app, DesktopCandidate candidate)
+    {
+        if (app.Kind != ApplicationKind.Packaged)
+            return string.Equals(candidate.Image, app.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        if (candidate.AppUserModelId.Length != 0)
+            return string.Equals(candidate.AppUserModelId, app.AppUserModelId, StringComparison.OrdinalIgnoreCase);
+        return candidate.PackageFamily.Length != 0 &&
+            string.Equals(candidate.PackageFamily, DesktopTarget.PackageFamilyFromAumid(app.AppUserModelId), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsLaunchWindow(ApprovedApplicationEntry app, DesktopCandidate candidate,
+        int? activationPid, bool foreground, IReadOnlyList<DesktopCandidate> previous) =>
+        MatchesApplication(app, candidate) &&
+        (candidate.Pid == activationPid || foreground || !previous.Any(window => SameInstance(window, candidate)));
 
     internal DesktopTarget? TryFollowForeground(DesktopTarget source, CancellationToken token)
     {
@@ -64,7 +73,7 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
     internal static bool SameInstance(DesktopCandidate first, DesktopCandidate second) =>
         first.Handle == second.Handle && first.Pid == second.Pid && first.Started == second.Started &&
         first.Image == second.Image && first.WindowClass == second.WindowClass && first.AppUserModelId == second.AppUserModelId &&
-        first.HostPid == second.HostPid && first.ContentHandle == second.ContentHandle;
+        first.HostPid == second.HostPid && first.ContentHandle == second.ContentHandle && first.PackageFamily == second.PackageFamily;
 
     public async Task<ToolResult> LaunchAsync(ActionDetails details, ApprovedApplicationEntry app,
         Func<CancellationToken, Task<ApplicationActivation>> activate, CancellationToken cancellation)
@@ -94,34 +103,46 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
                 : await activate(cancellation).ConfigureAwait(false);
             if (activation.Error != null) return Report("Failed", reason: activation.Error);
 
-            var found = await worker.RunAsync(ct =>
+            using var readiness = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            readiness.CancelAfter(TimeSpan.FromSeconds(9));
+            try
             {
-                var timer = Stopwatch.StartNew();
-                do
+                while (true)
                 {
-                    RequireDesktop();
-                    ct.ThrowIfCancellationRequested();
-                    var candidate = Discover(ct).Where(w => MatchesApplication(app, w) &&
-                            (w.Pid == activation.ProcessId ||
-                             w.Application == "Explorer" && !before.Windows.Any(b => SameInstance(b, w))))
-                        .OrderByDescending(DesktopTarget.IsForegroundSurface)
-                        .ThenByDescending(w => w.Pid == activation.ProcessId)
-                        .FirstOrDefault();
-                    if (candidate != null)
+                    var found = await worker.RunAsync(ct =>
                     {
-                        var target = active.BindTarget(candidate, [app with { ApprovedByUser = true }], ct);
-                        try { target.Focus(active.Targets, ct); }
-                        catch (DesktopForegroundRequired) { }
-                        return (Target: target, Focused: target.SampleForeground() != null);
-                    }
-                    ct.WaitHandle.WaitOne(100);
-                } while (timer.Elapsed < TimeSpan.FromSeconds(3));
-                return (Target: (DesktopTarget?)null, Focused: false);
-            }, cancellation).ConfigureAwait(false);
-            return found.Target == null
-                ? Report("Failed", reason: "No eligible visible top-level window matched the reviewed application within the verification timeout.")
-                : Report(found.Focused ? "LaunchedAndFocused" : "LaunchedBackground", found.Target,
-                    found.Focused ? null : "A visible window was verified. Windows did not grant foreground focus.");
+                        RequireDesktop();
+                        var candidates = Discover(ct)
+                            .Select(w => (Window: w, Foreground: DesktopTarget.IsForegroundSurface(w)))
+                            .Where(w => IsLaunchWindow(app, w.Window, activation.ProcessId, w.Foreground, before.Windows))
+                            .OrderByDescending(w => w.Foreground)
+                            .ThenByDescending(w => w.Window.Pid == activation.ProcessId);
+                        foreach (var candidate in candidates)
+                        {
+                            try
+                            {
+                                var target = active.BindTarget(candidate.Window, [app with { ApprovedByUser = true }], ct);
+                                try { target.Focus(active.Targets, ct); }
+                                catch (DesktopForegroundRequired) { }
+                                return (Target: target, Focused: target.SampleForeground() != null);
+                            }
+                            catch (RejectedRequest) when (!active.IsRevoked)
+                            {
+                                // The candidate may be a splash window or may have changed during enrollment.
+                            }
+                        }
+                        return (Target: (DesktopTarget?)null, Focused: false);
+                    }, readiness.Token).ConfigureAwait(false);
+                    if (found.Target != null)
+                        return Report(found.Focused ? "LaunchedAndFocused" : "LaunchedBackground", found.Target,
+                            found.Focused ? null : "A visible window was verified. Use desktop_focus_window if input requires foreground focus.");
+                    await Task.Delay(150, readiness.Token).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && readiness.IsCancellationRequested)
+            {
+                return Report("Failed", reason: "No eligible visible top-level window matched the reviewed application within the verification timeout.");
+            }
         }
         catch (Exception ex) when (ex is RejectedRequest or Win32Exception or COMException or IOException or
             UnauthorizedAccessException or InvalidOperationException or TimeoutException)
@@ -144,9 +165,10 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
             string? title = identity?.Title is { } t && !Sensitive(t) ? t : null;
             int? pid = identity?.Pid ?? activation?.ProcessId;
             long? hwnd = identity?.Handle.ToInt64();
+            string? displayName = Sensitive(app.DisplayName) ? null : app.DisplayName;
             var evidence = new ApplicationLaunchEvidence(details.Target, app.Id, outcome, pid,
-                activation?.TrackedId, title, activation?.InJobObject == true && pid == activation.ProcessId, hwnd, reason);
-            string data = JsonSerializer.Serialize(new { outcome, appId = app.Id, processId = pid, windowHandle = hwnd,
+                activation?.TrackedId, title, activation?.InJobObject == true && pid == activation.ProcessId, hwnd, reason, displayName);
+            string data = JsonSerializer.Serialize(new { outcome, appId = app.Id, application = displayName, processId = pid, windowHandle = hwnd,
                 target = target?.Id, reason = modelReason ?? reason });
             return new(target != null ? ExecutionStatus.Verified : ExecutionStatus.Unverified,
                 reason == null ? outcome : $"{outcome}. {reason}", evidence,
@@ -205,10 +227,20 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
             {
                 return await workerResult(context.Cancellation).ConfigureAwait(false);
             }
-            catch (DesktopForegroundRequired)
+            catch (DesktopForegroundRequired blocked)
             {
-                return new(ExecutionStatus.Unverified, "Windows did not confirm foreground focus.", Failure: FailureKind.Verification);
+                var active = owner.RequireDesktop();
+                var handoff = await active.ResolveForegroundHandoffAsync(blocked, context).ConfigureAwait(false);
+                if (handoff.Failure != FailureKind.DesktopFocusChanged) return handoff;
+                return await owner.RunAsync(_ => VerifiedFocus(blocked.Target), context.Cancellation).ConfigureAwait(false);
             }
+
+            ToolResult VerifiedFocus(DesktopTarget target) =>
+                target.SampleForeground() == null
+                    ? new(ExecutionStatus.Rejected, "Foreground changed again. List windows and re-observe.", Failure: FailureKind.DesktopFocusChanged)
+                    : new(ExecutionStatus.Verified, "Verified the focused window.",
+                        new UiEvidence(details.Target, "Independent foreground HWND check", target.Identity.Pid, schema.Name, "Foreground verified"),
+                        ModelData: JsonSerializer.Serialize(new { target = target.Id, application = target.Identity.Application }));
 
             Task<ToolResult> workerResult(CancellationToken ct) => owner.RunAsync(token =>
             {
@@ -218,7 +250,8 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
                 {
                     owner.listed.Clear();
                     var matching = windows.Where(c => !owner.Sensitive(c.Application) &&
-                        (query == null || c.Application.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+                        (query == null || c.Application.Contains(query, StringComparison.OrdinalIgnoreCase)))
+                        .OrderByDescending(DesktopTarget.IsForegroundSurface).ToArray();
                     var items = matching.Skip(offset).Take(20).Select(c =>
                     {
                         string alias = Guid.NewGuid().ToString("N")[..16];
@@ -244,11 +277,7 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
                 var focusSources = origin == null ? active.Targets : [.. active.Targets, origin];
                 if (active.IsRevoked) throw new RejectedRequest("Desktop access was revoked.");
                 target.Focus(focusSources, token);
-                if (target.SampleForeground() == null)
-                    return new(ExecutionStatus.Unverified, "Windows did not confirm foreground focus.", Failure: FailureKind.Verification);
-                return new(ExecutionStatus.Verified, "Verified the focused window.",
-                    new UiEvidence(details.Target, "Independent foreground HWND check", current.Pid, schema.Name, "Foreground verified"),
-                    ModelData: JsonSerializer.Serialize(new { target = target.Id, application = current.Application }));
+                return VerifiedFocus(target);
             }, ct);
         }
     }

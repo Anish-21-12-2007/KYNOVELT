@@ -65,7 +65,7 @@ Session credentials bind to a reference, provider identity, destination, protoco
 
 See [permission behavior](PERMISSIONS.md), the [threat model](THREAT_MODEL.md) and the [project verification record](PROJECT_STATE.md).
 
-Saved profiles, active selection, theme, conversations and final outcome summaries live in a per-user local snapshot. Profile authorization and credential changes remain trusted desktop operations. Each objective can send its own native continuation and tool feedback. The user can opt in to sending recent conversational context to the active profile. Startup restores preferences with Ask Me and no pending work. [Local storage and provider decision](decisions/0004-local-storage-and-providers.md)
+Saved profiles, active selection, theme, conversations and final outcome summaries live in a per-user local snapshot. Profile authorization and credential changes remain trusted desktop operations. Each objective can send its own native continuation and tool feedback. Chat, Work and provider-backed Voice turns send bounded recent turns and verified app summaries from the active conversation to the selected profile by default. Settings offers a persistent opt-out. Startup restores preferences with Ask Me and no pending work. [Local storage and provider decision](decisions/0004-local-storage-and-providers.md)
 
 ## ChatGPT plan boundary
 

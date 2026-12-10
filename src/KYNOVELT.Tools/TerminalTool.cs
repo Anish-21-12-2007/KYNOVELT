@@ -866,8 +866,8 @@ public sealed class TerminalTool : ITool
             {
                 if (app.Kind == ApplicationKind.Packaged)
                 {
-                    int? pid = await WindowsAppDiscovery.ActivatePackageAsync(app.AppUserModelId!, ct).ConfigureAwait(false);
-                    return new(pid, null, false, pid == null ? "Windows did not return a live process with the reviewed AUMID." : null);
+                    int? pid = WindowsAppDiscovery.RequestPackageLaunch(app.AppUserModelId!, ct);
+                    return new(pid, null, false, null);
                 }
                 // The dispatcher has authorized the exact launch plan. Keep the legacy service check intact.
                 var started = await service.LaunchApplicationAsync(app with { ApprovedByUser = true }, plan.ExtraArguments,

@@ -15,7 +15,7 @@ public sealed record SavedProfile(Guid Id, string DisplayName, ProviderKind Kind
     public SavedProfile WithoutCredential() =>
         this with { Remember = false, Config = Config with { Credential = new(Guid.NewGuid()) } };
 }
-public sealed record SavedMessage(string Author, string Text, string Time, KYNOVELT.Core.ConversationRole? ContextRole = null);
+public sealed record SavedMessage(string Author, string Text, string Time, KYNOVELT.Core.ConversationRole? ContextRole = null, string? ContextSummary = null);
 public sealed record SavedAction(Guid Id, string Name, string State, string Target, string Detail, string Evidence, DateTimeOffset At);
 public sealed record SavedRun(Guid Id, string Title, string Model, string State, string Time, string? Summary = null,
     DateTimeOffset? Started = null, DateTimeOffset? Finished = null, SavedAction[]? Actions = null, KYNOVELT.Core.ObjectiveState? ObjectiveStatus = null);
@@ -55,7 +55,8 @@ public sealed record ApplicationSettings(
     bool? DesktopComputerUsePreference = null,
     bool VoiceDraftOnly = false,
     bool? VoiceAutoSpeakPreference = null,
-    string RecognitionLanguage = "en")
+    string RecognitionLanguage = "en",
+    bool SendRecentChatContext = true)
 {
     public static ApplicationSettings Default { get; } = new();
 }
@@ -346,7 +347,7 @@ public sealed class LocalStore : IDisposable
         }
         foreach (var thread in state.Conversations)
         {
-            if (thread.Title is null || thread.Messages.Any(m => m.Author is null || m.Text is null || m.Time is null) ||
+            if (thread.Title is null || thread.Messages.Any(m => m.Author is null || m.Text is null || m.Time is null || m.ContextSummary is { Length: > 1024 }) ||
                 thread.Runs.Any(r => r.Title is null || r.Model is null || r.State is null || r.Time is null ||
                     (r.Actions is { Length: > 100 }) || (r.Actions?.Any(a =>
                         a.Name is null || a.State is null || a.Target is null || a.Detail is null || a.Evidence is null) ?? false)))

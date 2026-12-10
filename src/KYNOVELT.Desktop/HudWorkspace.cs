@@ -709,7 +709,7 @@ internal sealed partial class WorkspaceViewModel
     public string VoiceConversationDestination => VoiceDraftOnly
         ? "Voice transcripts stay in the draft."
         : profile?.Connection is IAgentProvider and not ChatGptConnection { CanGenerate: false }
-            ? $"Start Listening sends transcripts to {MemoryToolDestination(profile)}."
+            ? $"Start Listening sends transcripts{(IncludeContext ? " with recent turns from this conversation" : "")} to {MemoryToolDestination(profile)}."
             : "Connect a model for hands-free conversation.";
 
     public bool VoiceDraftOnly

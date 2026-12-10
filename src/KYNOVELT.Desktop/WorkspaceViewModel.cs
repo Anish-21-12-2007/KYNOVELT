@@ -119,14 +119,15 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     public bool CanConfigureContext => Editable && !graphicalIntent && !calculatorIntent && !visionIntent && profile?.Connection is IAgentProvider;
     public bool IncludeContext
     {
-        get => !graphicalIntent && !calculatorIntent && !visionIntent && profile != null && thread.ContextProfile == profile.Config.Credential.Id;
+        get => behavior.SendRecentChatContext;
         set
         {
-            if (CanConfigureContext && profile != null && IncludeContext != value)
-            {
-                thread.ContextProfile = value ? profile.Config.Credential.Id : null;
-                Changed();
-            }
+            if (!Editable || value == behavior.SendRecentChatContext) return;
+            var previous = behavior;
+            behavior = behavior with { SendRecentChatContext = value };
+            if (!WriteLocal(Snapshot())) behavior = previous;
+            Changed();
+            Changed(nameof(VoiceConversationDestination));
         }
     }
     public bool ShowChatGptBar => HasChatGptAccount || UsingChatGpt || IsSigningInChatGpt;
@@ -741,15 +742,19 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 if (scope != null) RecordSessionProjectAction(scope.Root, action);
             }
             bool normalChat = imageReview == null && outcome.Status == ExecutionStatus.ConversationalReply;
+            bool showModelReply = imageReview == null && !string.IsNullOrWhiteSpace(outcome.ModelReply) &&
+                (normalChat || !work || assessment.State == ObjectiveState.Completed);
+            bool rememberTurn = !isVision && (normalChat || outcome.Actions.Count != 0);
+            string? recap = rememberTurn && !normalChat ? DesktopActionRecap(outcome, assessment, verified) : null;
+            if (rememberTurn)
+                thread.Messages[userMessage] = thread.Messages[userMessage] with { ContextRole = ConversationRole.User };
             if (work && normalChat) run.Detail = "Model reply received. No local action was verified.";
             if (!normalChat)
             {
-                bool recap = work && !isVision && outcome.Actions.Count != 0;
-                if (recap) thread.Messages[userMessage] = thread.Messages[userMessage] with { ContextRole = ConversationRole.User };
                 thread.Messages.Add(new("Execution · " + run.DisplayState, run.Detail)
                 {
-                    ContextRole = recap ? ConversationRole.Assistant : null,
-                    ContextSummary = recap ? $"{assessment.State}. Actions independently verified: {verified} of {outcome.Actions.Count}." : null
+                    ContextRole = rememberTurn && !showModelReply ? ConversationRole.Assistant : null,
+                    ContextSummary = !showModelReply ? recap : null
                 });
             }
             if (imageReview != null)
@@ -760,12 +765,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     ? $"{run.DisplayState}. Delivery of the latest approved screenshot is unconfirmed. Responses received: {responded}."
                     : responded > 0 ? $"{run.DisplayState}. Visual responses received: {responded}." : $"{run.DisplayState}. No screenshot sent.";
             }
-            else if (!string.IsNullOrWhiteSpace(outcome.ModelReply) &&
-                (normalChat || !work || assessment.State == ObjectiveState.Completed))
+            else if (showModelReply)
             {
-                if (normalChat) thread.Messages[userMessage] = thread.Messages[userMessage] with { ContextRole = ConversationRole.User };
-                thread.Messages.Add(new(selected.Config.ProviderId + " · model", outcome.ModelReply)
-                    { ContextRole = normalChat ? ConversationRole.Assistant : null });
+                thread.Messages.Add(new(selected.Config.ProviderId + " · model", outcome.ModelReply!)
+                    { ContextRole = rememberTurn ? ConversationRole.Assistant : null, ContextSummary = recap });
                 if (normalChat && work) thread.Messages.Add(new("Execution", run.Detail));
             }
             else if (!normalChat && outcome.Actions.Count != 0)
@@ -936,7 +939,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         }
         else if (result.Evidence is ApplicationLaunchEvidence alaunch)
         {
-            step.Target = alaunch.Target;
+            step.Target = alaunch.DisplayName ?? alaunch.Target;
             step.Evidence = $"{alaunch.Method}\nApp {alaunch.AppId}" +
                 (alaunch.ProcessId is { } pid ? $" · PID {pid}" : "") +
                 (alaunch.WindowHandle is { } hwnd ? $" · HWND 0x{hwnd:X}" : "") +
@@ -1015,19 +1018,51 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         }
     }
 
-    private static ConversationMessage[] ConversationHistory(ThreadItem source)
+    private string DesktopActionRecap(AgentOutcome outcome, ObjectiveAssessment assessment, int verified)
     {
-        var messages = source.Messages;
+        var apps = outcome.Actions
+            .Where(action => action.Result.Status == ExecutionStatus.Verified)
+            .Select(action => action.Result.Evidence switch
+            {
+                ApplicationLaunchEvidence { WindowHandle: not null } launch => (Verb: "Opened", Name: launch.DisplayName ?? ""),
+                UiEvidence ui when action.Name == "desktop.focus_window" => (Verb: "Focused", Name: ui.Control),
+                _ => (Verb: "", Name: "")
+            })
+            .Where(app => app.Name is { Length: > 0 and <= 90 } && !app.Name.Any(char.IsControl) &&
+                !ContainsSessionSecret(app.Name) && !EntryContent.LooksSecret(app.Name))
+            .Distinct().Take(5)
+            .Select(app => $"{app.Verb} {app.Name}.");
+        return string.Join(" ", apps.Append($"{assessment.State}. Actions independently verified: {verified} of {outcome.Actions.Count}."));
+    }
+
+    private ConversationMessage[] ConversationHistory(ThreadItem source)
+    {
         var history = new List<ConversationMessage>();
-        for (int i = Math.Max(0, messages.Count - 40); i + 1 < messages.Count; i++)
+        Message? prompt = null;
+        foreach (var message in source.Messages.TakeLast(40))
         {
-            if (messages[i].ContextRole != ConversationRole.User || messages[i + 1].ContextRole != ConversationRole.Assistant)
+            if (message.IsUser)
+            {
+                prompt = message.ContextRole == ConversationRole.User ? message : null;
                 continue;
-            history.Add(new(ConversationRole.User, messages[i].Text));
-            var answer = messages[++i];
-            history.Add(new(ConversationRole.Assistant, answer.ContextSummary ?? answer.Text));
+            }
+            if (prompt == null || message.ContextRole != ConversationRole.Assistant) continue;
+
+            string answer = message.ContextSummary is { } recap
+                ? message.IsModel ? $"{BoundReply(message.Text)}\n{recap}" : recap
+                : BoundReply(message.Text);
+            if (!ContainsSessionSecret(prompt.Text) && !EntryContent.LooksSecret(prompt.Text) &&
+                !ContainsSessionSecret(answer) && !EntryContent.LooksSecret(answer) &&
+                (!message.IsModel || !ContainsSessionSecret(message.Text) && !EntryContent.LooksSecret(message.Text)))
+            {
+                history.Add(new(ConversationRole.User, prompt.Text));
+                history.Add(new(ConversationRole.Assistant, answer));
+            }
+            prompt = null;
         }
-        return history.ToArray();
+        return history.TakeLast(16).ToArray();
+
+        static string BoundReply(string text) => text.Length <= 4000 ? text : text[..4000];
     }
 
     private ThreadItem? activeRunThread;

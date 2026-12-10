@@ -168,7 +168,7 @@ public partial class WorkspaceTests
             await using var restored = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, store.Open());
             Assert.Equal("Ask Me", restored.ModeLabel);
             Assert.False(restored.Busy);
-            Assert.False(restored.IncludeContext);
+            Assert.True(restored.IncludeContext);
             Assert.Null(restored.Pending);
             var summary = Assert.Single(restored.Runs);
             Assert.Equal(final, summary.State);
@@ -339,25 +339,36 @@ public partial class WorkspaceTests
     });
 
     [Fact]
-    public Task ContextOptInSendsOnlyCompletedTextPairsFromTheCurrentConversation() => OnDesktop(async () =>
+    public Task AgentWorkspaceDefaultContextSendsCompletedPairsAndPersistsOptOut() => OnDesktop(async () =>
     {
+        using var storage = new LocalStoreTests.Fixture();
         var history = new List<ConversationMessage[]>();
-        await using var vm = AgentDesktop(new AgentFixture((request, _) =>
+        var provider = new AgentFixture((request, _) =>
         {
             history.Add(request.History.ToArray());
             return Task.FromResult(new AgentReply("hello " + request.Objective, []));
-        }));
-        vm.Input = "first";
-        await vm.SubmitAsync();
-        vm.IncludeContext = true;
-        vm.Input = "second";
-        await vm.SubmitAsync();
-        vm.NewThread();
-        vm.Input = "third";
-        await vm.SubmitAsync();
-        Assert.Empty(history[0]);
-        Assert.Equal(new[] { "first", "hello first" }, history[1].Select(m => m.Text));
-        Assert.Empty(history[2]);
+        });
+        await using (var vm = AgentDesktop(provider, storage.Open()))
+        {
+            Assert.True(vm.IncludeContext);
+            vm.Input = "first";
+            await vm.SubmitAsync();
+
+            vm.Input = "second";
+            await vm.SubmitAsync();
+            vm.NewThread();
+            vm.Input = "third";
+            await vm.SubmitAsync();
+            Assert.Empty(history[0]);
+            Assert.Equal(new[] { "first", "hello first" }, history[1].Select(m => m.Text));
+            Assert.Empty(history[2]);
+            vm.IncludeContext = false;
+            vm.Input = "fourth";
+            await vm.SubmitAsync();
+            Assert.Empty(history[3]);
+        }
+        await using var restored = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, storage.Open());
+        Assert.False(restored.IncludeContext);
     });
 
     [Fact]

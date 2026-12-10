@@ -27,8 +27,10 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
             "ambiguous_app: use the exact catalog ID if the user's intended app is clear; otherwise ask which app they meant",
         { Evidence: ApplicationLookupEvidence } =>
             "app_not_found: use application_list to check alternate installed app names",
-        { Status: ExecutionStatus.Unverified } => "uncertain: inspect effects before retrying",
+        { Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } } =>
+            "launch_unverified: use desktop_list_windows to check for the app before issuing any more launch proposals",
         { Failure: FailureKind.DesktopFocusChanged } => "desktop_focus_changed: discard prior window and screen references, obtain a fresh observation and submit a new proposal",
+        { Status: ExecutionStatus.Unverified } => "uncertain: inspect effects before retrying",
         { Failure: FailureKind.Validation } => "invalid_request: reobserve and correct arguments",
         { Failure: FailureKind.Execution } => "operation_failed: inspect the current target",
         { Failure: FailureKind.Capability } => "unavailable: report this requirement",
@@ -363,13 +365,15 @@ public sealed partial class ExecutionTask
 
                     bool scrollBoundary = call.Name == "pointer.act" && result.Status == ExecutionStatus.Unverified &&
                         result.PointerEffect is { Delivery: PointerDelivery.Submitted, Outcome: PointerEffectOutcome.Boundary };
-                    if (!scrollBoundary && result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
+                    bool rediscoverAfterLaunch = call.Name == "application.launch" && names.ContainsKey("desktop.list_windows") &&
+                        result is { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } };
+                    if (!scrollBoundary && !rediscoverAfterLaunch && result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
                         return End(result.Status, result.Message, result.Failure);
                     if (token.IsCancellationRequested) return Stopped();
                     if (result.Status != ExecutionStatus.Verified && ++failures >= limits.MaxFailures)
                         return Exhausted("Failure budget reached. KYNOVELT stopped further actions.");
-                    if (scrollBoundary) reobserveDesktop = FailureKind.Validation;
-                    if (scrollBoundary || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
+                    if (scrollBoundary || rediscoverAfterLaunch) reobserveDesktop = FailureKind.Validation;
+                    if (scrollBoundary || rediscoverAfterLaunch || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
                     names.TryGetValue(call.Name, out var callSchema);
                     feedback.Add(ToolFeedback.From(result, callSchema));
                 }

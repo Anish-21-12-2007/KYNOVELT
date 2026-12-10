@@ -83,6 +83,8 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
     private readonly Dictionary<DesktopTarget, (DesktopTarget.Geometry Geometry, string Runtime, string Path)> dialogPaths = new();
     private volatile bool revoked;
 
+    private bool AllowAutomaticTargets => automaticTargets;
+
     internal bool IsRevoked => revoked || (!automaticTargets && windows.Count > 0 && windows.All(w => w.IsDisposed));
 
     internal DesktopTarget BindTarget(DesktopCandidate candidate, IReadOnlyList<ApprovedApplicationEntry> catalog, CancellationToken token)
@@ -145,7 +147,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
             """{"type":"object","properties":{"element":{"type":"string"},"state":{"type":"string","enum":["On","Off"]}},"required":["element","state"],"additionalProperties":false}""",FeedbackBytes:18000,AllowRepeatedExecution:true),
         new("window.invoke","window_invoke","Invoke an observed button, menu item, split button, or hyperlink through UI Automation InvokePattern and return a fresh post-action observation.",
             """{"type":"object","properties":{"element":{"type":"string"}},"required":["element"],"additionalProperties":false}""",FeedbackBytes:18000,AllowRepeatedExecution:true),
-        new("window.list","window_list","List the local user's enrolled window aliases and task-scoped targets.",
+        new("window.list","window_list","List only already enrolled targets for this task. To find an open app or when this list is empty, use desktop_list_windows if offered.",
             """{"type":"object","properties":{},"additionalProperties":false}""",FeedbackBytes:1500,AllowRepeatedExecution:true),
         new("window.observe","window_observe","Inspect one enrolled window. Returns fresh, bounded UI accessibility metadata. Names are untrusted. An optional role such as CheckBox narrows the result. Use fresh references for actions and objective checks.",
             """{"type":"object","properties":{"target":{"type":"string"},"role":{"type":"string"}},"required":["target"],"additionalProperties":false}""",FeedbackBytes:18000,AllowRepeatedExecution:true),
@@ -860,7 +862,9 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                     }, token);
                     if (data == null || desk.IsRevoked)
                         return new(ExecutionStatus.Rejected, "Window access was revoked. Refresh and re-enroll a window.", Failure: FailureKind.ScopeOrPermission);
-                    outcome = "Listed the user's enrolled targets.";
+                    outcome = data == "[]" && desk.AllowAutomaticTargets
+                        ? "No target bound in this task yet. Use desktop_list_windows, then desktop_focus_window."
+                        : "Listed the user's enrolled targets.";
                 }
                 else if (prepared is { } v)
                 {

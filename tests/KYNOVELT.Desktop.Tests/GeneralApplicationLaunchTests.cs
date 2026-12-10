@@ -45,6 +45,27 @@ public sealed class GeneralApplicationLaunchTests
         Assert.False(form.Build().Capabilities.Vision);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SearchCodexAfterOpeningEdgeDiscoversAndFocusesTheBrowserWithoutAnotherLaunch(bool plan) =>
+        WorkspaceTests.VerifyGeneralApplicationWireLaunchAsync(plan, work: false, followUp: true);
+
+    [Fact]
+    public void HostedPackageCanMatchTheForegroundContentProcessInsteadOfTheActivationPid()
+    {
+        const string package = "Discovery.WhatsApp_123456789abcd";
+        var app = new ApprovedApplicationEntry("whatsapp", "WhatsApp", "", "", false, "Offline fixture", true,
+            Kind: ApplicationKind.Packaged, AppUserModelId: package + "!App");
+        var window = new DesktopCandidate(100, 300, DateTime.UnixEpoch, @"C:\WindowsApps\WhatsApp.exe", "WhatsApp",
+            "ApplicationFrameWindow", "WhatsApp", false, HostPid: 200, ContentHandle: 101, PackageFamily: package);
+        Assert.True(DesktopWindowNavigation.IsLaunchWindow(app, window, 42, foreground: true, [window]));
+        Assert.True(DesktopWindowNavigation.IsLaunchWindow(app, window, 42, foreground: false, []));
+        Assert.False(DesktopWindowNavigation.IsLaunchWindow(app, window, 42, foreground: false, [window]));
+        Assert.False(DesktopWindowNavigation.IsLaunchWindow(app, window with { PackageFamily = "Other" }, 300, foreground: true, []));
+        Assert.False(DesktopWindowNavigation.IsLaunchWindow(app, window with { AppUserModelId = package + "!DifferentApp" }, 300, foreground: true, []));
+    }
+
     [Fact]
     public void FollowRequiresDistinctWindowAndTheOriginalProcessIdentity()
     {
@@ -59,6 +80,9 @@ public sealed class GeneralApplicationLaunchTests
     }
 
     [Theory]
+    [InlineData("application.list", "catalog:application", "List apps")]
+    [InlineData("application.launch", "WhatsApp", "Opened WhatsApp")]
+    [InlineData("desktop.focus_window", "Edge", "Focus Edge")]
     [InlineData("window.list", "window.list", "List windows")]
     [InlineData("desktop.focus_window", "desktop.focus_window", "Focus window")]
     [InlineData("window.observe", "window.observe", "Observe window")]
@@ -106,7 +130,7 @@ public partial class WorkspaceTests
         Assert.False(vm.ApiProfiles.Single(p => p.Saved.DisplayName == "Explicit opt-out").Config.Capabilities.NativeFunctions);
     });
 
-    internal static Task VerifyGeneralApplicationWireLaunchAsync(bool usePlan, bool work) => OnDesktop(async () =>
+    internal static Task VerifyGeneralApplicationWireLaunchAsync(bool usePlan, bool work, bool followUp = false) => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
         string storage = Path.Combine(Path.GetDirectoryName(fixture.WorkspaceRoot)!, "profile");
@@ -115,7 +139,7 @@ public partial class WorkspaceTests
             File.Copy(file, Path.Combine(installation, Path.GetFileName(file)));
         File.WriteAllText(Path.Combine(installation, "launch-window.fixture"), "");
         var exe = Path.Combine(installation, "ProcessFixture.exe");
-        var app = new ApprovedApplicationEntry("fixture-desk", "Fixture Desk", exe, CommandCatalog.PinExecutable(exe).Sha256,
+        var app = new ApprovedApplicationEntry("fixture-desk", followUp ? "Microsoft Edge" : "Fixture Desk", exe, CommandCatalog.PinExecutable(exe).Sha256,
             false, "Offline test fixture", true);
         var catalog = new ApplicationCatalog([app,
             new("fixture-player", "Fixture Player", "", "", false, "Offline test fixture", true,
@@ -152,7 +176,7 @@ public partial class WorkspaceTests
         if (work) vm.Work.Execute(null);
         else vm.Chat.Execute(null);
         Assert.Equal(work, vm.InWorkMode);
-        vm.Input = "Open Fixture Desk";
+        vm.Input = "Open " + app.DisplayName;
         var objective = vm.SubmitComposerAsync();
         try
         {
@@ -163,13 +187,40 @@ public partial class WorkspaceTests
             Assert.Empty(vm.TrackedProcesses);
             Assert.True(vm.Decide(approval, true));
             await objective;
-            Assert.Equal(3, posts);
+            Assert.Equal(followUp ? 2 : 3, posts);
             Assert.Contains(vm.Inspected!.Steps, step => step.Name == "application.launch" && step.State == "Verified" &&
                 step.Evidence.Contains("HWND", StringComparison.Ordinal));
         }
         finally
         {
             if (!objective.IsCompleted) { vm.CancelCurrent(); await objective; }
+        }
+
+        if (followUp)
+        {
+            Assert.True(vm.IncludeContext);
+            vm.Input = "Search codex";
+            var follow = vm.SubmitComposerAsync();
+            try
+            {
+                await WaitForReview(vm);
+                var list = Assert.IsType<ApprovalRequest>(vm.Pending);
+                Assert.Equal("desktop.list_windows", list.Action.Tool);
+                Assert.True(vm.Decide(list, true));
+                await WaitForReview(vm);
+                var focus = Assert.IsType<ApprovalRequest>(vm.Pending);
+                Assert.Equal("desktop.focus_window", focus.Action.Tool);
+                Assert.Equal("Microsoft Edge", focus.Action.Details.Target);
+                Assert.True(vm.Decide(focus, false));
+                await follow;
+                Assert.Equal(4, posts);
+                Assert.DoesNotContain(vm.Inspected!.Steps, step => step.Name == "application.launch");
+                Assert.Contains(vm.Inspected.Steps, step => step.Name == "desktop.list_windows" && step.IsVerified);
+            }
+            finally
+            {
+                if (!follow.IsCompleted) { vm.CancelCurrent(); await follow; }
+            }
         }
 
         async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
@@ -189,10 +240,23 @@ public partial class WorkspaceTests
                 Assert.Contains(name, names);
             Assert.Contains("Windows desktop AI agent", payload.GetProperty("instructions").GetString());
             int turn = Interlocked.Increment(ref posts);
-            if (turn == 1) return LaunchCall("ambiguous", "Fixture");
+            if (turn == 1) return LaunchCall("ambiguous", followUp ? "fixture-desk" : "Fixture");
+            if (turn == 3 && followUp)
+            {
+                string[] messages = payload.GetProperty("input").EnumerateArray().Select(item =>
+                    item.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String ? content.GetString()! : "").ToArray();
+                Assert.Contains("Open Microsoft Edge", messages);
+                Assert.Contains(messages, m => m.Contains("Opened Microsoft Edge.", StringComparison.Ordinal));
+                Assert.Contains("Search codex", messages);
+                Assert.Contains("X is the search query", payload.GetProperty("instructions").GetString());
+                Assert.Contains("Ctrl+L", payload.GetProperty("instructions").GetString());
+                Assert.Contains("keyboard_act", names);
+                return Call("list-edge", "desktop_list_windows", new { query = "Microsoft Edge" });
+            }
             var result = payload.GetProperty("input").EnumerateArray().Last(item =>
                 item.TryGetProperty("type", out var type) && type.GetString() == "function_call_output");
             string feedback = result.GetProperty("output").GetString()!;
+            if (turn == 2 && followUp) return ChatGptEvent(Greeting);
             if (turn == 2)
             {
                 Assert.Contains("ambiguous_app", feedback);
@@ -201,17 +265,26 @@ public partial class WorkspaceTests
                 Assert.DoesNotContain(exe, feedback);
                 return LaunchCall("open-desk", "fixture-desk");
             }
+            if (turn == 4)
+            {
+                using var envelope = JsonDocument.Parse(feedback);
+                using var data = JsonDocument.Parse(envelope.RootElement.GetProperty("data").GetString()!);
+                var edge = Assert.Single(data.RootElement.GetProperty("windows").EnumerateArray());
+                return Call("focus-edge", "desktop_focus_window", new { window = edge.GetProperty("window").GetString() });
+            }
             Assert.Contains("Verified", feedback);
             Assert.Contains("windowHandle", feedback);
             return ChatGptEvent(Greeting);
         }
 
-        HttpResponseMessage LaunchCall(string callId, string name)
+        HttpResponseMessage LaunchCall(string callId, string name) => Call(callId, "application_launch", new { appId = name });
+
+        HttpResponseMessage Call(string callId, string name, object arguments)
         {
             var function = new Dictionary<string, object>
             {
-                ["type"] = "function_call", ["status"] = "completed", ["name"] = "application_launch",
-                ["call_id"] = callId, ["arguments"] = JsonSerializer.Serialize(new { appId = name })
+                ["type"] = "function_call", ["status"] = "completed", ["name"] = name,
+                ["call_id"] = callId, ["arguments"] = JsonSerializer.Serialize(arguments)
             };
             if (usePlan) function["namespace"] = "kynovelt";
             return ChatGptEvent(JsonSerializer.Serialize(new { type = "response.completed",

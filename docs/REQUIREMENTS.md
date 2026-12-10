@@ -56,7 +56,7 @@ Persist named profiles, their selected model and capabilities, active selection,
 
 ## Task 06 bounded objectives
 
-Use one production task to schedule native calls sequentially, return correlated results and request further reasoning until a defined stop condition. Set distinct provider, action, context, output, approval and overall time budgets. Scope and authorization remain host-owned. Plans have informational value and grant no permissions. Show independent evidence and individual outcomes, including partial completion and uncertainty. Offer explicit context sharing for recent ordinary text pairs. Persist completed task summaries while keeping provider continuation data and authorization in memory. [Execution design](decisions/0005-bounded-agent-continuation.md)
+Use one production task to schedule native calls sequentially, return correlated results and request further reasoning until a defined stop condition. Set distinct provider, action, context, output, approval and overall time budgets. Scope and authorization remain host-owned. Plans have informational value and grant no permissions. Show independent evidence and individual outcomes, including partial completion and uncertainty. Default to bounded context sharing for recent completed turns from the active conversation, with a persistent opt-out for Chat, Work and Voice. Persist completed task summaries while keeping provider continuation data and authorization in memory. [Execution design](decisions/0005-bounded-agent-continuation.md)
 
 ## Task 06A ChatGPT account and plan usage
 

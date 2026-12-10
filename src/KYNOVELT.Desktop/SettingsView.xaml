@@ -451,8 +451,8 @@
 
                         <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
                             <StackPanel>
-                                <CheckBox Content="Send recent chat context from this conversation" IsChecked="{Binding IncludeContext}"
-                                          IsEnabled="{Binding CanConfigureContext}" Margin="0,0,0,8" />
+                                <CheckBox Content="Send recent turns and verified action summaries from the active conversation" IsChecked="{Binding IncludeContext}"
+                                          IsEnabled="{Binding Editable}" Margin="0,0,0,8" />
                                 <CheckBox Content="Allow reviewed memory &amp; skill tools for this profile and conversation"
                                           IsChecked="{Binding IncludeMemoryAndSkillContext}" IsEnabled="{Binding CanConfigureMemoryTools}"
                                           AutomationProperties.Name="Allow reviewed Work memory and skill tools for this profile and conversation"

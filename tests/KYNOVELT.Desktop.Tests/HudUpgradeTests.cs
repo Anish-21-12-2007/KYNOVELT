@@ -356,6 +356,10 @@ public sealed class HudUpgradeTests
         Assert.Contains(vm.SelectedThread.Messages, m => m.IsUser && m.Text == "Summarize status");
         Assert.Contains(vm.SelectedThread.Messages, m => m.IsModel && m.Text == "Voice reply ready.");
 
+        Assert.True(vm.IncludeContext);
+        await vm.SubmitVoiceTranscriptAsync("And the previous status?", CancellationToken.None);
+        Assert.Equal(new[] { "Summarize status", "Voice reply ready." }, captured!.History.Select(m => m.Text));
+
         // Provider ExecutionTask.RunTurnAsync continues to reject InteractionChannel.Voice directly.
         using var task = new ExecutionTask(new RegisteredTools(), new UserAuthority([]).Policy, vm, ExecutionBudget.Default);
         var rejected = await task.RunTurnAsync(new UserInstruction("Hello", InteractionChannel.Voice), conn, TimeSpan.FromSeconds(5), CancellationToken.None);

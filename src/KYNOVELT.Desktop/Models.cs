@@ -54,7 +54,6 @@ internal sealed class ThreadItem : Observable
     public ObservableCollection<Message> Messages { get; } = [];
     public ObservableCollection<RunItem> Runs { get; } = [];
     public string Draft { get; set; } = "";
-    public Guid? ContextProfile { get; set; }
 }
 internal sealed class RunItem(string title, string model, Guid id) : Observable
 {
@@ -166,6 +165,9 @@ internal sealed class ActionCard(Guid id, string name) : Observable
 
     private static string FormatCompactSummary(string tool, string rawTarget, bool verified)
     {
+        if (tool == "application.list") return "List apps";
+        if (tool is "window.list" or "desktop.list_windows") return "List windows";
+
         string shortTarget = string.Equals(rawTarget, tool, StringComparison.OrdinalIgnoreCase) ? "" : rawTarget ?? "";
         if (!string.IsNullOrWhiteSpace(shortTarget))
         {
@@ -192,8 +194,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "browser.act" => verified ? "Interacted" : "Interact",
             "ui.click" or "pointer.act" => verified ? "Clicked" : "Click",
             "ui.type" or "keyboard.act" => verified ? "Typed in" : "Type in",
-            "window.list" or "desktop.list_windows" => "List windows",
-            "window.focus" or "desktop.focus_window" => "Focus window",
+            "window.focus" or "desktop.focus_window" => shortTarget.Length == 0 ? "Focus window" : "Focus",
             "window.observe" => "Observe window",
             "screen.observe" => "Capture",
             "vision.authorize_image" => "Review screenshot",

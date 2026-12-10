@@ -63,7 +63,7 @@ internal sealed partial class WorkspaceViewModel
         {
             var restored = new ThreadItem { Title = saved.Title, Session = new AgentSession { Id = saved.Id ?? Guid.NewGuid() } };
             foreach (var item in saved.Messages) restored.Messages.Add(new(item.Author, item.Text)
-                { Time = item.Time, ContextRole = item.ContextRole });
+                { Time = item.Time, ContextRole = item.ContextRole, ContextSummary = item.ContextSummary });
             foreach (var item in saved.Runs.Where(r => Enum.TryParse<ExecutionStatus>(r.State, out var status) && Enum.IsDefined(status)))
             {
                 var run = new RunItem(item.Title, item.Model, item.Id)
@@ -98,7 +98,7 @@ internal sealed partial class WorkspaceViewModel
     {
         return new(1, SavedProfiles(ApiProfiles.Select(p => p.Saved)), profile?.IsChatGpt == false ? profile.Saved.Id : null, dark,
             (history ?? Threads).Where(t => t.Messages.Count != 0).Select(t => new SavedThread(t.Title,
-                t.Messages.Select(m => new SavedMessage(m.Author, m.Text, m.Time, m.ContextSummary == null ? m.ContextRole : null)).ToArray(),
+                t.Messages.Select(m => new SavedMessage(m.Author, m.Text, m.Time, m.ContextRole, m.ContextSummary)).ToArray(),
                 t.Runs.Where(r => (r.Finished != null || r.Started == null) && Enum.TryParse<ExecutionStatus>(r.State, out _))
                     .Select(r => new SavedRun(r.Id, r.Title, r.Model, r.State, r.Time, r.Detail, r.Started, r.Finished,
                         r.Steps.Select(a => new SavedAction(a.Id, a.Name, a.State, a.Target, a.Detail, a.Evidence, a.At)).ToArray(), r.ObjectiveStatus))

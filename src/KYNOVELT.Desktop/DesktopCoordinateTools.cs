@@ -953,7 +953,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 if (!owner.operations.TryGetElement(elementToken, out var elTarget, out var elGeom, out var node, out var elObsId, out long elGen) ||
                     elTarget != target || elGeom != obsGeom || elObsId != obsId || elGen != obsGen || !node.Enabled)
                     throw new RejectedRequest("The reviewed element reference is stale, disabled, or belongs to another observation.");
-                if (DesktopCoordinateInput.IsBlockedSinkNode(node, owner.Sensitive, DesktopCoordinateInput.IsSupportedBrowser(target)))
+                if (DesktopCoordinateInput.IsBlockedSinkNode(node, owner.Sensitive, DesktopCoordinateInput.UsesChromiumControls(target)))
                     throw new RejectedRequest("Keyboard input is blocked for credential, password, terminal, or browser controls.");
                 elementNode = node;
                 elementIsFileDialog = target.IsFileDialog(obsGeom, node);

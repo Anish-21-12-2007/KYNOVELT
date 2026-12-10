@@ -37,6 +37,13 @@ internal static class DesktopCoordinateInput
         windowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) &&
         System.IO.Path.GetFileName(image).ToLowerInvariant() is "chrome.exe" or "msedge.exe";
 
+    internal static bool UsesChromiumControls(DesktopTarget target) =>
+        target.Identity.WindowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) ||
+        UsesPackagedWebView(target);
+
+    private static bool UsesPackagedWebView(DesktopTarget target) =>
+        string.Equals(target.Identity.PackageFamily, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm", StringComparison.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> NavigationKeys = new(StringComparer.Ordinal)
     {
         "Tab", "Up", "Down", "Left", "Right", "Home", "End"
@@ -156,11 +163,11 @@ internal static class DesktopCoordinateInput
 
     internal static bool IsBlockedSinkTarget(DesktopTarget target)
     {
-        bool browser = IsSupportedBrowser(target);
+        bool chromium = UsesChromiumControls(target);
         string exeName = System.IO.Path.GetFileNameWithoutExtension(target.Identity.Image);
-        return ContainsBlockedToken(target.Identity.Application, browser) ||
-               ContainsBlockedToken(target.Identity.WindowClass, browser) ||
-               ContainsBlockedToken(exeName, browser);
+        return ContainsBlockedToken(target.Identity.Application, chromium) ||
+               ContainsBlockedToken(target.Identity.WindowClass, chromium) ||
+               ContainsBlockedToken(exeName, chromium);
     }
 
     internal static bool IsBlockedSinkNode(DesktopTarget.Node node, Func<string, bool> sensitive, bool allowChromium = false) =>
@@ -178,13 +185,13 @@ internal static class DesktopCoordinateInput
         string name = info.Name ?? "";
         string id = info.AutomationId ?? "";
         string cls = info.ClassName ?? "";
-        bool browser = IsSupportedBrowser(target);
-        return ContainsBlockedToken(cls, browser) ||
-               ContainsBlockedToken(id, browser) ||
-               (browser && sensitive(name)) ||
+        bool chromium = UsesChromiumControls(target);
+        return ContainsBlockedToken(cls, chromium) ||
+               ContainsBlockedToken(id, chromium) ||
+               (chromium && sensitive(name)) ||
                ((info.ControlType == ControlType.Edit || info.ControlType == ControlType.Document) &&
-                (ContainsBlockedToken(name, browser) || name.Contains("secret", StringComparison.OrdinalIgnoreCase) || sensitive(name))) ||
-               cls.Contains("WebView", StringComparison.OrdinalIgnoreCase) ||
+                (ContainsBlockedToken(name, chromium) || name.Contains("secret", StringComparison.OrdinalIgnoreCase) || sensitive(name))) ||
+               (cls.Contains("WebView", StringComparison.OrdinalIgnoreCase) && !UsesPackagedWebView(target)) ||
                cls.Contains("Mozilla", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -467,7 +474,8 @@ internal static class DesktopCoordinateInput
         if (match == null)
             throw new RejectedRequest("Reviewed control is no longer present. Observe again.");
         var info = match.Current;
-        if (!info.IsEnabled || IsBlockedSinkElement(target, info, sensitive))
+        RequireEligibleAncestry(target, root, match, sensitive);
+        if (!info.IsEnabled)
             throw new RejectedRequest("Reviewed control cannot accept keyboard input.");
         match.SetFocus();
     }

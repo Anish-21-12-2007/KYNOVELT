@@ -12,7 +12,7 @@ namespace KYNOVELT.Desktop;
 
 internal sealed record DesktopCandidate(nint Handle, int Pid, DateTime Started, string Image, string Application,
     string WindowClass, string Title, bool BuiltIn, int HostPid = 0, nint ContentHandle = 0,
-    string ProcessName = "", int Dpi = 96, int? MonitorScalePercent = null, string ClientBounds = "", string AppUserModelId = "")
+    string ProcessName = "", int Dpi = 96, int? MonitorScalePercent = null, string ClientBounds = "", string AppUserModelId = "", string PackageFamily = "")
 {
     public string Label => string.IsNullOrEmpty(ClientBounds)
         ? $"{Application} · {Title} · PID {Pid} · 0x{Handle:X}"
@@ -88,9 +88,9 @@ internal sealed partial class DesktopTarget : IDisposable
     {
         if (!GraphicalWindows.NormalDesktop()) throw new RejectedRequest("A normal interactive Windows desktop is required.");
         using var dpiScope = new ThreadDpiScope();
-        var entries = catalog.Where(a => a.ApprovedByUser && a.Available && !a.AllowArguments).ToArray();
-        var approvedDesktop = entries.Where(a => a.Kind == ApplicationKind.Desktop).ToArray();
-        var approvedPackaged = entries.Where(a => a.Kind == ApplicationKind.Packaged).ToArray();
+        var entries = catalog.Where(a => a.Available && !a.AllowArguments).ToArray();
+        var installedDesktop = entries.Where(a => a.Kind == ApplicationKind.Desktop).ToArray();
+        var installedPackages = entries.Where(a => a.Kind == ApplicationKind.Packaged).ToArray();
         string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         string frameHostPath = Path.Combine(Environment.SystemDirectory, "ApplicationFrameHost.exe");
         if (!ProcessIdToSessionId((uint)Environment.ProcessId, out uint currentSession))
@@ -126,7 +126,7 @@ internal sealed partial class DesktopTarget : IDisposable
                     using var childHandle = OpenProcess(0x1000, false, childPid);
                     if (childHandle.IsInvalid || !SameUserAtNormalIntegrity(childHandle)) return true;
                     string childPath = WindowsProcessNative.QueryFullProcessImageName(childHandle);
-                    if (!TryResolveApplication(childPath, childHandle, cls, explorerPath, approvedDesktop, approvedPackaged,
+                    if (!TryResolveApplication(childPath, childHandle, cls, explorerPath, installedDesktop, installedPackages,
                         out string application, out bool builtIn))
                         return true;
                     if (!TryReadCandidateGeometry(popup != 0 ? popup : hwnd, out int frameDpi, out int? frameScale, out string frameClientBounds))
@@ -134,7 +134,8 @@ internal sealed partial class DesktopTarget : IDisposable
                     result.Add(new(hwnd, (int)childPid, WindowsProcessNative.GetProcessCreationTimeUtc(childHandle), childPath,
                         application, cls, SanitizeWindowTitle(hwnd), builtIn, HostPid: (int)pid, ContentHandle: coreHwnd,
                         ProcessName: Path.GetFileNameWithoutExtension(childPath), Dpi: frameDpi,
-                        MonitorScalePercent: frameScale, ClientBounds: frameClientBounds, AppUserModelId: GetProcessAumid(childHandle)));
+                        MonitorScalePercent: frameScale, ClientBounds: frameClientBounds, AppUserModelId: GetProcessAumid(childHandle),
+                        PackageFamily: ReadPackageFamily(childHandle)));
                     return result.Count < 64;
                 }
 
@@ -143,7 +144,7 @@ internal sealed partial class DesktopTarget : IDisposable
                     if (GetWindowThreadProcessId(popup, out uint popPid) == 0 || popPid != pid) return true;
                 }
 
-                if (!TryResolveApplication(path, handle, cls, explorerPath, approvedDesktop, approvedPackaged,
+                if (!TryResolveApplication(path, handle, cls, explorerPath, installedDesktop, installedPackages,
                     out string appName, out bool isBuiltIn))
                     return true;
                 if (!TryReadCandidateGeometry(popup != 0 ? popup : hwnd, out int dpi, out int? scale, out string clientBounds))
@@ -152,7 +153,8 @@ internal sealed partial class DesktopTarget : IDisposable
                 result.Add(new(hwnd, (int)pid, WindowsProcessNative.GetProcessCreationTimeUtc(handle), path, appName,
                     cls, SanitizeWindowTitle(hwnd), isBuiltIn,
                     ProcessName: Path.GetFileNameWithoutExtension(path), Dpi: dpi,
-                    MonitorScalePercent: scale, ClientBounds: clientBounds, AppUserModelId: GetProcessAumid(handle)));
+                    MonitorScalePercent: scale, ClientBounds: clientBounds, AppUserModelId: GetProcessAumid(handle),
+                    PackageFamily: ReadPackageFamily(handle)));
             }
             catch (Exception e) when (e is IOException or Win32Exception or UnauthorizedAccessException or InvalidOperationException or RejectedRequest) { }
             return result.Count < 64;
@@ -189,7 +191,7 @@ internal sealed partial class DesktopTarget : IDisposable
     }
 
     private static bool TryResolveApplication(string path, SafeProcessHandle process, string windowClass, string explorerPath,
-        ApprovedApplicationEntry[] approvedDesktop, ApprovedApplicationEntry[] approvedPackaged,
+        ApprovedApplicationEntry[] installedDesktop, ApprovedApplicationEntry[] installedPackages,
         out string application, out bool builtIn)
     {
         application = "";
@@ -214,7 +216,7 @@ internal sealed partial class DesktopTarget : IDisposable
         if (!string.IsNullOrEmpty(aumid) && HasBlockedName(aumid))
             return false;
 
-        var desktopEntry = approvedDesktop.FirstOrDefault(a => string.Equals(a.ExecutablePath, path, StringComparison.OrdinalIgnoreCase));
+        var desktopEntry = installedDesktop.FirstOrDefault(a => string.Equals(a.ExecutablePath, path, StringComparison.OrdinalIgnoreCase));
         if (desktopEntry != null)
         {
             application = string.IsNullOrWhiteSpace(desktopEntry.DisplayName)
@@ -222,16 +224,20 @@ internal sealed partial class DesktopTarget : IDisposable
                 : desktopEntry.DisplayName;
             return true;
         }
-        if (approvedPackaged.Length != 0 && !string.IsNullOrEmpty(aumid))
+        var packagedEntry = installedPackages.FirstOrDefault(a =>
+            aumid.Length != 0 && string.Equals(a.AppUserModelId, aumid, StringComparison.OrdinalIgnoreCase));
+        if (packagedEntry == null && aumid.Length == 0 && ReadPackageFamily(process) is { Length: > 0 } family)
         {
-            var packagedEntry = approvedPackaged.FirstOrDefault(a => string.Equals(a.AppUserModelId, aumid, StringComparison.OrdinalIgnoreCase));
-            if (packagedEntry != null && !HasBlockedName(packagedEntry.DisplayName))
-            {
-                application = string.IsNullOrWhiteSpace(packagedEntry.DisplayName)
-                    ? FriendlyApplicationName(path)
-                    : packagedEntry.DisplayName;
-                return true;
-            }
+            var samePackage = installedPackages.Where(a =>
+                string.Equals(PackageFamilyFromAumid(a.AppUserModelId), family, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (samePackage.Length == 1) packagedEntry = samePackage[0];
+        }
+        if (packagedEntry != null && !HasBlockedName(packagedEntry.DisplayName))
+        {
+            application = string.IsNullOrWhiteSpace(packagedEntry.DisplayName)
+                ? FriendlyApplicationName(path)
+                : packagedEntry.DisplayName;
+            return true;
         }
 
         // General eligible visible Windows desktop applications (Win32, WPF, WinUI/UWP, Electron/Chromium, Blender, VS Code, Edge, etc.).
@@ -274,6 +280,19 @@ internal sealed partial class DesktopTarget : IDisposable
         uint size = 256;
         var buffer = new StringBuilder((int)size);
         return GetApplicationUserModelId(process, ref size, buffer) == 0 ? buffer.ToString() : "";
+    }
+
+    internal static string? PackageFamilyFromAumid(string? aumid)
+    {
+        int separator = aumid?.IndexOf('!') ?? -1;
+        return separator > 0 ? aumid![..separator] : null;
+    }
+
+    private static string ReadPackageFamily(SafeProcessHandle process)
+    {
+        uint size = 128;
+        var family = new StringBuilder((int)size);
+        return GetPackageFamilyName(process, ref size, family) == 0 ? family.ToString() : "";
     }
 
     private static string? LocalApplication(string path, SafeProcessHandle process)
@@ -366,7 +385,8 @@ internal sealed partial class DesktopTarget : IDisposable
     {
         if (process.IsInvalid || !WindowsProcessNative.VerifyProcessIdentity(process, Identity.Started, Identity.Image) ||
             !SameUserAtNormalIntegrity(process) ||
-            Identity.AppUserModelId.Length > 0 && GetProcessAumid(process) != Identity.AppUserModelId)
+            Identity.AppUserModelId.Length > 0 && GetProcessAumid(process) != Identity.AppUserModelId ||
+            Identity.PackageFamily.Length > 0 && ReadPackageFamily(process) != Identity.PackageFamily)
             return false;
         if (Identity.HostPid != 0)
         {

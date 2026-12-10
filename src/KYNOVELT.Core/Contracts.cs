@@ -123,7 +123,7 @@ public sealed record ApplicationCandidate(string Id, string DisplayName);
 public sealed record ApplicationLookupEvidence(IReadOnlyList<ApplicationCandidate> Candidates)
     : VerificationEvidence("Trusted local application catalog check", "Installed applications");
 public sealed record ApplicationLaunchEvidence(string Target, string AppId, string Outcome, int? ProcessId,
-    Guid? AuraProcessId, string? WindowTitle, bool InJobObject, long? WindowHandle = null, string? Reason = null)
+    Guid? AuraProcessId, string? WindowTitle, bool InJobObject, long? WindowHandle = null, string? Reason = null, string? DisplayName = null)
     : VerificationEvidence("OS process and window verification", Target);
 public sealed record ApplicationWindowEvidence(string Target, Guid AuraProcessId, int ProcessId, string Outcome,
     long WindowHandle, bool ForegroundVerified, string? WindowTitle)

@@ -24,6 +24,14 @@ Vision-capable Chat and Work routes offer the next model turn the captured windo
 
 Debug and Release builds reported zero warnings and errors. The Debug verification passed 46 voice tests, 54 targeted desktop tests, the separate three-window WPF verification, and nine layout tests. The full standard-user Release sweep passed 927 tests with zero failures and two skips (the privilege-dependent symbolic-link case and the opt-in real Calculator case). The audio tests used synthetic PCM and the reviewed-image tests used offline provider fixtures. The live Chrome account workflow, physical speech accuracy and acoustic interruption latency remain unverified.
 
+### Conversation follow-ups and application handoff
+
+Chat, Work and provider-backed Voice now send up to eight completed turns from the active conversation by default. Verified app launches and focus changes contribute concise summaries. Settings can turn history sharing off before selecting a provider. The preference persists locally.
+
+Graphical launch keeps the activation PID as a hint and checks visible windows against the reviewed package AUMID, package family, or pinned executable. The host polls every 150 ms for up to nine seconds and independently binds the selected window. Follow-up browser and chat guidance uses fresh discovery, focus, and observation. Windows foreground restrictions and exact action and screenshot review remain in force.
+
+Debug built with zero warnings and errors. The requested filter passed 28 tests. Supplemental desktop runs passed seven tests each, including the context opt-out, Voice follow-up, and reviewed capture checks. ExecutionProof passed 529 with the privilege-dependent symbolic-link test skipped. The Debug WPF Memory & Skills page rendered with history sharing enabled. Offline Plan and BYOK fixtures exercised Edge follow-up routing through the focus review, and a synthetic hosted-package fixture covered a PID mismatch. Live signed-in Chrome, Edge and WhatsApp tasks remain pending.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

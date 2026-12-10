@@ -232,7 +232,7 @@ internal static class WindowsAppDiscovery
         if (item != null && Marshal.IsComObject(item)) Marshal.ReleaseComObject(item);
     }
 
-    internal static async Task<int?> ActivatePackageAsync(string appUserModelId, CancellationToken token)
+    internal static int? RequestPackageLaunch(string appUserModelId, CancellationToken token)
     {
         if (!IsPackageIdentity(appUserModelId)) throw new RejectedRequest("Invalid Windows package identity.");
         token.ThrowIfCancellationRequested();
@@ -245,11 +245,16 @@ internal static class WindowsAppDiscovery
             token.ThrowIfCancellationRequested();
             int hr = ((IApplicationActivationManager)activator).ActivateApplication(appUserModelId, null, 2, out pid);
             if (hr < 0) throw new COMException("Windows rejected package activation.", hr);
-            if (pid == 0) return null;
+            return pid is > 0 and <= int.MaxValue ? (int)pid : null;
         }
         finally { Release(activator); }
 
-        using var process = OpenProcess(0x1000, false, pid);
+    }
+
+    internal static async Task<int?> ActivatePackageAsync(string appUserModelId, CancellationToken token)
+    {
+        if (RequestPackageLaunch(appUserModelId, token) is not int pid) return null;
+        using var process = OpenProcess(0x1000, false, (uint)pid);
         if (process.IsInvalid) return null;
         for (int i = 0; i < 22; i++)
         {
@@ -259,7 +264,7 @@ internal static class WindowsAppDiscovery
             if (GetApplicationUserModelId(process, ref length, buffer) == 0 &&
                 string.Equals(buffer.ToString(), appUserModelId, StringComparison.OrdinalIgnoreCase) &&
                 WindowsProcessNative.TryGetExitCode(process, out _) == false)
-                return (int)pid;
+                return pid;
             await Task.Delay(100, token).ConfigureAwait(false);
         }
         return null;
