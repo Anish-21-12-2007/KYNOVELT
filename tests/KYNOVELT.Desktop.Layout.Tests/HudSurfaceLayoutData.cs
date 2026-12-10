@@ -93,15 +93,17 @@ internal sealed class VoiceLayoutData
     public string SaveProfileLabel => "Save profile";
     public string FormTitle => "Provider";
     public string Feedback => "";
-    public string[] VoiceEngineChoices { get; } = ["Windows SAPI"];
     public string SelectedVoiceEngine { get; set; } = "Windows SAPI";
     public string[] VoiceSpeakerChoices { get; } = ["System default"];
     public string SelectedVoiceSpeaker { get; set; } = "System default";
-    public bool VoiceConversationEnabled { get; set; }
-    public bool CanEnableVoiceConversation => false;
-    public bool AutoSpeakReplies { get; set; }
+    public bool VoiceDraftOnly { get; set; }
+    public bool VoicePackMissing => true;
+    public bool UsesWindowsVoiceRecognition => true;
+    public string[] VoiceRecognitionLanguages { get; } = ["Auto", "English (en)"];
+    public int VoiceRecognitionLanguageIndex { get; set; } = 1;
+    public bool AutoSpeakReplies { get; set; } = true;
     public bool CanConfigureVoice => true;
-    public string VoiceConversationDestination => "Connect a model to enable continuous conversation.";
+    public string VoiceConversationDestination => "Start Listening sends transcripts to https://api.example.test/v1/responses.";
     public double VoiceVolume { get; set; } = 70;
     public double VoiceSpeed { get; set; } = 1;
     public string VoiceListenButtonLabel => "Start Listening";

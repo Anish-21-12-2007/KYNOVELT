@@ -1,11 +1,74 @@
 using System.Buffers.Binary;
 using KYNOVELT.Core;
 using KYNOVELT.Voice;
+using NAudio.Wave;
 
 namespace KYNOVELT.Voice.Tests;
 
 public sealed class PcmAudioUtilitiesTests
 {
+    [Theory]
+    [InlineData(48000, true)]
+    [InlineData(44100, false)]
+    public void MicrophonePacketsDownmixAndResampleContinuously(int sourceRate, bool floatInput)
+    {
+        WaveFormat format = floatInput
+            ? WaveFormat.CreateIeeeFloatWaveFormat(sourceRate, 2)
+            : new WaveFormat(sourceRate, 16, 2);
+        var converter = new MicrophonePcmConverter(format);
+        var mono = new List<byte>();
+        int frames = sourceRate / 100;
+        int packetCount = 20;
+        for (int packet = 0; packet < packetCount; packet++)
+        {
+            var bytes = new byte[frames * format.BlockAlign];
+            for (int frame = 0; frame < frames; frame++)
+            {
+                float tone = 0.5f * MathF.Sin(2 * MathF.PI * 440 * (packet * frames + frame) / sourceRate);
+                Span<byte> left = bytes.AsSpan(frame * format.BlockAlign);
+                if (floatInput)
+                    BinaryPrimitives.WriteSingleLittleEndian(left, tone);
+                else
+                    BinaryPrimitives.WriteInt16LittleEndian(left, (short)(tone * 32767));
+            }
+            mono.AddRange(converter.Convert(bytes));
+        }
+
+        float[] samples = PcmAudioUtilities.Pcm16ToFloat32(mono.ToArray());
+        // A streaming FIR retains its final half-window until the next capture packet.
+        Assert.InRange(samples.Length, 3187, 3190);
+        Assert.InRange(PcmAudioUtilities.CalculateRms(samples), 0.17f, 0.18f);
+        int positiveCrossings = 0;
+        for (int i = 1; i < samples.Length; i++)
+            if (samples[i - 1] < 0 && samples[i] >= 0) positiveCrossings++;
+        Assert.InRange(positiveCrossings, 87, 89);
+    }
+
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public void MicrophoneResamplerRejectsTonesAboveTargetNyquist(int rate)
+    {
+        var format = WaveFormat.CreateIeeeFloatWaveFormat(rate, 2);
+        var converter = new MicrophonePcmConverter(format);
+        var converted = new List<byte>();
+        for (int packet = 0; packet < 30; packet++)
+        {
+            var data = new byte[rate / 100 * format.BlockAlign];
+            for (int frame = 0; frame < rate / 100; frame++)
+            {
+                float value = 0.8f * MathF.Sin(2 * MathF.PI * 12000 * (packet * (rate / 100) + frame) / rate);
+                BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(frame * format.BlockAlign), value);
+                BinaryPrimitives.WriteSingleLittleEndian(data.AsSpan(frame * format.BlockAlign + sizeof(float)), value);
+            }
+            converted.AddRange(converter.Convert(data));
+        }
+        float[] samples = PcmAudioUtilities.Pcm16ToFloat32(converted.ToArray());
+        Assert.InRange(samples.Length, 4787, 4790);
+        Assert.InRange(PcmAudioUtilities.CalculateRms(samples.AsSpan(100)), 0f, 0.005f);
+        Assert.All(samples, sample => Assert.InRange(sample, -1f, 1f));
+    }
+
     [Fact]
     public void CalculateRmsComputesExactLevelsForSilenceSquareAndSine()
     {

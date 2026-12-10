@@ -30,6 +30,13 @@ internal static class DesktopCoordinateInput
         "credential", "creddialog", "password", "passphrase", "keepass", "keypass"
     ];
 
+    internal static bool IsSupportedBrowser(DesktopTarget target) =>
+        IsSupportedBrowser(target.Identity.Image, target.Identity.WindowClass);
+
+    internal static bool IsSupportedBrowser(string image, string windowClass) =>
+        windowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) &&
+        System.IO.Path.GetFileName(image).ToLowerInvariant() is "chrome.exe" or "msedge.exe";
+
     private static readonly HashSet<string> NavigationKeys = new(StringComparer.Ordinal)
     {
         "Tab", "Up", "Down", "Left", "Right", "Home", "End"
@@ -149,18 +156,19 @@ internal static class DesktopCoordinateInput
 
     internal static bool IsBlockedSinkTarget(DesktopTarget target)
     {
+        bool browser = IsSupportedBrowser(target);
         string exeName = System.IO.Path.GetFileNameWithoutExtension(target.Identity.Image);
-        return ContainsBlockedToken(target.Identity.Application) ||
-               ContainsBlockedToken(target.Identity.WindowClass) ||
-               ContainsBlockedToken(exeName);
+        return ContainsBlockedToken(target.Identity.Application, browser) ||
+               ContainsBlockedToken(target.Identity.WindowClass, browser) ||
+               ContainsBlockedToken(exeName, browser);
     }
 
-    internal static bool IsBlockedSinkNode(DesktopTarget.Node node, Func<string, bool> sensitive) =>
-        ContainsBlockedToken(node.Label) ||
-        ContainsBlockedToken(node.Role) ||
+    internal static bool IsBlockedSinkNode(DesktopTarget.Node node, Func<string, bool> sensitive, bool allowChromium = false) =>
+        ContainsBlockedToken(node.Label, allowChromium) ||
+        ContainsBlockedToken(node.Role, allowChromium) ||
         sensitive(node.Label);
 
-    internal static bool IsBlockedSinkElement(AutomationElement.AutomationElementInformation info, Func<string, bool> sensitive)
+    internal static bool IsBlockedSinkElement(DesktopTarget target, AutomationElement.AutomationElementInformation info, Func<string, bool> sensitive)
     {
         if (info.IsPassword) return true;
         nint hwnd = (nint)(uint)info.NativeWindowHandle;
@@ -170,13 +178,13 @@ internal static class DesktopCoordinateInput
         string name = info.Name ?? "";
         string id = info.AutomationId ?? "";
         string cls = info.ClassName ?? "";
-        return ContainsBlockedToken(cls) ||
-               ContainsBlockedToken(id) ||
+        bool browser = IsSupportedBrowser(target);
+        return ContainsBlockedToken(cls, browser) ||
+               ContainsBlockedToken(id, browser) ||
+               (browser && sensitive(name)) ||
                ((info.ControlType == ControlType.Edit || info.ControlType == ControlType.Document) &&
-                (ContainsBlockedToken(name) || name.Contains("secret", StringComparison.OrdinalIgnoreCase) || sensitive(name))) ||
+                (ContainsBlockedToken(name, browser) || name.Contains("secret", StringComparison.OrdinalIgnoreCase) || sensitive(name))) ||
                cls.Contains("WebView", StringComparison.OrdinalIgnoreCase) ||
-               cls.Contains("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase) ||
-               cls.Contains("Chrome_RenderWidgetHost", StringComparison.OrdinalIgnoreCase) ||
                cls.Contains("Mozilla", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -197,11 +205,13 @@ internal static class DesktopCoordinateInput
         return titleLower.Contains("save", StringComparison.Ordinal) || titleLower.Contains("open", StringComparison.Ordinal);
     }
 
-    private static bool ContainsBlockedToken(string? value)
+    private static bool ContainsBlockedToken(string? value, bool allowChromium = false)
     {
         if (string.IsNullOrWhiteSpace(value)) return false;
         string lower = value.ToLowerInvariant();
-        return BlockedSinkTokens.Any(lower.Contains);
+        return BlockedSinkTokens.Any(token =>
+            (!allowChromium || token is not ("chrome" or "msedge" or "edge" or "browser")) &&
+            lower.Contains(token, StringComparison.Ordinal));
     }
 
     internal static void EnsureNoHeldModifiersOrButtons()
@@ -433,7 +443,7 @@ internal static class DesktopCoordinateInput
         {
             var info = element.Current;
             if ((info.ProcessId != target.Identity.Pid && (target.Identity.HostPid == 0 || info.ProcessId != target.Identity.HostPid)) ||
-                IsBlockedSinkElement(info, sensitive))
+                IsBlockedSinkElement(target, info, sensitive))
                 throw new RejectedRequest("Input control is outside the permitted surface.", FailureKind.ScopeOrPermission);
             if (Automation.Compare(root, element)) return;
         }
@@ -457,7 +467,7 @@ internal static class DesktopCoordinateInput
         if (match == null)
             throw new RejectedRequest("Reviewed control is no longer present. Observe again.");
         var info = match.Current;
-        if (!info.IsEnabled || IsBlockedSinkElement(info, sensitive))
+        if (!info.IsEnabled || IsBlockedSinkElement(target, info, sensitive))
             throw new RejectedRequest("Reviewed control cannot accept keyboard input.");
         match.SetFocus();
     }

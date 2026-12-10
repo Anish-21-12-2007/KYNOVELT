@@ -10,6 +10,7 @@ namespace KYNOVELT.Storage;
 public sealed record SavedProfile(Guid Id, string DisplayName, ProviderKind Kind, ProviderConfiguration Config, bool Remember)
 {
     public bool NativeFunctionsConfigured { get; init; }
+    public bool VisionConfigured { get; init; }
 
     public SavedProfile WithoutCredential() =>
         this with { Remember = false, Config = Config with { Credential = new(Guid.NewGuid()) } };
@@ -51,7 +52,10 @@ public sealed record ApplicationSettings(
     double? VoiceSpeed = 1.0,
     double? VoiceVolume = 85.0,
     bool AutoSpeakReplies = false,
-    bool? DesktopComputerUsePreference = null)
+    bool? DesktopComputerUsePreference = null,
+    bool VoiceDraftOnly = false,
+    bool? VoiceAutoSpeakPreference = null,
+    string RecognitionLanguage = "en")
 {
     public static ApplicationSettings Default { get; } = new();
 }

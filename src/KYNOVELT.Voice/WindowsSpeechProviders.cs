@@ -126,6 +126,7 @@ public sealed class WindowsSpeechSynthesizer : ISpeechSynthesisProvider, IDispos
 /// </summary>
 public sealed class WindowsFallbackSpeechRecognizer : IEmotionAwareSpeechRecognizer, IDisposable
 {
+    private const float MinimumConfidence = 0.55f;
     private readonly SemaphoreSlim engineGate = new(1, 1);
     private SpeechRecognitionEngine? cachedEngine;
     private string cachedLanguage = "unknown";
@@ -230,7 +231,7 @@ public sealed class WindowsFallbackSpeechRecognizer : IEmotionAwareSpeechRecogni
             RecognitionResult? result = await RecognizeWaveStreamAsync(engine, ms, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
 
-            string text = result?.Text?.Trim() ?? string.Empty;
+            string text = result is { Confidence: >= MinimumConfidence } ? result.Text.Trim() : string.Empty;
             return new SenseVoiceTranscript(
                 Text: text,
                 RawText: text,

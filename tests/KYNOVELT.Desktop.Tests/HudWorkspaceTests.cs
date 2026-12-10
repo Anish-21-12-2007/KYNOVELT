@@ -355,10 +355,10 @@ public sealed class HudWorkspaceTests
 
                 vm1.IncludeMemoryAndSkillContext = true;
                 vm1.PerformanceProfile = HudPerformanceProfile.Ultra;
-                vm1.SelectedVoiceEngine = "Kokoro-82M (ONNX CPU)";
+                vm1.VoiceDraftOnly = true;
                 vm1.VoiceSpeed = 1.25;
                 vm1.VoiceVolume = 60;
-                vm1.AutoSpeakReplies = true;
+                vm1.AutoSpeakReplies = false;
 
                 vm1.NewJobName = "BuildSweep";
                 vm1.NewJobSchedule = "Every 15m";
@@ -390,10 +390,10 @@ public sealed class HudWorkspaceTests
             await using var vm2 = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => conn, reopened);
             Assert.False(vm2.IncludeMemoryAndSkillContext);
             Assert.Equal(HudPerformanceProfile.Ultra, vm2.PerformanceProfile);
-            Assert.Equal("Kokoro-82M (ONNX CPU)", vm2.SelectedVoiceEngine);
+            Assert.True(vm2.VoiceDraftOnly);
             Assert.Equal(1.25, vm2.VoiceSpeed);
             Assert.Equal(60, vm2.VoiceVolume);
-            Assert.True(vm2.AutoSpeakReplies);
+            Assert.False(vm2.AutoSpeakReplies);
             Assert.False(vm2.VoiceConversationEnabled);
             Assert.False(vm2.AllowTerminalExecution);
             Assert.False(vm2.AllowBrowserAutomation);

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using KYNOVELT.Core;
 using KYNOVELT.Voice;
 
@@ -39,7 +40,7 @@ public sealed class VoiceModelManagerTests : IDisposable
     {
         File.WriteAllBytes(Path.Combine(tempDir, "silero_vad.onnx"), [1, 2, 3, 4]);
 
-        string svDir = Path.Combine(tempDir, "sense-voice");
+        string svDir = Path.Combine(tempDir, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17");
         Directory.CreateDirectory(svDir);
         File.WriteAllBytes(Path.Combine(svDir, "model.int8.onnx"), [10, 20, 30]);
         File.WriteAllText(Path.Combine(svDir, "tokens.txt"), "a 0\n");
@@ -49,6 +50,10 @@ public sealed class VoiceModelManagerTests : IDisposable
         File.WriteAllBytes(Path.Combine(kokoroDir, "model.onnx"), [5, 6, 7]);
         File.WriteAllBytes(Path.Combine(kokoroDir, "voices.bin"), [8, 9]);
         File.WriteAllText(Path.Combine(kokoroDir, "tokens.txt"), "b 1\n");
+        string dataDirectory = Path.Combine(kokoroDir, "espeak-ng-data");
+        Directory.CreateDirectory(dataDirectory);
+        foreach (string file in new[] { "phontab", "phonindex", "phondata", "intonations" })
+            File.WriteAllBytes(Path.Combine(dataDirectory, file), [1]);
 
         using var manager = new VoiceModelManager(tempDir);
         VoiceModelInventory inventory = manager.GetInventory();
@@ -59,6 +64,14 @@ public sealed class VoiceModelManagerTests : IDisposable
         Assert.NotNull(manager.ResolveSileroVadPath());
         Assert.NotNull(manager.ResolveSenseVoicePaths());
         Assert.NotNull(manager.ResolveKokoroPaths());
+
+        // Fixture bytes exercise backend selection without loading native ONNX engines.
+        using var recognizer = Assert.IsType<SherpaOnnxSpeechRecognizer>(
+            VoiceEngineFactory.CreateSpeechRecognizer(new VoiceSessionConfig(), manager));
+        using var synthesizer = Assert.IsType<SherpaOnnxSpeechSynthesizer>(
+            VoiceEngineFactory.CreateSpeechSynthesizer(new VoiceSessionConfig(), manager));
+        Assert.True(recognizer.IsAvailable);
+        Assert.True(synthesizer.IsAvailable);
 
         Assert.True(manager.DeleteModel(VoiceModelManager.SileroVadModelId));
         Assert.False(manager.GetStatus(VoiceModelManager.SileroVadModelId).IsInstalled);
@@ -79,12 +92,23 @@ public sealed class VoiceModelManagerTests : IDisposable
 
         VoiceModelArtifactStatus status = await manager.DownloadModelAsync(
             VoiceModelManager.SileroVadModelId,
+            Convert.ToHexStringLower(SHA256.HashData(fakeOnnx)),
             progress);
 
         Assert.True(status.IsInstalled);
         Assert.Equal(fakeOnnx.Length, status.TotalBytes);
         Assert.True(File.Exists(Path.Combine(tempDir, "silero_vad.onnx")));
         Assert.Contains(stages, s => s.Stage == "Completed" && s.Fraction == 1.0);
+    }
+
+    [Fact]
+    public async Task DefaultDownloadRejectsBytesThatDoNotMatchThePinnedRelease()
+    {
+        using var http = new HttpClient(new FakeHttpHandler([1, 2, 3]));
+        using var manager = new VoiceModelManager(tempDir, http);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => manager.DownloadModelAsync(VoiceModelManager.SileroVadModelId));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(tempDir));
     }
 
     [Fact]

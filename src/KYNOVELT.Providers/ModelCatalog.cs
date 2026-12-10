@@ -3,13 +3,44 @@ using KYNOVELT.Core;
 
 namespace KYNOVELT.Providers;
 
-public sealed record CatalogModel(string Id, bool? NativeFunctions)
+public sealed record CatalogModel(string Id, bool? NativeFunctions, bool? Vision = null)
 {
     public override string ToString() => Id;
 }
 
 public static class ModelCatalog
 {
+    public static bool SupportsImageByDefault(ProviderKind kind, string model)
+    {
+        string id = model.Trim().ToLowerInvariant();
+        if (id.Contains("audio", StringComparison.Ordinal) || id.Contains("realtime", StringComparison.Ordinal) ||
+            id.Contains("embedding", StringComparison.Ordinal) || id.Contains("tts", StringComparison.Ordinal) ||
+            id.Contains("image", StringComparison.Ordinal) || id.Contains("transcribe", StringComparison.Ordinal) ||
+            id.Contains("live", StringComparison.Ordinal))
+            return false;
+
+        return kind switch
+        {
+            ProviderKind.OpenAI => id.StartsWith("gpt-4o", StringComparison.Ordinal) ||
+                id.StartsWith("gpt-4.1", StringComparison.Ordinal) || id.StartsWith("gpt-5", StringComparison.Ordinal) ||
+                id.StartsWith("gpt-6", StringComparison.Ordinal) ||
+                id.StartsWith("o3", StringComparison.Ordinal) && !id.StartsWith("o3-mini", StringComparison.Ordinal) ||
+                id.StartsWith("o4-mini", StringComparison.Ordinal),
+            ProviderKind.Anthropic => id.StartsWith("claude-3", StringComparison.Ordinal) ||
+                id.StartsWith("claude-sonnet-4", StringComparison.Ordinal) ||
+                id.StartsWith("claude-opus-4", StringComparison.Ordinal) ||
+                id.StartsWith("claude-haiku-4", StringComparison.Ordinal) ||
+                id.StartsWith("claude-opus-5", StringComparison.Ordinal) ||
+                id.StartsWith("claude-sonnet-5", StringComparison.Ordinal) ||
+                id.StartsWith("claude-haiku-5", StringComparison.Ordinal) ||
+                id.StartsWith("claude-fable-5", StringComparison.Ordinal),
+            ProviderKind.Gemini => id.StartsWith("gemini-1.5", StringComparison.Ordinal) ||
+                id.StartsWith("gemini-2", StringComparison.Ordinal) ||
+                id.StartsWith("gemini-3", StringComparison.Ordinal),
+            _ => false
+        };
+    }
+
     public static string? GetDestination(ProviderKind kind) =>
         ProviderPreset.IsSupported(kind) ? ProviderPreset.For(kind).BaseUrl + "/models" : null;
 
@@ -55,7 +86,13 @@ public static class ModelCatalog
                     }
                     if (id is not { Length: > 0 and <= 256 } || id.Any(char.IsControl) ||
                         id.Contains(key, StringComparison.Ordinal)) continue;
-                    models.TryAdd(id, new(id, null));
+                    bool? vision = null;
+                    if (entry.TryGetProperty("capabilities", out var capabilities) && capabilities.ValueKind == JsonValueKind.Object &&
+                        capabilities.TryGetProperty("image_input", out var image) && image.ValueKind == JsonValueKind.Object &&
+                        image.TryGetProperty("supported", out var supported) &&
+                        supported.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        vision = supported.GetBoolean();
+                    models.TryAdd(id, new(id, null, vision));
                 }
                 cursor = kind switch
                 {

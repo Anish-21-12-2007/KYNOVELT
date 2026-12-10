@@ -22,7 +22,7 @@ internal static class DesktopPointerReadback
         {
             token.ThrowIfCancellationRequested();
             var info = element.Current;
-            if (!info.IsEnabled || info.IsOffscreen || DesktopCoordinateInput.IsBlockedSinkElement(info, sensitive) ||
+            if (!info.IsEnabled || info.IsOffscreen || DesktopCoordinateInput.IsBlockedSinkElement(target, info, sensitive) ||
                 (info.ProcessId != target.Identity.Pid && info.ProcessId != target.Identity.HostPid))
                 return null;
 

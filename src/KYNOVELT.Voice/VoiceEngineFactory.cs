@@ -14,7 +14,7 @@ public static class VoiceEngineFactory
         config ??= new VoiceSessionConfig();
         modelManager ??= new VoiceModelManager(config.ModelsRootDirectory);
 
-        IAudioInputCapture input = new WindowsAudioInputCapture(config.SampleRate);
+        IAudioInputCapture input = new WindowsAudioInputCapture();
         IAudioOutputPlayer output = new WindowsAudioOutputPlayer();
         IEmotionAwareSpeechRecognizer recognizer = CreateSpeechRecognizer(config, modelManager);
         ISpeechSynthesisProvider synthesizer = CreateSpeechSynthesizer(config, modelManager);
@@ -41,7 +41,9 @@ public static class VoiceEngineFactory
 
         if (config.RecognitionBackend != VoiceBackendKind.WindowsNative)
         {
-            var sherpa = new SherpaOnnxSpeechRecognizer(modelManager, config.NumThreads);
+            string language = VoiceSessionConfig.RecognitionLanguages.Contains(config.RecognitionLanguage)
+                ? config.RecognitionLanguage : "en";
+            var sherpa = new SherpaOnnxSpeechRecognizer(modelManager, config.NumThreads, language);
             if (sherpa.IsAvailable || config.RecognitionBackend == VoiceBackendKind.SherpaOnnx)
                 return sherpa;
 

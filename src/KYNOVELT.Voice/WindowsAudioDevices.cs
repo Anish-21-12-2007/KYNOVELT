@@ -1,6 +1,9 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using KYNOVELT.Core;
-
+using NAudio.CoreAudioApi;
+using NAudio.Dsp;
+using NAudio.Wave;
 namespace KYNOVELT.Voice;
 
 public sealed record AudioDeviceReadiness(
@@ -47,38 +50,18 @@ public static class WindowsAudioDevices
     }
 }
 
-/// <summary>
-/// Zero-setup Win32 <c>winmm.dll</c> microphone capture (16kHz, 16-bit mono PCM) with real-time RMS metering.
-/// Uses <c>CALLBACK_EVENT</c> on a dedicated worker thread to avoid native callback reentrancy issues.
-/// </summary>
+/// <summary>Captures the default Windows microphone in shared mode and emits canonical PCM frames.</summary>
 public sealed class WindowsAudioInputCapture : IAudioInputCapture
 {
-    private const int BufferCount = 4;
-    private const int FrameDurationMs = 50;
-    private const uint CallbackEvent = 0x00050000;
-    private const uint WaveFormatPcm = 1;
-    private const uint WhdrDone = 0x00000001;
-    private const uint WaveMapper = 0xFFFFFFFF;
-
-    private readonly uint deviceId;
-    private readonly int sampleRate;
+    private const int FrameDurationMs = 25;
     private readonly object gate = new();
     private CancellationTokenSource? captureCts;
     private Task? workerTask;
     private volatile bool isCapturing;
     private bool disposed;
 
-    public WindowsAudioInputCapture(int sampleRate = 16000, uint deviceId = WaveMapper)
-    {
-        if (sampleRate <= 0)
-            throw new ArgumentOutOfRangeException(nameof(sampleRate));
-
-        this.sampleRate = sampleRate;
-        this.deviceId = deviceId;
-    }
-
     public bool IsCapturing => isCapturing;
-    public int SampleRate => sampleRate;
+    public int SampleRate => PcmAudioUtilities.TargetSampleRate;
 
     public event EventHandler<AudioFrameEventArgs>? FrameCaptured;
     public event EventHandler<float>? AudioLevelChanged;
@@ -88,14 +71,19 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
     {
         try
         {
-            uint count = WinMm.waveInGetNumDevs();
-            var devices = new List<string>((int)count);
-            for (uint i = 0; i < count; i++)
+            using var enumerator = new MMDeviceEnumerator();
+            var names = new List<string>();
+            if (enumerator.HasDefaultAudioEndpoint(DataFlow.Capture, Role.Console))
             {
-                if (WinMm.waveInGetDevCapsW(i, out WinMm.WAVEINCAPSW caps, (uint)Marshal.SizeOf<WinMm.WAVEINCAPSW>()) == 0)
-                    devices.Add(string.IsNullOrWhiteSpace(caps.szPname) ? $"Microphone {i + 1}" : caps.szPname);
+                using var primary = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+                names.Add(primary.FriendlyName);
+                foreach (MMDevice device in enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+                {
+                    using (device)
+                        if (device.ID != primary.ID) names.Add(device.FriendlyName);
+                }
             }
-            return devices.AsReadOnly();
+            return names.AsReadOnly();
         }
         catch
         {
@@ -105,23 +93,17 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
 
     public Task StartAsync(CancellationToken cancellation = default)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        cancellation.ThrowIfCancellationRequested();
-
         lock (gate)
         {
-            if (isCapturing)
-                return Task.CompletedTask;
-
-            if (WinMm.waveInGetNumDevs() == 0)
-                throw new InvalidOperationException("No Windows audio input (microphone) device was detected.");
+            ObjectDisposedException.ThrowIf(disposed, this);
+            cancellation.ThrowIfCancellationRequested();
+            if (workerTask is not null)
+                throw new InvalidOperationException("Microphone capture is already active.");
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             captureCts = cts;
-            isCapturing = true;
-
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            workerTask = Task.Run(() => CaptureLoop(ready, cts.Token), CancellationToken.None);
+            workerTask = Task.Run(() => CaptureAsync(ready, cts.Token));
             return ready.Task;
         }
     }
@@ -131,153 +113,65 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
         Task? pending;
         lock (gate)
         {
-            if (!isCapturing && workerTask is null)
-                return;
-
             captureCts?.Cancel();
             pending = workerTask;
         }
 
         if (pending is not null)
-        {
-            try
-            {
-                await pending.WaitAsync(cancellation).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Caller cancelled waiting; worker still cleans up via captureCts.
-            }
-        }
+            await pending.WaitAsync(cancellation).ConfigureAwait(false);
     }
 
-    private void CaptureLoop(TaskCompletionSource ready, CancellationToken token)
+    private async Task CaptureAsync(TaskCompletionSource ready, CancellationToken token)
     {
-        IntPtr hWaveIn = IntPtr.Zero;
-        using var waveEvent = new AutoResetEvent(false);
-        using var stopEvent = new ManualResetEvent(false);
-        using CancellationTokenRegistration cancelReg = token.Register(() =>
-        {
-            try { stopEvent.Set(); } catch (ObjectDisposedException) { }
-        });
-
-        int bufferBytes = (sampleRate * FrameDurationMs / 1000) * 2;
-        var buffers = new byte[BufferCount][];
-        var bufferHandles = new GCHandle[BufferCount];
-        var headerHandles = new GCHandle[BufferCount];
-        var headerPtrs = new IntPtr[BufferCount];
-        var prepared = new bool[BufferCount];
-
         try
         {
-            var format = WinMm.WAVEFORMATEX.CreatePcm16Mono(sampleRate);
-            uint openResult = WinMm.waveInOpen(
-                out hWaveIn,
-                deviceId,
-                ref format,
-                waveEvent.SafeWaitHandle.DangerousGetHandle(),
-                IntPtr.Zero,
-                CallbackEvent);
-
-            if (openResult != 0 || hWaveIn == IntPtr.Zero)
-                throw new InvalidOperationException($"Failed to open Windows audio input device (MMRESULT {openResult}).");
-
-            int hdrSize = Marshal.SizeOf<WinMm.WAVEHDR>();
-            for (int i = 0; i < BufferCount; i++)
+            token.ThrowIfCancellationRequested();
+            using var enumerator = new MMDeviceEnumerator();
+            using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
+            using var capture = new WasapiCapture(device, useEventSync: true, audioBufferMillisecondsLength: FrameDurationMs);
+            WaveFormat mix = capture.WaveFormat;
+            var converter = new MicrophonePcmConverter(mix);
+            var stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int frameBytes = SampleRate * FrameDurationMs / 1000 * sizeof(short);
+            byte[] frame = new byte[frameBytes];
+            int filled = 0;
+            capture.RecordingStopped += (_, args) => stopped.TrySetResult(args.Exception);
+            capture.DataAvailable += (_, args) =>
             {
-                buffers[i] = new byte[bufferBytes];
-                bufferHandles[i] = GCHandle.Alloc(buffers[i], GCHandleType.Pinned);
-
-                var hdr = new WinMm.WAVEHDR
+                if (token.IsCancellationRequested) return;
+                ReadOnlySpan<byte> pcm = converter.Convert(args.Buffer.AsSpan(0, args.BytesRecorded));
+                while (!pcm.IsEmpty && !token.IsCancellationRequested)
                 {
-                    lpData = bufferHandles[i].AddrOfPinnedObject(),
-                    dwBufferLength = (uint)bufferBytes
-                };
-                headerHandles[i] = GCHandle.Alloc(hdr, GCHandleType.Pinned);
-                headerPtrs[i] = headerHandles[i].AddrOfPinnedObject();
+                    int count = Math.Min(pcm.Length, frame.Length - filled);
+                    pcm[..count].CopyTo(frame.AsSpan(filled));
+                    filled += count;
+                    pcm = pcm[count..];
+                    if (filled != frame.Length) continue;
 
-                uint prep = WinMm.waveInPrepareHeader(hWaveIn, headerPtrs[i], (uint)hdrSize);
-                if (prep != 0)
-                    throw new InvalidOperationException($"waveInPrepareHeader failed (MMRESULT {prep}).");
-                prepared[i] = true;
-
-                uint add = WinMm.waveInAddBuffer(hWaveIn, headerPtrs[i], (uint)hdrSize);
-                if (add != 0)
-                    throw new InvalidOperationException($"waveInAddBuffer failed (MMRESULT {add}).");
-            }
-
-            uint startRes = WinMm.waveInStart(hWaveIn);
-            if (startRes != 0)
-                throw new InvalidOperationException($"waveInStart failed (MMRESULT {startRes}).");
-
-            ready.TrySetResult();
-
-            WaitHandle[] waits = [stopEvent, waveEvent];
-            while (!token.IsCancellationRequested)
-            {
-                int signaled = WaitHandle.WaitAny(waits, 200);
-                if (signaled == 0 || token.IsCancellationRequested)
-                    break;
-
-                for (int i = 0; i < BufferCount; i++)
-                {
-                    var hdr = Marshal.PtrToStructure<WinMm.WAVEHDR>(headerPtrs[i]);
-                    if ((hdr.dwFlags & WhdrDone) == 0)
-                        continue;
-
-                    int recorded = (int)Math.Min(hdr.dwBytesRecorded, (uint)bufferBytes);
-                    if (recorded > 0)
-                    {
-                        var frameCopy = new byte[recorded];
-                        Buffer.BlockCopy(buffers[i], 0, frameCopy, 0, recorded);
-                        float rms = PcmAudioUtilities.CalculateRms(frameCopy);
-
-                        AudioLevelChanged?.Invoke(this, rms);
-                        FrameCaptured?.Invoke(this, new AudioFrameEventArgs(frameCopy, rms, sampleRate, DateTimeOffset.UtcNow));
-                    }
-
-                    if (!token.IsCancellationRequested)
-                    {
-                        hdr.dwFlags &= ~WhdrDone;
-                        hdr.dwBytesRecorded = 0;
-                        Marshal.StructureToPtr(hdr, headerPtrs[i], fDeleteOld: false);
-                        uint addRes = WinMm.waveInAddBuffer(hWaveIn, headerPtrs[i], (uint)hdrSize);
-                        if (addRes != 0)
-                            throw new InvalidOperationException($"Windows audio input device disconnected or became unavailable (MMRESULT {addRes}).");
-                    }
+                    float rms = PcmAudioUtilities.CalculateRms(frame);
+                    AudioLevelChanged?.Invoke(this, rms);
+                    FrameCaptured?.Invoke(this, new AudioFrameEventArgs(frame, rms, SampleRate, DateTimeOffset.UtcNow));
+                    frame = new byte[frameBytes];
+                    filled = 0;
                 }
-            }
+            };
+
+            capture.StartRecording();
+            using var registration = token.Register(capture.StopRecording);
+            isCapturing = true;
+            ready.TrySetResult();
+            Exception? error = await stopped.Task.ConfigureAwait(false);
+            if (error is not null && !token.IsCancellationRequested)
+                CaptureFaulted?.Invoke(this, error);
         }
         catch (Exception ex)
         {
-            if (!ready.TrySetException(ex))
+            if (!ready.TrySetException(ex) && !token.IsCancellationRequested)
                 CaptureFaulted?.Invoke(this, ex);
         }
         finally
         {
-            if (hWaveIn != IntPtr.Zero)
-            {
-                WinMm.waveInStop(hWaveIn);
-                WinMm.waveInReset(hWaveIn);
-
-                int hdrSize = Marshal.SizeOf<WinMm.WAVEHDR>();
-                for (int i = 0; i < BufferCount; i++)
-                {
-                    if (prepared[i] && headerPtrs[i] != IntPtr.Zero)
-                        WinMm.waveInUnprepareHeader(hWaveIn, headerPtrs[i], (uint)hdrSize);
-                }
-
-                WinMm.waveInClose(hWaveIn);
-            }
-
-            for (int i = 0; i < BufferCount; i++)
-            {
-                if (headerHandles[i].IsAllocated)
-                    headerHandles[i].Free();
-                if (bufferHandles[i].IsAllocated)
-                    bufferHandles[i].Free();
-            }
-
+            AudioLevelChanged?.Invoke(this, 0f);
             lock (gate)
             {
                 isCapturing = false;
@@ -285,26 +179,85 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
                 captureCts = null;
                 workerTask = null;
             }
-
-            AudioLevelChanged?.Invoke(this, 0f);
         }
     }
 
     public void Dispose()
     {
-        if (disposed)
-            return;
+        lock (gate)
+        {
+            disposed = true;
+            captureCts?.Cancel();
+        }
+    }
+}
 
-        disposed = true;
-        captureCts?.Cancel();
-        try
+/// <summary>Downmixes and resamples successive WASAPI packets with continuous filter state.</summary>
+internal sealed class MicrophonePcmConverter
+{
+    private readonly WaveFormat format;
+    private readonly WdlResampler? resampler;
+    private readonly int bytesPerSample;
+
+    public MicrophonePcmConverter(WaveFormat format)
+    {
+        if (format is WaveFormatExtensible extensible)
+            format = extensible.ToStandardWaveFormat();
+        this.format = format;
+        bytesPerSample = format.BitsPerSample / 8;
+        if (!(format.Encoding == WaveFormatEncoding.Pcm && bytesPerSample is >= 1 and <= 4) &&
+            !(format.Encoding == WaveFormatEncoding.IeeeFloat && bytesPerSample == 4))
+            throw new NotSupportedException($"The Windows microphone format {format} is unsupported.");
+
+        if (format.SampleRate != PcmAudioUtilities.TargetSampleRate)
+            resampler = PcmAudioUtilities.CreateSpeechResampler(format.SampleRate);
+    }
+
+    public byte[] Convert(ReadOnlySpan<byte> packet)
+    {
+        int frames = packet.Length / format.BlockAlign;
+        if (frames == 0) return [];
+
+        float[] input;
+        int offset = 0;
+        if (resampler == null)
+            input = new float[frames];
+        else
+            resampler.ResamplePrepare(frames, 1, out input, out offset);
+        for (int frame = 0; frame < frames; frame++)
         {
-            workerTask?.Wait(TimeSpan.FromSeconds(2));
+            float sum = 0f;
+            for (int channel = 0; channel < format.Channels; channel++)
+            {
+                int index = frame * format.BlockAlign + channel * bytesPerSample;
+                sum += ReadSample(packet.Slice(index, bytesPerSample));
+            }
+            input[offset + frame] = sum / format.Channels;
         }
-        catch
+
+        if (resampler == null) return PcmAudioUtilities.Float32ToPcm16(input);
+
+        int capacity = (int)Math.Ceiling((double)frames * PcmAudioUtilities.TargetSampleRate / format.SampleRate) + 8;
+        float[] output = new float[capacity];
+        int count = resampler.ResampleOut(output, 0, frames, capacity, 1);
+        return PcmAudioUtilities.Float32ToPcm16(output.AsSpan(0, count));
+    }
+
+    private float ReadSample(ReadOnlySpan<byte> sample)
+    {
+        if (format.Encoding == WaveFormatEncoding.IeeeFloat)
         {
-            // Ensure Dispose never throws on cancellation/shutdown.
+            float value = BinaryPrimitives.ReadSingleLittleEndian(sample);
+            return float.IsFinite(value) ? Math.Clamp(value, -1f, 1f) : 0f;
         }
+
+        return bytesPerSample switch
+        {
+            1 => (sample[0] - 128) / 128f,
+            2 => BinaryPrimitives.ReadInt16LittleEndian(sample) / 32768f,
+            3 => ((sample[0] << 8) | (sample[1] << 16) | (sample[2] << 24)) / 2147483648f,
+            _ => BinaryPrimitives.ReadInt32LittleEndian(sample) / 2147483648f
+        };
     }
 }
 
@@ -314,7 +267,8 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
 /// </summary>
 public sealed class WindowsAudioOutputPlayer : IAudioOutputPlayer
 {
-    private const int ChunkDurationMs = 50;
+    private const int ChunkDurationMs = 45;
+    private const int QueuedBuffers = 3;
     private const uint CallbackEvent = 0x00050000;
     private const uint WhdrDone = 0x00000001;
     private const uint WaveMapper = 0xFFFFFFFF;
@@ -333,10 +287,12 @@ public sealed class WindowsAudioOutputPlayer : IAudioOutputPlayer
         get => volume;
         set
         {
-            volume = Math.Clamp(value, 0.0f, 1.0f);
-            IntPtr h = activeWaveOut;
-            if (h != IntPtr.Zero)
-                ApplyWaveOutVolume(h, volume);
+            lock (gate)
+            {
+                volume = Math.Clamp(value, 0.0f, 1.0f);
+                if (activeWaveOut != IntPtr.Zero)
+                    ApplyWaveOutVolume(activeWaveOut, volume);
+            }
         }
     }
 
@@ -362,25 +318,40 @@ public sealed class WindowsAudioOutputPlayer : IAudioOutputPlayer
         }
     }
 
-    public Task PlayAsync(EncodedAudio audio, CancellationToken cancellation = default)
+    private Task playbackTask = Task.CompletedTask;
+
+    public Task PlayAsync(EncodedAudio audio, CancellationToken cancellation = default) =>
+        PlayBufferedAsync([audio], cancellation);
+
+    internal Task PlayBufferedAsync(IReadOnlyList<EncodedAudio> batch, CancellationToken cancellation)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        ArgumentNullException.ThrowIfNull(audio);
-        cancellation.ThrowIfCancellationRequested();
-
-        if (audio.Data.IsEmpty)
-            return Task.CompletedTask;
-
-        Stop();
-
-        CancellationTokenSource cts;
         lock (gate)
         {
-            cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            ObjectDisposedException.ThrowIf(disposed, this);
+            cancellation.ThrowIfCancellationRequested();
+            Stop();
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             playbackCts = cts;
+            Task previous = playbackTask;
+            return playbackTask = Task.Run(async () =>
+            {
+                try
+                {
+                    try { await previous.ConfigureAwait(false); }
+                    catch (Exception) { /* The caller of the previous playback owns its error. */ }
+                    cts.Token.ThrowIfCancellationRequested();
+                    PlayInternal(new SpeechPlaybackQueue(batch), cts.Token);
+                }
+                finally
+                {
+                    lock (gate)
+                    {
+                        if (ReferenceEquals(playbackCts, cts)) playbackCts = null;
+                        cts.Dispose();
+                    }
+                }
+            });
         }
-
-        return Task.Run(() => PlayInternal(audio, cts), CancellationToken.None);
     }
 
     public void Stop()
@@ -388,162 +359,130 @@ public sealed class WindowsAudioOutputPlayer : IAudioOutputPlayer
         lock (gate)
         {
             playbackCts?.Cancel();
-            IntPtr h = activeWaveOut;
-            if (h != IntPtr.Zero)
-                WinMm.waveOutReset(h);
+            if (activeWaveOut != IntPtr.Zero)
+                WinMm.waveOutReset(activeWaveOut);
+            isPlaying = false;
         }
     }
 
-    private void PlayInternal(EncodedAudio audio, CancellationTokenSource cts)
+    private void PlayInternal(SpeechPlaybackQueue audio, CancellationToken token)
     {
-        CancellationToken token = cts.Token;
-        IntPtr hWaveOut = IntPtr.Zero;
+        if (audio.IsEmpty) return;
+        IntPtr waveOut = IntPtr.Zero;
         using var waveEvent = new AutoResetEvent(false);
-        using var stopEvent = new ManualResetEvent(false);
-        using CancellationTokenRegistration cancelReg = token.Register(() =>
-        {
-            try { stopEvent.Set(); } catch (ObjectDisposedException) { }
-            IntPtr h = activeWaveOut;
-            if (h != IntPtr.Zero)
-                WinMm.waveOutReset(h);
-        });
-
+        WaitHandle[] waits = [token.WaitHandle, waveEvent];
+        var queued = new Queue<WaveBuffer>(QueuedBuffers);
         try
         {
-            if (WinMm.waveOutGetNumDevs() == 0)
-                throw new InvalidOperationException("No Windows audio output (speaker or headphone) device was detected.");
-
-            (int sampleRate, short channels, short bitsPerSample, byte[] pcmBytes) = ExtractPcm(audio);
-            if (pcmBytes.Length == 0)
-                return;
-
             var format = new WinMm.WAVEFORMATEX
             {
                 wFormatTag = 1,
-                nChannels = (ushort)channels,
-                nSamplesPerSec = (uint)sampleRate,
-                wBitsPerSample = (ushort)bitsPerSample,
-                nBlockAlign = (ushort)(channels * (bitsPerSample / 8)),
-                nAvgBytesPerSec = (uint)(sampleRate * channels * (bitsPerSample / 8)),
-                cbSize = 0
+                nChannels = (ushort)audio.Channels,
+                nSamplesPerSec = (uint)audio.SampleRate,
+                wBitsPerSample = 16,
+                nBlockAlign = (ushort)(audio.Channels * sizeof(short)),
+                nAvgBytesPerSec = (uint)(audio.SampleRate * audio.Channels * sizeof(short))
             };
-
-            uint openResult = WinMm.waveOutOpen(
-                out hWaveOut,
-                WaveMapper,
-                ref format,
-                waveEvent.SafeWaitHandle.DangerousGetHandle(),
-                IntPtr.Zero,
-                CallbackEvent);
-
-            if (openResult != 0 || hWaveOut == IntPtr.Zero)
-                throw new InvalidOperationException($"Failed to open Windows audio output device (MMRESULT {openResult}).");
+            uint result = WinMm.waveOutOpen(out waveOut, WaveMapper, ref format,
+                waveEvent.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, CallbackEvent);
+            Check(result, "open");
 
             lock (gate)
             {
-                activeWaveOut = hWaveOut;
+                token.ThrowIfCancellationRequested();
+                activeWaveOut = waveOut;
                 isPlaying = true;
+                ApplyWaveOutVolume(waveOut, volume);
             }
 
-            ApplyWaveOutVolume(hWaveOut, volume);
-
-            int blockAlign = format.nBlockAlign;
-            int rawChunkBytes = Math.Max(blockAlign, (sampleRate * ChunkDurationMs / 1000) * blockAlign);
-            int chunkBytes = rawChunkBytes - (rawChunkBytes % blockAlign);
-            if (chunkBytes <= 0)
-                chunkBytes = pcmBytes.Length;
-
-            int hdrSize = Marshal.SizeOf<WinMm.WAVEHDR>();
-            WaitHandle[] waits = [stopEvent, waveEvent];
-
-            for (int offset = 0; offset < pcmBytes.Length && !token.IsCancellationRequested; offset += chunkBytes)
+            int bytesPerBuffer = audio.SampleRate * ChunkDurationMs / 1000 * format.nBlockAlign;
+            while (!audio.IsEmpty || queued.Count != 0)
             {
-                int len = Math.Min(chunkBytes, pcmBytes.Length - offset);
-                var chunk = new byte[len];
-                Buffer.BlockCopy(pcmBytes, offset, chunk, 0, len);
-
-                if (bitsPerSample == 16)
+                token.ThrowIfCancellationRequested();
+                while (queued.Count < QueuedBuffers && !audio.IsEmpty)
                 {
-                    float rms = PcmAudioUtilities.CalculateRms(chunk) * volume;
-                    PlaybackLevelChanged?.Invoke(this, rms);
-                    FramePlayed?.Invoke(this, new AudioFrameEventArgs(chunk, rms, sampleRate, DateTimeOffset.UtcNow, channels));
-                }
-
-                var bufHandle = GCHandle.Alloc(chunk, GCHandleType.Pinned);
-                var hdr = new WinMm.WAVEHDR
-                {
-                    lpData = bufHandle.AddrOfPinnedObject(),
-                    dwBufferLength = (uint)len
-                };
-                var hdrHandle = GCHandle.Alloc(hdr, GCHandleType.Pinned);
-                IntPtr hdrPtr = hdrHandle.AddrOfPinnedObject();
-                bool prepared = false;
-
-                try
-                {
-                    uint prep = WinMm.waveOutPrepareHeader(hWaveOut, hdrPtr, (uint)hdrSize);
-                    if (prep != 0)
-                        throw new InvalidOperationException($"waveOutPrepareHeader failed (MMRESULT {prep}).");
-                    prepared = true;
-
-                    uint write = WinMm.waveOutWrite(hWaveOut, hdrPtr, (uint)hdrSize);
-                    if (write != 0)
-                        throw new InvalidOperationException($"waveOutWrite failed (MMRESULT {write}).");
-
-                    while (!token.IsCancellationRequested)
+                    var buffer = new WaveBuffer(waveOut, audio.Read(bytesPerBuffer));
+                    queued.Enqueue(buffer);
+                    lock (gate)
                     {
-                        var current = Marshal.PtrToStructure<WinMm.WAVEHDR>(hdrPtr);
-                        if ((current.dwFlags & WhdrDone) != 0)
-                            break;
-
-                        int signaled = WaitHandle.WaitAny(waits, 100);
-                        if (signaled == 0 || token.IsCancellationRequested)
-                        {
-                            WinMm.waveOutReset(hWaveOut);
-                            break;
-                        }
+                        token.ThrowIfCancellationRequested();
+                        Check(WinMm.waveOutWrite(waveOut, buffer.Header, WaveBuffer.HeaderSize), "write");
                     }
                 }
-                finally
+
+                WaveBuffer current = queued.Peek();
+                float rms = PcmAudioUtilities.CalculateRms(current.Data) * Volume;
+                PlaybackLevelChanged?.Invoke(this, rms);
+                FramePlayed?.Invoke(this, new AudioFrameEventArgs(current.Data, rms, audio.SampleRate, DateTimeOffset.UtcNow, audio.Channels));
+                while (!current.IsDone)
                 {
-                    if (prepared)
-                        WinMm.waveOutUnprepareHeader(hWaveOut, hdrPtr, (uint)hdrSize);
-                    if (hdrHandle.IsAllocated)
-                        hdrHandle.Free();
-                    if (bufHandle.IsAllocated)
-                        bufHandle.Free();
+                    token.ThrowIfCancellationRequested();
+                    WaitHandle.WaitAny(waits);
                 }
+                queued.Dequeue().Dispose();
             }
         }
         finally
         {
             lock (gate)
             {
-                if (activeWaveOut == hWaveOut)
-                    activeWaveOut = IntPtr.Zero;
                 isPlaying = false;
-                if (ReferenceEquals(playbackCts, cts))
-                    playbackCts = null;
+                activeWaveOut = IntPtr.Zero;
+                if (waveOut != IntPtr.Zero)
+                {
+                    WinMm.waveOutReset(waveOut);
+                    while (queued.TryDequeue(out var buffer)) buffer.Dispose();
+                    WinMm.waveOutClose(waveOut);
+                }
             }
-
-            if (hWaveOut != IntPtr.Zero)
-            {
-                WinMm.waveOutReset(hWaveOut);
-                WinMm.waveOutClose(hWaveOut);
-            }
-
-            cts.Dispose();
             PlaybackLevelChanged?.Invoke(this, 0f);
         }
     }
 
-    private static (int SampleRate, short Channels, short BitsPerSample, byte[] PcmBytes) ExtractPcm(EncodedAudio audio)
+    private static void Check(uint result, string operation)
     {
-        ReadOnlySpan<byte> raw = audio.Data.Span;
-        if (PcmAudioUtilities.TryParseWav(raw, out int sampleRate, out short channels, out short bitsPerSample, out ReadOnlySpan<byte> pcm))
-            return (sampleRate, channels, bitsPerSample, pcm.ToArray());
+        if (result != 0)
+            throw new InvalidOperationException($"Windows audio output could not {operation} (MMRESULT {result}).");
+    }
 
-        return (16000, 1, 16, raw.ToArray());
+    private sealed class WaveBuffer : IDisposable
+    {
+        internal static readonly uint HeaderSize = (uint)Marshal.SizeOf<WinMm.WAVEHDR>();
+        private readonly IntPtr device;
+        private GCHandle dataPin;
+        private GCHandle headerPin;
+        internal byte[] Data { get; }
+        internal IntPtr Header => headerPin.AddrOfPinnedObject();
+        internal bool IsDone => (Marshal.PtrToStructure<WinMm.WAVEHDR>(Header).dwFlags & WhdrDone) != 0;
+
+        internal WaveBuffer(IntPtr device, byte[] data)
+        {
+            this.device = device;
+            Data = data;
+            dataPin = GCHandle.Alloc(data, GCHandleType.Pinned);
+            try
+            {
+                headerPin = GCHandle.Alloc(new WinMm.WAVEHDR
+                {
+                    lpData = dataPin.AddrOfPinnedObject(),
+                    dwBufferLength = (uint)data.Length
+                }, GCHandleType.Pinned);
+                Check(WinMm.waveOutPrepareHeader(device, Header, HeaderSize), "prepare a buffer");
+            }
+            catch
+            {
+                if (headerPin.IsAllocated) headerPin.Free();
+                dataPin.Free();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            WinMm.waveOutUnprepareHeader(device, Header, HeaderSize);
+            headerPin.Free();
+            dataPin.Free();
+        }
     }
 
     private static void ApplyWaveOutVolume(IntPtr hWaveOut, float normalizedVolume)
@@ -577,17 +516,6 @@ internal static class WinMm
         public ushort nBlockAlign;
         public ushort wBitsPerSample;
         public ushort cbSize;
-
-        public static WAVEFORMATEX CreatePcm16Mono(int sampleRate) => new()
-        {
-            wFormatTag = 1,
-            nChannels = 1,
-            nSamplesPerSec = (uint)sampleRate,
-            wBitsPerSample = 16,
-            nBlockAlign = 2,
-            nAvgBytesPerSec = (uint)(sampleRate * 2),
-            cbSize = 0
-        };
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -601,19 +529,6 @@ internal static class WinMm
         public uint dwLoops;
         public IntPtr lpNext;
         public IntPtr reserved;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    internal struct WAVEINCAPSW
-    {
-        public ushort wMid;
-        public ushort wPid;
-        public uint vDriverVersion;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string? szPname;
-        public uint dwFormats;
-        public ushort wChannels;
-        public ushort wReserved1;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -631,40 +546,10 @@ internal static class WinMm
     }
 
     [DllImport(Library)]
-    internal static extern uint waveInGetNumDevs();
-
-    [DllImport(Library, CharSet = CharSet.Unicode)]
-    internal static extern uint waveInGetDevCapsW(uint uDeviceID, out WAVEINCAPSW pwic, uint cbwic);
-
-    [DllImport(Library)]
     internal static extern uint waveOutGetNumDevs();
 
     [DllImport(Library, CharSet = CharSet.Unicode)]
     internal static extern uint waveOutGetDevCapsW(uint uDeviceID, out WAVEOUTCAPSW pwoc, uint cbwoc);
-
-    [DllImport(Library)]
-    internal static extern uint waveInOpen(out IntPtr phwi, uint uDeviceID, ref WAVEFORMATEX pwfx, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);
-
-    [DllImport(Library)]
-    internal static extern uint waveInPrepareHeader(IntPtr hwi, IntPtr pwh, uint cbwh);
-
-    [DllImport(Library)]
-    internal static extern uint waveInUnprepareHeader(IntPtr hwi, IntPtr pwh, uint cbwh);
-
-    [DllImport(Library)]
-    internal static extern uint waveInAddBuffer(IntPtr hwi, IntPtr pwh, uint cbwh);
-
-    [DllImport(Library)]
-    internal static extern uint waveInStart(IntPtr hwi);
-
-    [DllImport(Library)]
-    internal static extern uint waveInStop(IntPtr hwi);
-
-    [DllImport(Library)]
-    internal static extern uint waveInReset(IntPtr hwi);
-
-    [DllImport(Library)]
-    internal static extern uint waveInClose(IntPtr hwi);
 
     [DllImport(Library)]
     internal static extern uint waveOutOpen(out IntPtr phwo, uint uDeviceID, ref WAVEFORMATEX pwfx, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);

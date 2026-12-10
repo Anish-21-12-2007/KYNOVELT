@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using KYNOVELT.Core;
 using KYNOVELT.Voice;
 
@@ -15,7 +16,7 @@ public sealed class VoiceConversationTests
             "<|en|><|HAPPY|><|Speech|>First question",
             "<|en|><|NEUTRAL|><|Speech|>Second question");
         var synthesizer = new RecordingSpeechSynthesizer();
-        var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 50, frameDurationMs: 50);
+        var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 50);
         var config = new VoiceSessionConfig(EnableVad: true, EnableWakeWord: false, SpectrumBandCount: 28);
 
         using var coordinator = new VoiceSessionCoordinator(
@@ -165,6 +166,49 @@ public sealed class VoiceConversationTests
     }
 
     [Fact]
+    public async Task FirstStreamedSentencePlaysBeforeProviderCompletionAndInterruptRestoresListening()
+    {
+        const string sentence = "Your first answer is ready.";
+        var input = new FakeAudioInputCapture();
+        var output = new FakeAudioOutputPlayer { PlaybackDelay = TimeSpan.FromSeconds(5) };
+        var synthesizer = new RecordingSpeechSynthesizer();
+        using var coordinator = new VoiceSessionCoordinator(input, output,
+            new QueueSpeechRecognizer("<|en|><|NEUTRAL|><|Speech|><|woitn|>Start the conversation"),
+            synthesizer, new EnergyVoiceActivityDetector(silenceTimeoutMs: 50, minSpeechMs: 50), ownsDependencies: true);
+        var playback = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        output.PlaybackStarted += (_, _) => playback.TrySetResult();
+
+        await coordinator.StartListeningAsync(async (transcript, ct) =>
+        {
+            Assert.Equal("Start the conversation", transcript.Text);
+            int end = VoiceSessionCoordinator.FindCompletedSentenceEnd(sentence, 0);
+            _ = coordinator.EnqueueSentenceAsync(sentence[..end], ct);
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, ct); }
+            finally { providerCancelled.TrySetResult(); }
+            return "A stale second sentence.";
+        });
+        input.EmitFrame(PcmAudioUtilities.Float32ToPcm16(CreateSineSamples(800, 0.5f, 440)));
+        input.EmitFrame(new byte[1600]);
+        await playback.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(providerCancelled.Task.IsCompleted);
+        Assert.Equal(VoiceSessionState.Speaking, coordinator.State);
+        input.EmitFrame(PcmAudioUtilities.Float32ToPcm16(CreateSineSamples(400, 0.07f, 440)));
+        input.EmitFrame(PcmAudioUtilities.Float32ToPcm16(CreateSineSamples(400, 0.07f, 440)));
+        Assert.False(output.WasStopped);
+
+        long start = Stopwatch.GetTimestamp();
+        coordinator.Interrupt();
+        Assert.Equal(VoiceSessionState.Listening, coordinator.State);
+        Assert.True(output.WasStopped);
+        Assert.True(Stopwatch.GetElapsedTime(start) < TimeSpan.FromMilliseconds(150));
+        await providerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal([sentence], synthesizer.SynthesizedTexts.ToArray());
+        await coordinator.StopListeningAsync();
+        Assert.Equal(VoiceSessionState.Idle, coordinator.State);
+    }
+
+    [Fact]
     public async Task SpeakQueuedAndInterruptCancelRemainingChunksImmediately()
     {
         var input = new FakeAudioInputCapture();
@@ -228,7 +272,7 @@ public sealed class VoiceConversationTests
         var output = new FakeAudioOutputPlayer();
         var recognizer = new QueueSpeechRecognizer("<|en|><|NEUTRAL|>Start slow query");
         var synthesizer = new RecordingSpeechSynthesizer();
-        var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 50, frameDurationMs: 50);
+        var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 50);
         var config = new VoiceSessionConfig(AllowBargeIn: true, BargeInRmsThreshold: 0.05f);
 
         using var coordinator = new VoiceSessionCoordinator(

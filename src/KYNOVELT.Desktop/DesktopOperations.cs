@@ -113,6 +113,11 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         }
     }
 
+    internal bool IsTaskTarget(DesktopTarget target)
+    {
+        lock (stateGate) return !IsRevoked && taskTargets.Contains(target);
+    }
+
     internal void Revoke()
     {
         revoked = true;

@@ -86,6 +86,11 @@ internal sealed partial class DesktopTarget
         Visit(AutomationElement.FromHandle(surfaceRoot), 0);
         return masks;
 
+        bool IsReadOnlyBrowserDocument(AutomationElement element) =>
+            DesktopCoordinateInput.IsSupportedBrowser(this) &&
+            element.TryGetCurrentPattern(TextPattern.Pattern, out object pattern) &&
+            ((TextPattern)pattern).DocumentRange.GetAttributeValue(TextPattern.IsReadOnlyAttribute) is true;
+
         void Visit(AutomationElement element, int depth)
         {
             token.ThrowIfCancellationRequested();
@@ -104,7 +109,8 @@ internal sealed partial class DesktopTarget
             bool isPasswordEdit = child != 0 && Class(child).Equals("Edit", StringComparison.OrdinalIgnoreCase) &&
                 (GetWindowLongW(child, -16) & 0x20) != 0;
             bool isStrictEditable = info.IsPassword || isPasswordEdit || IsCredentialControl(info, _ => false) ||
-                info.ControlType == ControlType.Edit || info.ControlType == ControlType.Document;
+                info.ControlType == ControlType.Edit ||
+                info.ControlType == ControlType.Document && !IsReadOnlyBrowserDocument(element);
             bool hasValuePattern = !isStrictEditable && element.TryGetCurrentPattern(ValuePattern.Pattern, out _);
 
             if (isStrictEditable || hasValuePattern)

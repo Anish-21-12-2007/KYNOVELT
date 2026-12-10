@@ -339,7 +339,7 @@ public sealed class VoiceSessionCoordinatorTests
     [Fact]
     public void EnergyVadExtractsSpeechSegmentAfterSilenceTimeout()
     {
-        using var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 100, frameDurationMs: 50);
+        using var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 100);
 
         float[] silence = new float[800];
         float[] tone = CreateSineSamples(800, 0.35f);

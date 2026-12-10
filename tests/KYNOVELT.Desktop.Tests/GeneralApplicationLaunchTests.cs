@@ -32,6 +32,44 @@ public sealed class GeneralApplicationLaunchTests
     }
 
     [Theory]
+    [InlineData(ProviderKind.OpenAI, "gpt-4.1", true)]
+    [InlineData(ProviderKind.OpenAI, "gpt-4o-mini-transcribe", false)]
+    [InlineData(ProviderKind.Anthropic, "claude-sonnet-4-6", true)]
+    [InlineData(ProviderKind.Gemini, "gemini-2.5-flash", true)]
+    [InlineData(ProviderKind.Gemini, "gemini-2.5-flash-tts", false)]
+    public void ApiKeyVisionDefaultsToKnownModelCapability(ProviderKind kind, string model, bool vision)
+    {
+        var form = new ProviderForm { Kind = kind, Model = model };
+        Assert.Equal(vision, form.Build().Capabilities.Vision);
+        form.Vision = false;
+        Assert.False(form.Build().Capabilities.Vision);
+    }
+
+    [Fact]
+    public void FollowRequiresDistinctWindowAndTheOriginalProcessIdentity()
+    {
+        var source = new DesktopCandidate(1, 7, DateTime.UnixEpoch, @"C:\Chrome\chrome.exe", "Google Chrome",
+            "Chrome_WidgetWin_1", "Profile picker", false);
+        var successor = source with { Handle = 2, Title = "Browser" };
+        Assert.True(DesktopWindowNavigation.IsSameProcessSuccessor(source, successor));
+        Assert.False(DesktopWindowNavigation.IsSameProcessSuccessor(source, source));
+        Assert.False(DesktopWindowNavigation.IsSameProcessSuccessor(source, successor with { Pid = 8 }));
+        Assert.False(DesktopWindowNavigation.IsSameProcessSuccessor(source, successor with { Started = source.Started.AddSeconds(1) }));
+        Assert.False(DesktopWindowNavigation.IsSameProcessSuccessor(source, successor with { Image = @"C:\other\chrome.exe" }));
+    }
+
+    [Theory]
+    [InlineData("window.list", "window.list", "List windows")]
+    [InlineData("desktop.focus_window", "desktop.focus_window", "Focus window")]
+    [InlineData("window.observe", "window.observe", "Observe window")]
+    [InlineData("screen.observe", "Google Chrome", "Capture Google Chrome")]
+    public void ToolCardsDisplayOneHumanReadableLabel(string name, string target, string expected)
+    {
+        var card = new ActionCard(Guid.NewGuid(), name) { Target = target, State = "Verified" };
+        Assert.Equal(expected, card.CompactSummary);
+    }
+
+    [Theory]
     [InlineData("ms-settings:", "Settings")]
     [InlineData("calc.exe", "Calculator")]
     [InlineData("explorer.exe", "File Explorer")]

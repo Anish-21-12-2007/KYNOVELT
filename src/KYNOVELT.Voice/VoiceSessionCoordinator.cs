@@ -204,10 +204,11 @@ public sealed class VoiceSessionCoordinator : IDisposable
             (oldSession, oldTurn) = DetachListeningLocked();
         }
 
+        outputPlayer.Stop();
+        TransitionTo(VoiceSessionState.Idle);
         CancelActiveTurn(oldTurn);
         oldSession?.Cancel();
         CancelAndClearSpeechQueue();
-        outputPlayer.Stop();
 
         try
         {
@@ -221,7 +222,6 @@ public sealed class VoiceSessionCoordinator : IDisposable
         oldSession?.Dispose();
         UpdateSpeechDetected(false);
         EmitZeroSpectrum();
-        TransitionTo(VoiceSessionState.Idle);
     }
 
     private (CancellationTokenSource? Capture, CancellationTokenSource? Turn) DetachListeningLocked()
@@ -281,7 +281,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
             lock (stateGate)
             {
                 CheckTurn();
-                LastTranscript = transcript = recognized;
+                LastTranscript = transcript = recognized with { Text = SenseVoiceTagParser.Parse(recognized.Text).Text };
             }
 
             if (string.IsNullOrWhiteSpace(transcript.Text))
@@ -331,7 +331,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
         catch (Exception ex) when (ex is OperationCanceledException || token.IsCancellationRequested)
         {
             wasInterrupted = true;
-            TransitionTo(VoiceSessionState.Interrupted, turnCts);
+            if (State != GetRestingState())
+                TransitionTo(VoiceSessionState.Interrupted, turnCts);
         }
         finally
         {
@@ -443,19 +444,19 @@ public sealed class VoiceSessionCoordinator : IDisposable
                 sessionCts = CancellationTokenSource.CreateLinkedTokenSource(listeningLifetime);
         }
 
+        outputPlayer.Stop();
         CancelActiveTurn(turn);
         retiredCapture?.Cancel();
         retiredCapture?.Dispose();
         consecutiveBargeInFrames = 0;
-        Volatile.Write(ref recentOutputRms, 0f);
         CancelAndClearSpeechQueue();
-        outputPlayer.Stop();
         if (isListening)
         {
             try { vad.Reset(); } catch (ObjectDisposedException) { }
         }
         EmitZeroSpectrum();
         TransitionTo(VoiceSessionState.Interrupted, turn);
+        TransitionTo(GetRestingState());
     }
 
     private static void CancelActiveTurn(CancellationTokenSource? turn)
@@ -571,7 +572,13 @@ public sealed class VoiceSessionCoordinator : IDisposable
         while (end < text.Length && text[end] is '"' or '\'' or ')' or ']')
             end++;
 
-        if (end == text.Length) return completeText ? end : -1;
+        if (end == text.Length)
+        {
+            if (completeText || mark != '.' ||
+                (punctuation > 0 && !char.IsDigit(text[punctuation - 1]) && !IsAbbreviationBeforePeriod(text, punctuation)))
+                return end;
+            return -1;
+        }
         if (!char.IsWhiteSpace(text[end]) || (mark == '.' && IsAbbreviationBeforePeriod(text, punctuation)))
             return -1;
         return end;
@@ -679,12 +686,12 @@ public sealed class VoiceSessionCoordinator : IDisposable
             EmitZeroSpectrum();
             Interlocked.Exchange(ref playbackFramesObserved, 0);
 
-            bool noActiveTurn;
+            VoiceSessionState next;
             lock (stateGate)
-                noActiveTurn = activeTurnCts is null;
+                next = activeTurnCts is { IsCancellationRequested: false } ? VoiceSessionState.Thinking : GetRestingState();
 
-            if (!disposed && noActiveTurn)
-                TransitionTo(GetRestingState());
+            if (State == VoiceSessionState.Speaking)
+                TransitionTo(next);
         }
         finally
         {
@@ -754,6 +761,22 @@ public sealed class VoiceSessionCoordinator : IDisposable
             return;
 
         token.ThrowIfCancellationRequested();
+        if (outputPlayer is WindowsAudioOutputPlayer buffered)
+        {
+            // Finish synthesis for the batch before opening the device so a slow sentence
+            // cannot starve playback mid-reply.
+            var audio = new List<EncodedAudio>(chunks.Count);
+            foreach (string chunk in chunks)
+            {
+                token.ThrowIfCancellationRequested();
+                audio.Add(await synthesizer.SynthesizeAsync(chunk, token).ConfigureAwait(false));
+            }
+            Interlocked.Exchange(ref playbackFramesObserved, 0);
+            buffered.Volume = Math.Clamp(config.Volume, 0f, 1f);
+            await buffered.PlayBufferedAsync(audio, token).ConfigureAwait(false);
+            return;
+        }
+
         EncodedAudio currentAudio = await synthesizer.SynthesizeAsync(chunks[0], token).ConfigureAwait(false);
 
         for (int i = 0; i < chunks.Count; i++)
@@ -859,9 +882,12 @@ public sealed class VoiceSessionCoordinator : IDisposable
                     {
                         consecutiveBargeInFrames = 0;
                         Interrupt();
+                        lock (stateGate)
+                            captureToken = sessionCts?.Token;
+                        currentState = GetRestingState();
+                        isSpeakingOrPlaying = false;
                     }
-
-                    return;
+                    else return;
                 }
             }
 
@@ -869,7 +895,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
             if (isSpeakingOrPlaying)
                 return;
         }
-        else if (isEchoGated)
+        if (isEchoGated)
         {
             // Suppress residual speaker echo tail right after TTS stops without dropping silence hang-over frames.
             float echoThreshold = ComputeEffectiveBargeInThreshold(isEchoGated: true);
@@ -1117,7 +1143,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
 
         float outputRms = Volatile.Read(ref recentOutputRms);
         float adaptiveEchoFloor = outputRms * BargeInEchoMarginMultiplier;
-        return Math.Clamp(Math.Max(baseThreshold, adaptiveEchoFloor), baseThreshold, 0.95f);
+        return Math.Clamp(Math.Max(0.08f, adaptiveEchoFloor), baseThreshold, 0.95f);
     }
 
     private static bool HasSpeechBandEnergy(AudioFrameEventArgs e)

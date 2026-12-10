@@ -4,6 +4,9 @@
              xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls"
              Width="280" MinWidth="260">
     <Border Margin="8" Background="#F2111317" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="22" Padding="12,10">
+        <Border.InputBindings>
+            <KeyBinding Key="Escape" Command="{Binding InterruptVoiceCommand}" />
+        </Border.InputBindings>
         <Border.Effect>
             <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.45" />
         </Border.Effect>
@@ -41,7 +44,7 @@
                         <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE720;" Foreground="{DynamicResource Ink}" />
                     </Button>
                     <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource GhostButton}" Padding="6,6"
-                            ToolTip="Interrupt / Stop" AutomationProperties.Name="Interrupt voice">
+                            ToolTip="Interrupt (Esc)" AutomationProperties.Name="Interrupt voice">
                         <Border Width="9" Height="9" CornerRadius="2" Background="{DynamicResource HudDanger}" />
                     </Button>
                     <Button Click="SwitchToText" Style="{StaticResource GhostButton}" Padding="6,6"
@@ -50,6 +53,18 @@
                     </Button>
                 </StackPanel>
             </Grid>
+
+            <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap" FontSize="10"
+                       Foreground="{DynamicResource Muted}" Margin="0,5,0,0" />
+            <StackPanel Visibility="{Binding VoicePackMissing,Converter={StaticResource Visible}}" Margin="0,5,0,0">
+                <TextBlock Text="Using basic Windows SAPI" Foreground="{DynamicResource HudWarning}"
+                           FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}"
+                           AutomationProperties.LiveSetting="Polite" />
+                <Button Content="Download JARVIS Voice Pack" Command="{Binding DownloadVoiceModelsCommand}"
+                        ToolTip="Improve speech recognition with the offline voice pack. Downloads from github.com and release-assets.githubusercontent.com."
+                        Style="{StaticResource HudMiniButton}" HorizontalAlignment="Left" Padding="5,2" Margin="0,2,0,0" />
+            </StackPanel>
 
             <!-- Compact Live Transcript / Reply Drawer (Expands widget to ~220px height when active) -->
             <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"

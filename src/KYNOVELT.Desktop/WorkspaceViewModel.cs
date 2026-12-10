@@ -301,7 +301,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
 
     private async Task RunAsync(SessionProfile selected, string instruction, bool work, bool conversationOnly, bool fromBar,
         string requestText, RunItem run, Lazy<Workspace> workspace, bool clearComposerDraft = true,
-        bool preserveComposer = false, CancellationToken requestCancellation = default, Action<string>? onReplySnapshot = null)
+        bool preserveComposer = false, CancellationToken requestCancellation = default, Action<int, string>? onReplySnapshot = null)
     {
         var capabilities = CurrentComputerUseCapabilities;
         IToolRegistry FilterPracticeTools(IToolRegistry registry) => new RegisteredTools(registry.Declarations
@@ -383,6 +383,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         DesktopCoordinateTools? coordinateTools = null;
         ContinuationVisionReviewTool? turnVisionReviewTool = null;
         bool isGraphical = isVision;
+        bool generalDesktop = false;
         bool pureCalculator = false;
         if (conversationOnly)
         {
@@ -403,7 +404,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         {
             var registries = new List<IToolRegistry>();
             bool automaticTargets = automaticAppDiscovery != null && ComputerUseEnabled && ForegroundGraphics && !sessionGraphicalRestricted;
-            bool allowDesktopWindows = (work || automaticTargets) && ComputerUseEnabled && !sessionGraphicalRestricted &&
+            generalDesktop = automaticTargets;
+            bool allowDesktopWindows = ComputerUseEnabled && !sessionGraphicalRestricted &&
                 windowProfile == selected && HasEnrolledWindows &&
                 (ForegroundGraphics || (presentationState == WindowPresentationState.Minimized && fromBar));
             if (allowDesktopWindows)
@@ -419,7 +421,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
                 new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret);
             activeDesktopOperations = desktop;
-            bool allowVisionTurn = work && selected.Config.Capabilities.Vision && desktop != null;
+            bool allowVisionTurn = selected.Config.Capabilities is { Vision: true, NativeFunctions: true } && desktop != null;
+            generalDesktop |= allowDesktopWindows;
             if (desktop != null)
             {
                 registries.Add(desktop.Register());
@@ -429,11 +432,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     desktop,
                     ContainsSessionSecret,
                     ActiveWorkspace,
-                    allowVisionTurn ? StageWorkVisionObservation : null,
+                    allowVisionTurn ? StageDesktopVisionObservation : null,
                     onLocalFrameCaptured: (png, target) => UpdateLocalScreenPreview(png, target,
                         () => ReferenceEquals(activeDesktopOperations, desktop) && !desktop.IsRevoked),
                     capabilities: capabilities,
-                    automaticTargets: automaticTargets);
+                    automaticTargets: automaticTargets,
+                    followForeground: automaticTargets ? windowNavigation!.TryFollowForeground : null);
                 registries.Add(coordinateTools);
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (allowVisionTurn)
@@ -579,7 +583,9 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         owner.ChangeMode(mode); authority = owner;
         var observedPolicy = new ObservedPolicy(owner.Policy, ObserveProposal);
         var taskBudget = imageReview != null ? new ExecutionBudget(visionTurns * 2, TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(90)) :
-            work ? WorkExecutionBudget : multiStep ? ExecutionTask.AgentBudget : ExecutionBudget.Default;
+            work && (!generalDesktop || ExtendedWorkBudget) ? WorkExecutionBudget :
+            generalDesktop ? DesktopExecutionBudget :
+            multiStep ? ExecutionTask.AgentBudget : ExecutionBudget.Default;
         using var task = new ExecutionTask(tools, observedPolicy, this, taskBudget, taskId: run.Id);
         execution = task;
         inspected = run;
@@ -627,7 +633,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 }
                 var effectiveLimits = imageReview != null ? new AgentLimits(visionTurns, visionTurns, 1, 64 * 1024, 32 * 1024) :
                     pureCalculator ? new AgentLimits(MaxTurns: 2, MaxActions: 1, MaxFailures: 1) :
-                    work ? WorkAgentLimits : AgentLimits.Default;
+                    generalDesktop ? DesktopAgentLimits : work ? WorkAgentLimits : AgentLimits.Default;
                 effectiveMaxTurns = effectiveLimits.MaxTurns;
                 var progress = new Progress<AgentProgress>(p =>
                 {
@@ -689,7 +695,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                             Volatile.Read(ref activeStreamTurn) == delta.Turn && Volatile.Read(ref suppressedStreamTurn) != delta.Turn)
                         {
                             StreamingReplyText = snapshotText;
-                            onReplySnapshot?.Invoke(snapshotText);
+                            onReplySnapshot?.Invoke(delta.Turn, snapshotText);
                         }
                     });
                 }
@@ -754,14 +760,19 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     ? $"{run.DisplayState}. Delivery of the latest approved screenshot is unconfirmed. Responses received: {responded}."
                     : responded > 0 ? $"{run.DisplayState}. Visual responses received: {responded}." : $"{run.DisplayState}. No screenshot sent.";
             }
-            else if (outcome.ModelReply is string reply && (normalChat || !work || assessment.State == ObjectiveState.Completed))
+            else if (!string.IsNullOrWhiteSpace(outcome.ModelReply) &&
+                (normalChat || !work || assessment.State == ObjectiveState.Completed))
             {
                 if (normalChat) thread.Messages[userMessage] = thread.Messages[userMessage] with { ContextRole = ConversationRole.User };
-                thread.Messages.Add(new(selected.Config.ProviderId + " · model", reply)
+                thread.Messages.Add(new(selected.Config.ProviderId + " · model", outcome.ModelReply)
                     { ContextRole = normalChat ? ConversationRole.Assistant : null });
                 if (normalChat && work) thread.Messages.Add(new("Execution", run.Detail));
-                if (AutoSpeakReplies && !voiceListening && !VoiceConversationEnabled && VoiceModeActive && ForegroundGraphics)
-                    _ = SpeakReplyAsync(reply);
+            }
+            else if (!normalChat && outcome.Actions.Count != 0)
+            {
+                var lastEffect = outcome.Actions.LastOrDefault(a => a.Result.Status == ExecutionStatus.Verified);
+                string details = lastEffect == null ? run.Detail : $"{lastEffect.Result.Message}\n{run.Detail}";
+                thread.Messages.Add(new("KYNOVELT", details));
             }
             if (outcome.Status == ExecutionStatus.ApprovalTimedOut)
             {
@@ -781,6 +792,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.State = "Cancelled";
             run.Detail = "Task cancelled before completion.";
             thread.Messages.Add(new("Execution · Cancelled", run.Detail));
+            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         catch (ProviderFailure ex)
         {
@@ -789,12 +801,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.Detail = ex.Message;
             Feedback = ex.Message;
             thread.Messages.Add(new("Execution · Provider failed", run.Detail));
+            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         catch (Exception)
         {
             run.ObjectiveStatus = ObjectiveState.Unverified;
             run.State = "Unverified"; run.Detail = "The operation ended unexpectedly. Inspect the task before retrying.";
             thread.Messages.Add(new("Execution", run.Detail));
+            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         finally
         {
@@ -1205,7 +1219,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         RevokeDesktopWindows();
     }
 
-    private void StageWorkVisionObservation(VisionObservation obs)
+    private static readonly ExecutionBudget DesktopExecutionBudget = new(40, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(2));
+    private static readonly AgentLimits DesktopAgentLimits = new(MaxTurns: 24, MaxActions: 32, MaxFailures: 4);
+
+    private void StageDesktopVisionObservation(VisionObservation obs)
     {
         DispatchUi(() =>
         {

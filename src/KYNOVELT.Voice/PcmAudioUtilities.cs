@@ -408,7 +408,7 @@ public static class PcmAudioUtilities
                 throw new NotSupportedException($"Unsupported WAV bit depth: {bitsPerSample}. Expected 16-bit PCM.");
 
             float[] mono = DownmixPcm16ToMono(pcm, channels);
-            return sampleRate == TargetSampleRate ? mono : ResampleLinear(mono, sampleRate, TargetSampleRate);
+            return sampleRate == TargetSampleRate ? mono : ResampleSpeech(mono, sampleRate);
         }
 
         if (audio.MediaType.Contains("pcm", StringComparison.OrdinalIgnoreCase) ||
@@ -416,7 +416,7 @@ public static class PcmAudioUtilities
         {
             int parsedRate = ParseSampleRateFromMediaType(audio.MediaType) ?? TargetSampleRate;
             float[] mono = Pcm16ToFloat32(raw);
-            return parsedRate == TargetSampleRate ? mono : ResampleLinear(mono, parsedRate, TargetSampleRate);
+            return parsedRate == TargetSampleRate ? mono : ResampleSpeech(mono, parsedRate);
         }
 
         throw new NotSupportedException($"Unsupported audio media type '{audio.MediaType}'. Expected audio/wav or audio/pcm.");
@@ -449,25 +449,28 @@ public static class PcmAudioUtilities
         return mono;
     }
 
-    private static float[] ResampleLinear(float[] input, int sourceRate, int targetRate)
+    internal static NAudio.Dsp.WdlResampler CreateSpeechResampler(int sourceRate)
     {
-        if (input.Length == 0 || sourceRate == targetRate)
-            return input;
+        var resampler = new NAudio.Dsp.WdlResampler();
+        resampler.SetMode(interp: true, filtercnt: 0, sinc: true, sinc_size: 64);
+        resampler.SetFeedMode(true);
+        resampler.SetRates(sourceRate, TargetSampleRate);
+        return resampler;
+    }
 
-        double ratio = (double)sourceRate / targetRate;
-        int targetLength = Math.Max(1, (int)Math.Round(input.Length / ratio));
+    private static float[] ResampleSpeech(float[] input, int sourceRate)
+    {
+        if (input.Length == 0) return [];
+        var resampler = CreateSpeechResampler(sourceRate);
+        int targetLength = Math.Max(1, (int)Math.Round((double)input.Length * TargetSampleRate / sourceRate));
         var output = new float[targetLength];
-
-        for (int i = 0; i < targetLength; i++)
-        {
-            double srcPos = i * ratio;
-            int idx0 = (int)Math.Floor(srcPos);
-            int idx1 = Math.Min(idx0 + 1, input.Length - 1);
-            double frac = srcPos - idx0;
-            output[i] = (float)(input[idx0] * (1.0 - frac) + input[idx1] * frac);
-        }
-
-        return output;
+        // One extra requested input sample makes WDL flush the FIR tail at end of stream.
+        resampler.ResamplePrepare(input.Length + 1, 1, out float[] prepared, out int offset);
+        input.CopyTo(prepared, offset);
+        int written = resampler.ResampleOut(output, 0, input.Length, output.Length, 1);
+        for (int i = 0; i < written; i++)
+            output[i] = Math.Clamp(output[i], -1f, 1f);
+        return output[..written];
     }
 
     private static int? ParseSampleRateFromMediaType(string mediaType)

@@ -298,21 +298,18 @@ internal sealed partial class WorkspaceViewModel
             ? parsedPerf
             : HudPerformanceProfile.Balanced;
         performanceController.SetProfile((PerformanceProfileKind)performanceProfile);
-        selectedVoiceEngine = VoiceEngineChoices.Contains(behavior.SelectedVoiceEngine)
-            ? behavior.SelectedVoiceEngine!
-            : "Windows SAPI";
         voiceSpeed = Math.Clamp(Math.Round(behavior.VoiceSpeed ?? 1.0, 2), 0.75, 1.5);
         voiceVolume = Math.Clamp(behavior.VoiceVolume ?? 85.0, 0.0, 100.0);
-        autoSpeakReplies = behavior.AutoSpeakReplies;
+        autoSpeakReplies = behavior.VoiceAutoSpeakPreference ?? true;
     }
 
     private ApplicationSettings SnapshotBehaviorSettings() => behavior with
     {
         PerformanceProfile = performanceProfile.ToString(),
-        SelectedVoiceEngine = selectedVoiceEngine,
         VoiceSpeed = voiceSpeed,
         VoiceVolume = voiceVolume,
-        AutoSpeakReplies = autoSpeakReplies
+        AutoSpeakReplies = autoSpeakReplies,
+        VoiceAutoSpeakPreference = autoSpeakReplies
     };
 
     private void ResetBehaviorSettings()
@@ -323,10 +320,15 @@ internal sealed partial class WorkspaceViewModel
         memoryToolsGrant = null;
         performanceProfile = HudPerformanceProfile.Balanced;
         performanceController.SetProfile(PerformanceProfileKind.Balanced);
-        selectedVoiceEngine = "Windows SAPI";
         voiceSpeed = 1.0;
         voiceVolume = 85.0;
-        autoSpeakReplies = false;
+        autoSpeakReplies = true;
+        ClearVoiceConversationConsent();
+        RebuildVoiceCoordinatorIfIdle();
+        Changed(nameof(VoiceRecognitionLanguageIndex));
+        Changed(nameof(VoiceDraftOnly));
+        Changed(nameof(AutoSpeakReplies));
+        Changed(nameof(VoiceConversationDestination));
         pendingRestoredJobs = [];
         ClearAllScheduledJobs();
         InterruptGraphicalWork();

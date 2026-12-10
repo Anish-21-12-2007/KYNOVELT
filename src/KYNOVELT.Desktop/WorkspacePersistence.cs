@@ -41,10 +41,19 @@ internal sealed partial class WorkspaceViewModel
         {
             var key = store?.ReadCredential(saved);
             // Older profiles used the same false value for the default and for a manual choice.
-            var current = saved.NativeFunctionsConfigured ? saved : saved with
+            var current = saved with
             {
                 NativeFunctionsConfigured = true,
-                Config = saved.Config with { Capabilities = saved.Config.Capabilities with { NativeFunctions = true } }
+                VisionConfigured = true,
+                Config = saved.Config with
+                {
+                    Capabilities = saved.Config.Capabilities with
+                    {
+                        NativeFunctions = !saved.NativeFunctionsConfigured || saved.Config.Capabilities.NativeFunctions,
+                        Vision = saved.Config.Capabilities.Vision ||
+                            !saved.VisionConfigured && ModelCatalog.SupportsImageByDefault(saved.Kind, saved.Config.Model)
+                    }
+                }
             };
             try { Profiles.Add(OpenProfile(current, key)); }
             catch (Exception) { Profiles.Add(OpenProfile(current, null)); }
@@ -225,7 +234,7 @@ internal sealed partial class WorkspaceViewModel
 
             if (retain && !supplied) config = config with { Credential = existing!.Config.Credential };
             var saved = new SavedProfile(existing?.Saved.Id ?? Guid.NewGuid(), display, Form.Kind, config, Form.Remember)
-                { NativeFunctionsConfigured = true };
+                { NativeFunctionsConfigured = true, VisionConfigured = true };
             next = OpenProfile(saved, key);
             if (!supplied && retain && existing!.Config == config && existing.Saved.Remember == saved.Remember)
             {
@@ -379,6 +388,7 @@ internal sealed partial class WorkspaceViewModel
         if (model == null || !Editable || !ModelChoices.Contains(model)) return;
         Form.Model = model.Id;
         Form.Tools = model.NativeFunctions != false;
+        Form.Vision = model.Vision ?? ModelCatalog.SupportsImageByDefault(Form.Kind, model.Id);
     }
 
     public Task RefreshModelsAsync(string enteredKey)

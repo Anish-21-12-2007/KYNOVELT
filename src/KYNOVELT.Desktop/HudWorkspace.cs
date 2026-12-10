@@ -699,15 +699,33 @@ internal sealed partial class WorkspaceViewModel
     private ThreadItem? voiceConversationThread;
     private SessionProfile? voiceConversationProfile;
     private object? voiceConversationConnection;
+    private ProviderConfiguration? voiceConversationConfiguration;
     private CancellationTokenSource? automaticVoiceTurn;
 
     public bool CanConfigureVoice => !closing && !stopped;
-    public bool CanEnableVoiceConversation => CanUseVoiceControls &&
+    public bool CanEnableVoiceConversation => CanUseVoiceControls && !VoiceDraftOnly &&
         profile?.Connection is IAgentProvider and not ChatGptConnection { CanGenerate: false };
 
-    public string VoiceConversationDestination => profile?.Connection is IAgentProvider
-        ? $"Recognized speech goes to {profile.Config.Destination.AbsoluteUri} while listening."
-        : "Connect a model to enable continuous conversation.";
+    public string VoiceConversationDestination => VoiceDraftOnly
+        ? "Voice transcripts stay in the draft."
+        : profile?.Connection is IAgentProvider and not ChatGptConnection { CanGenerate: false }
+            ? $"Start Listening sends transcripts to {MemoryToolDestination(profile)}."
+            : "Connect a model for hands-free conversation.";
+
+    public bool VoiceDraftOnly
+    {
+        get => behavior.VoiceDraftOnly;
+        set
+        {
+            if (!CanConfigureVoice || value == behavior.VoiceDraftOnly) return;
+            behavior = behavior with { VoiceDraftOnly = value };
+            if (value) ClearVoiceConversationConsent();
+            Changed(nameof(VoiceDraftOnly));
+            Changed(nameof(CanEnableVoiceConversation));
+            Changed(nameof(VoiceConversationDestination));
+            if (hudInitialized) WriteLocal(Snapshot());
+        }
+    }
 
     public bool VoiceConversationEnabled
     {
@@ -719,12 +737,12 @@ internal sealed partial class WorkspaceViewModel
                 ClearVoiceConversationConsent();
                 return;
             }
-            if (!CanEnableVoiceConversation || Busy || VoiceConversationEnabled) return;
+            if (!CanEnableVoiceConversation || VoiceConversationEnabled) return;
             voiceConversationThread = thread;
             voiceConversationProfile = profile;
             voiceConversationConnection = profile!.Connection;
+            voiceConversationConfiguration = profile.Config;
             voiceConversationEnabled = true;
-            AutoSpeakReplies = true;
             Changed(nameof(VoiceConversationEnabled));
             Changed(nameof(VoiceStatusSummary));
             Changed(nameof(VoiceDisplayReply));
@@ -733,17 +751,19 @@ internal sealed partial class WorkspaceViewModel
 
     private bool VoiceConversationMatchesSelection() =>
         ReferenceEquals(voiceConversationThread, thread) && ReferenceEquals(voiceConversationProfile, profile) &&
-        voiceConversationConnection != null && ReferenceEquals(voiceConversationConnection, profile?.Connection);
+        voiceConversationConnection != null && ReferenceEquals(voiceConversationConnection, profile?.Connection) &&
+        Equals(voiceConversationConfiguration, profile?.Config);
 
-    private void ClearVoiceConversationConsent()
+    private void ClearVoiceConversationConsent(bool interrupt = true)
     {
         if (!voiceConversationEnabled) return;
         voiceConversationEnabled = false;
         voiceConversationThread = null;
         voiceConversationProfile = null;
         voiceConversationConnection = null;
+        voiceConversationConfiguration = null;
         automaticVoiceTurn?.Cancel();
-        if (voiceListening) voiceCoordinator?.Interrupt();
+        if (interrupt && voiceListening) voiceCoordinator?.Interrupt();
         Changed(nameof(VoiceConversationEnabled));
         Changed(nameof(VoiceStatusSummary));
         Changed(nameof(VoiceDisplayReply));
@@ -754,7 +774,7 @@ internal sealed partial class WorkspaceViewModel
         set
         {
             if (!CanConfigureVoice || !Set(ref autoSpeakReplies, value)) return;
-            behavior = behavior with { AutoSpeakReplies = value };
+            behavior = behavior with { AutoSpeakReplies = value, VoiceAutoSpeakPreference = value };
             if (hudInitialized) WriteLocal(Snapshot());
             if (!value && (automaticVoiceTurn != null || (voiceListening && VoiceStateLabel == "Speaking")))
                 voiceCoordinator?.Interrupt();
@@ -842,21 +862,7 @@ internal sealed partial class WorkspaceViewModel
             }
         }
     }
-    public string[] VoiceEngineChoices { get; } = ["Windows SAPI", "Kokoro-82M (ONNX CPU)"];
-    public string SelectedVoiceEngine
-    {
-        get => selectedVoiceEngine;
-        set
-        {
-            if (Set(ref selectedVoiceEngine, value ?? "Windows SAPI"))
-            {
-                behavior = behavior with { SelectedVoiceEngine = selectedVoiceEngine };
-                if (hudInitialized) WriteLocal(Snapshot());
-                RefreshVoiceSpeakers();
-                RebuildVoiceCoordinatorIfIdle();
-            }
-        }
-    }
+    public string SelectedVoiceEngine => selectedVoiceEngine;
     public double VoiceVolume
     {
         get => voiceVolume;
@@ -871,6 +877,44 @@ internal sealed partial class WorkspaceViewModel
         }
     }
     public string VoiceModelStatus { get => voiceModelStatus; set => Set(ref voiceModelStatus, value ?? ""); }
+    public bool VoicePackMissing { get; private set; }
+    private bool usesWindowsVoiceRecognition;
+    public bool UsesWindowsVoiceRecognition
+    {
+        get => usesWindowsVoiceRecognition;
+        private set => Set(ref usesWindowsVoiceRecognition, value);
+    }
+    public IReadOnlyList<MenuChoice> VoiceRecognitionLanguages { get; } = VoiceSessionConfig.RecognitionLanguages
+        .Select(code => new MenuChoice(code switch
+        {
+            "auto" => "Auto",
+            "en" => "English (en)",
+            "zh" => "Mandarin Chinese (zh)",
+            "yue" => "Cantonese (yue)",
+            "ja" => "Japanese (ja)",
+            "ko" => "Korean (ko)",
+            _ => code
+        })).ToArray();
+    public int VoiceRecognitionLanguageIndex
+    {
+        get
+        {
+            var languages = VoiceSessionConfig.RecognitionLanguages;
+            for (int i = 0; i < languages.Count; i++)
+                if (languages[i] == behavior.RecognitionLanguage) return i;
+            return 1; // English
+        }
+        set
+        {
+            if (!CanConfigureVoice || value < 0 || value >= VoiceSessionConfig.RecognitionLanguages.Count) return;
+            string language = VoiceSessionConfig.RecognitionLanguages[value];
+            if (behavior.RecognitionLanguage == language) return;
+            behavior = behavior with { RecognitionLanguage = language };
+            RebuildVoiceCoordinatorIfIdle();
+            Changed(nameof(VoiceRecognitionLanguageIndex));
+            if (hudInitialized) WriteLocal(Snapshot());
+        }
+    }
 
     public string MemorySearchQuery
     {
@@ -950,10 +994,10 @@ internal sealed partial class WorkspaceViewModel
         ToggleVoiceListeningCommand = new(() => _ = ToggleVoiceListeningAsync(), () => CanUseVoiceControls && !voiceStopping);
         UseVoiceDraftCommand = new(UseVoiceDraft, () => CanUseVoiceControls && Editable && LiveTranscription.Length > 0);
         ReadLastReplyCommand = new(() => _ = SpeakVoiceTextAsync(LastModelReply()), () => CanUseVoiceControls && Editable && LastModelReply() != null);
-        TestVoiceSpeechCommand = new(() => _ = SpeakTestVoiceAsync(), () => CanUseVoiceControls);
+        TestVoiceSpeechCommand = new(() => _ = SpeakTestVoiceAsync(), () => CanConfigureVoice && ForegroundGraphics && Editable);
         ToggleMicCommand = new(() => MicMuted = !MicMuted, () => CanUseVoiceControls && voiceListening);
         InterruptVoiceCommand = new(InterruptActiveVoice);
-        DownloadVoiceModelsCommand = new(() => _ = DownloadVoiceModelsAsync(), () => !downloadingVoiceModels && !closing);
+        DownloadVoiceModelsCommand = new(() => _ = DownloadVoiceModelsAsync(), () => VoicePackMissing && !downloadingVoiceModels && !closing);
         SetLiteProfileCommand = new(() => PerformanceProfile = HudPerformanceProfile.Lite);
         SetBalancedProfileCommand = new(() => PerformanceProfile = HudPerformanceProfile.Balanced);
         SetUltraProfileCommand = new(() => PerformanceProfile = HudPerformanceProfile.Ultra);
@@ -1015,18 +1059,22 @@ internal sealed partial class WorkspaceViewModel
         try
         {
             var inv = voiceModelManager.GetInventory();
-            if (inv.CanRunLocalAsr && inv.CanRunLocalTts)
-            {
-                VoiceModelStatus = $"Offline Sherpa-ONNX Ready (SenseVoiceSmall + Kokoro-82M{(inv.CanRunLocalVad ? " + Silero VAD" : "")})";
-            }
-            else
-            {
-                var missing = inv.AsList().Where(a => !a.IsInstalled && a.ModelId != VoiceModelManager.KeywordSpotterModelId).Select(a => a.DisplayName).ToArray();
-                VoiceModelStatus = $"Windows SAPI Ready · Offline ONNX pending ({string.Join(", ", missing)})";
-            }
+            Set(ref selectedVoiceEngine, inv.CanRunLocalTts ? "Kokoro-82M (ONNX CPU)" : "Windows SAPI",
+                nameof(SelectedVoiceEngine));
+            var missing = inv.AsList().Where(a => !a.IsInstalled && a.ModelId != VoiceModelManager.KeywordSpotterModelId)
+                .Select(a => a.DisplayName).ToArray();
+            UsesWindowsVoiceRecognition = !inv.CanRunLocalAsr;
+            VoicePackMissing = missing.Length != 0;
+            Changed(nameof(VoicePackMissing));
+            VoiceModelStatus = VoicePackMissing
+                ? $"Voice pack needs {string.Join(", ", missing)}."
+                : "JARVIS voice pack ready · SenseVoiceSmall, Silero VAD and Kokoro";
         }
         catch (Exception ex)
         {
+            UsesWindowsVoiceRecognition = true;
+            VoicePackMissing = true;
+            Changed(nameof(VoicePackMissing));
             VoiceModelStatus = $"Windows SAPI Ready · Inventory check skipped ({ex.Message})";
         }
     }
@@ -1034,11 +1082,11 @@ internal sealed partial class WorkspaceViewModel
     private void RefreshVoiceSpeakers()
     {
         if (voiceModelManager == null) return;
-        bool preferOnnx = SelectedVoiceEngine.Contains("Kokoro", StringComparison.OrdinalIgnoreCase);
+        bool preferOnnx = voiceModelManager.ResolveKokoroPaths() is not null;
         try
         {
             availableVoiceOptions = VoiceEngineFactory.GetAvailableVoices(
-                preferOnnx ? VoiceBackendKind.Auto : VoiceBackendKind.WindowsNative,
+                preferOnnx ? VoiceBackendKind.SherpaOnnx : VoiceBackendKind.WindowsNative,
                 voiceModelManager);
         }
         catch
@@ -1067,18 +1115,17 @@ internal sealed partial class WorkspaceViewModel
 
     private VoiceSessionConfig BuildVoiceConfig()
     {
-        bool preferOnnx = SelectedVoiceEngine.Contains("Kokoro", StringComparison.OrdinalIgnoreCase);
         string? voiceId = ResolveSelectedVoiceId();
         return new VoiceSessionConfig(
-            RecognitionBackend: preferOnnx ? VoiceBackendKind.Auto : VoiceBackendKind.WindowsNative,
-            SynthesisBackend: preferOnnx ? VoiceBackendKind.Auto : VoiceBackendKind.WindowsNative,
             ModelsRootDirectory: voiceModelManager?.RootDirectory,
             SpeechSpeed: (float)VoiceSpeed,
             Volume: (float)(VoiceVolume / 100.0),
             AllowBargeIn: true,
             VoiceId: voiceId,
+            VadSilenceTimeoutMs: 850,
             Speed: (float)VoiceSpeed,
-            SpectrumBandCount: 30);
+            SpectrumBandCount: 30,
+            RecognitionLanguage: behavior.RecognitionLanguage);
     }
 
     private VoiceSessionCoordinator EnsureVoiceCoordinator()
@@ -1150,9 +1197,16 @@ internal sealed partial class WorkspaceViewModel
             return;
         }
 
+        await StartVoiceListeningAsync(authorizeConversation: true);
+    }
+
+    private async Task StartVoiceListeningAsync(bool authorizeConversation)
+    {
+        if (!CanUseVoiceControls || voiceStopping || voiceCapture is not null) return;
         var capture = new CancellationTokenSource();
         voiceCapture = capture;
         voiceListening = true;
+        VoiceConversationEnabled = authorizeConversation && CanEnableVoiceConversation;
         NotifyVoiceCapture();
         try
         {
@@ -1194,7 +1248,7 @@ internal sealed partial class WorkspaceViewModel
         if (!VoiceConversationEnabled || !CanEnableVoiceConversation || MicMuted || !Editable || paused ||
             ct.IsCancellationRequested || profile is not { } selected)
             return null;
-        string trimmed = text.Trim();
+        string trimmed = SenseVoiceTagParser.Parse(text).Text;
         if (string.IsNullOrWhiteSpace(trimmed) || trimmed.Length > 4_000 ||
             ContainsSessionSecret(trimmed) || EntryContent.LooksSecret(trimmed))
             return null;
@@ -1204,11 +1258,18 @@ internal sealed partial class WorkspaceViewModel
         using var turn = CancellationTokenSource.CreateLinkedTokenSource(ct);
         automaticVoiceTurn = turn;
         string queuedPrefix = "";
-        void SpeakCompletedSentences(string snapshot)
+        int streamTurn = -1;
+        void SpeakCompletedSentences(int providerTurn, string snapshot)
         {
             if (enqueueSpeech == null || turn.IsCancellationRequested || !VoiceConversationEnabled || !AutoSpeakReplies ||
-                snapshot.Length > 8_000 || !snapshot.StartsWith(queuedPrefix, StringComparison.Ordinal))
+                snapshot.Length > 8_000)
                 return;
+            if (providerTurn != streamTurn)
+            {
+                streamTurn = providerTurn;
+                queuedPrefix = "";
+            }
+            if (!snapshot.StartsWith(queuedPrefix, StringComparison.Ordinal)) return;
             int end = VoiceSessionCoordinator.FindCompletedSentenceEnd(snapshot, queuedPrefix.Length);
             if (end == queuedPrefix.Length) return;
             string next = snapshot[queuedPrefix.Length..end].Trim();
@@ -1218,16 +1279,18 @@ internal sealed partial class WorkspaceViewModel
 
         try
         {
-            await (operation = RunConversationAsync(selected, trimmed, work: false, conversationOnly: true, fromBar: false,
+            await (operation = RunConversationAsync(selected, trimmed, work: InWorkMode, conversationOnly: !WorkProviderReady, fromBar: false,
                 preserveComposer: true, requestCancellation: turn.Token,
                 onReplySnapshot: enqueueSpeech == null ? null : SpeakCompletedSentences));
             if (turn.IsCancellationRequested || !VoiceConversationEnabled || !AutoSpeakReplies) return null;
             var reply = conversation.Messages.Skip(beforeCount)
                 .LastOrDefault(m => m.Author.EndsWith(" · model", StringComparison.Ordinal))?.Text;
             if (string.IsNullOrWhiteSpace(reply) || reply.Length > 8_000 || ContainsSessionSecret(reply) ||
-                EntryContent.LooksSecret(reply) || !reply.StartsWith(queuedPrefix, StringComparison.Ordinal))
+                EntryContent.LooksSecret(reply))
                 return null;
-            var remainder = reply[queuedPrefix.Length..].Trim();
+            var remainder = reply.StartsWith(queuedPrefix, StringComparison.Ordinal)
+                ? reply[queuedPrefix.Length..].Trim()
+                : reply.Trim();
             return remainder.Length == 0 ? null : remainder;
         }
         finally { if (ReferenceEquals(automaticVoiceTurn, turn)) automaticVoiceTurn = null; }
@@ -1236,7 +1299,8 @@ internal sealed partial class WorkspaceViewModel
     internal void StageVoiceTranscript(string text)
     {
         if (!CanUseVoiceControls || MicMuted || string.IsNullOrWhiteSpace(text)) return;
-        text = text.Trim();
+        text = SenseVoiceTagParser.Parse(text).Text;
+        if (text.Length == 0) return;
         if (text.Length > 4_000 || ContainsSessionSecret(text) || EntryContent.LooksSecret(text))
         {
             Feedback = "The local transcript exceeded the draft limit or contained protected information.";
@@ -1259,7 +1323,7 @@ internal sealed partial class WorkspaceViewModel
     private string? LastModelReply() => thread.Messages.LastOrDefault(m =>
         m.Author.EndsWith(" · model", StringComparison.Ordinal))?.Text;
 
-    internal Task SpeakTestVoiceAsync() => SpeakVoiceTextAsync("KYNOVELT voice playback is ready.");
+    internal Task SpeakTestVoiceAsync() => SpeakReplyAsync("KYNOVELT voice playback is ready.");
 
     internal Task SpeakReplyAsync(string? text)
     {
@@ -1294,9 +1358,9 @@ internal sealed partial class WorkspaceViewModel
 
     private async Task StopVoiceCaptureAsync(bool clearDraft)
     {
+        ClearVoiceConversationConsent(interrupt: false);
         if (clearDraft)
         {
-            ClearVoiceConversationConsent();
             LiveTranscription = "";
             SpokenResponse = "";
         }
@@ -1305,18 +1369,20 @@ internal sealed partial class WorkspaceViewModel
         voiceCapture = null;
         voiceListening = false;
         voiceStopping = true;
+        VoiceStateLabel = "Idle";
+        NotifyVoiceCapture();
         try
         {
-            capture?.Cancel();
-            voiceCoordinator?.Interrupt();
-            if (capture != null && voiceCoordinator != null)
+            if (voiceCoordinator != null)
                 await voiceCoordinator.StopListeningAsync();
+            capture?.Cancel();
         }
         finally
         {
             capture?.Dispose();
             voiceStopping = false;
             VoiceStateLabel = "Idle";
+            RebuildVoiceCoordinatorIfIdle();
             AudioLevel = 0;
             ResetWaveformBars();
             NotifyVoiceCapture();
@@ -1338,16 +1404,36 @@ internal sealed partial class WorkspaceViewModel
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         try
         {
-            var progress = new Progress<VoiceModelDownloadProgress>(p => DispatchUi(() =>
+            var progress = new Progress<VoiceModelDownloadProgress>(p =>
             {
-                string pct = p.Fraction.HasValue ? $" ({p.Fraction.Value * 100:0}%)" : "";
-                VoiceModelStatus = $"{p.Stage} {p.ModelId}{pct}...";
-            }));
+                if (!downloadingVoiceModels || closing || p.Stage == "Completed") return;
+                const double bytesPerMb = 1_000_000;
+                string total = p.TotalBytes is long bytes ? $" / {bytes / bytesPerMb:F1} MB" : "";
+                string percent = p.Fraction is double fraction ? $" ({fraction:P0})" : "";
+                VoiceModelStatus = $"{p.Stage} {p.ModelId} · {p.BytesReceived / bytesPerMb:F1} MB{total}{percent}";
+            });
 
-            await voiceModelManager.DownloadModelAsync(VoiceModelManager.SileroVadModelId, progress);
-            await voiceModelManager.DownloadModelAsync(VoiceModelManager.SenseVoiceModelId, progress);
-            await voiceModelManager.DownloadModelAsync(VoiceModelManager.KokoroModelId, progress);
+            foreach (string modelId in new[] { VoiceModelManager.SileroVadModelId, VoiceModelManager.SenseVoiceModelId, VoiceModelManager.KokoroModelId })
+                if (!voiceModelManager.GetStatus(modelId).IsInstalled)
+                    await voiceModelManager.DownloadModelAsync(modelId, progress);
+            if (closing) return;
+            bool resume = voiceListening;
+            bool wasAuthorized = VoiceConversationEnabled;
+            SessionProfile? previousProfile = profile;
+            object? previousConnection = previousProfile?.Connection;
+            ProviderConfiguration? previousConfiguration = previousProfile?.Config;
+            ThreadItem previousThread = thread;
+            await StopVoiceCaptureAsync(clearDraft: false);
             RefreshVoiceInventory();
+            RefreshVoiceSpeakers();
+            RebuildVoiceCoordinatorIfIdle();
+            if (resume && CanUseVoiceControls)
+            {
+                bool resumeConversation = wasAuthorized && ReferenceEquals(previousProfile, profile) &&
+                    ReferenceEquals(previousConnection, profile?.Connection) && Equals(previousConfiguration, profile?.Config) &&
+                    ReferenceEquals(previousThread, thread);
+                await StartVoiceListeningAsync(resumeConversation);
+            }
             AppendHudLog("Voice", "INFO", VoiceModelStatus);
         }
         catch (Exception ex)
@@ -1620,8 +1706,8 @@ internal sealed partial class WorkspaceViewModel
                 TimelineNodes.Add(new HudTimelineNode
                 {
                     Id = step.Id,
-                    Title = step.Name,
-                    Category = step.Name.StartsWith("window.", StringComparison.Ordinal) || step.Name.StartsWith("ui.", StringComparison.Ordinal) || step.Name is "screen.observe" or "pointer.act" or "keyboard.act" ? "ComputerUse" : "Tool",
+                    Title = step.CompactSummary,
+                    Category = step.Name.StartsWith("window.", StringComparison.Ordinal) || step.Name.StartsWith("ui.", StringComparison.Ordinal) || step.Name.StartsWith("desktop.", StringComparison.Ordinal) || step.Name is "screen.observe" or "pointer.act" or "keyboard.act" ? "ComputerUse" : "Tool",
                     Time = step.At.ToLocalTime().ToString("HH:mm:ss"),
                     Status = step.State,
                     Detail = string.IsNullOrWhiteSpace(step.Detail) ? step.Target : step.Detail,
@@ -1757,7 +1843,7 @@ internal sealed partial class WorkspaceViewModel
     private void InterruptActiveVoice()
     {
         voiceCoordinator?.Interrupt();
-        VoiceStateLabel = "Interrupted";
+        VoiceStateLabel = voiceListening ? "Listening" : "Idle";
         AudioLevel = 0;
         AppendHudLog("Voice", "INFO", "Voice output interrupted by user barge-in.");
     }

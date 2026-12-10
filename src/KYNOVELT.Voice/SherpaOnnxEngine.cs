@@ -290,7 +290,10 @@ public sealed class SherpaOnnxSpeechSynthesizer : ISpeechSynthesisProvider, IDis
                     cancellation.ThrowIfCancellationRequested();
 
                     int sampleRate = generated.SampleRate > 0 ? generated.SampleRate : engine.SampleRate;
-                    byte[] wav = PcmAudioUtilities.Float32ToWav(generated.Samples, sampleRate);
+                    float[] samples = generated.Samples;
+                    if (samples.Length == 0)
+                        throw new InvalidOperationException("Kokoro returned no audio for the response.");
+                    byte[] wav = PcmAudioUtilities.Float32ToWav(samples, sampleRate);
                     return new EncodedAudio("audio/wav", wav);
                 }
                 finally
@@ -350,10 +353,13 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
     private readonly VoiceActivityDetector? vad;
     private readonly List<float> pendingBuffer = new(WindowSize * 2);
     private readonly float[] windowScratch = new float[WindowSize];
+    // Silero reports the absolute start only when a segment is available.
+    private readonly SpeechPreRoll history = new(SpeechPreRoll.SampleRate * 32);
+    private long previousSpeechEnd;
     private readonly object gate = new();
     private bool disposed;
 
-    public SherpaOnnxSileroVad(string sileroVadModelPath, float threshold = 0.5f, float minSilenceSeconds = 0.6f, float minSpeechSeconds = 0.25f, int numThreads = 1)
+    public SherpaOnnxSileroVad(string sileroVadModelPath, float threshold = 0.5f, float minSilenceSeconds = 0.6f, float minSpeechSeconds = SpeechPreRoll.MinimumSpeechMs / 1000f, int numThreads = 1)
     {
         if (string.IsNullOrWhiteSpace(sileroVadModelPath) || !File.Exists(sileroVadModelPath))
             return;
@@ -392,6 +398,7 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
             {
                 pendingBuffer.CopyTo(0, windowScratch, 0, WindowSize);
                 pendingBuffer.RemoveRange(0, WindowSize);
+                history.Append(windowScratch);
                 vad.AcceptWaveform(windowScratch);
             }
 
@@ -410,16 +417,23 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
 
         lock (gate)
         {
-            if (vad.IsEmpty())
+            while (!vad.IsEmpty())
             {
-                samples = [];
-                return false;
+                SpeechSegment segment = vad.Front();
+                vad.Pop();
+                float[] speech = segment.Samples;
+                long start = segment.Start;
+                long priorEnd = previousSpeechEnd;
+                previousSpeechEnd = Math.Max(previousSpeechEnd, start + speech.Length);
+                if (speech.Length < SpeechPreRoll.SampleRate * SpeechPreRoll.MinimumSpeechMs / 1000 ||
+                    PcmAudioUtilities.CalculateRms(speech) < SpeechPreRoll.MinimumSpeechRms)
+                    continue;
+                samples = history.Prepend(start, speech, priorEnd);
+                return true;
             }
 
-            SpeechSegment seg = vad.Front();
-            vad.Pop();
-            samples = seg.Samples;
-            return samples.Length > 0;
+            samples = [];
+            return false;
         }
     }
 
@@ -436,6 +450,7 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
                 var padded = new float[WindowSize];
                 pendingBuffer.CopyTo(0, padded, 0, Math.Min(pendingBuffer.Count, WindowSize));
                 pendingBuffer.Clear();
+                history.Append(padded);
                 vad.AcceptWaveform(padded);
             }
 
@@ -450,6 +465,8 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
         {
             pendingBuffer.Clear();
             vad?.Reset();
+            history.Reset();
+            previousSpeechEnd = 0;
         }
     }
 
@@ -473,23 +490,24 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
 public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
 {
     private readonly float rmsThreshold;
-    private readonly int silenceFramesToCommit;
+    private readonly int silenceSamplesToCommit;
     private readonly int minSpeechSamples;
     private readonly List<float> activeSpeech = [];
     private readonly Queue<float[]> completedSegments = new();
     private readonly object gate = new();
-    private float[]? preRollFrame;
+    private readonly SpeechPreRoll history = new(SpeechPreRoll.PreRollSamples);
+    private float[] prefix = [];
+    private int voicedSamples;
     private bool inSpeech;
-    private int silenceFrames;
+    private int silenceSamples;
 
     public EnergyVoiceActivityDetector(
         float rmsThreshold = 0.025f,
         int silenceTimeoutMs = 700,
-        int minSpeechMs = 200,
-        int frameDurationMs = 50)
+        int minSpeechMs = SpeechPreRoll.MinimumSpeechMs)
     {
         this.rmsThreshold = Math.Clamp(rmsThreshold, 0.002f, 0.5f);
-        silenceFramesToCommit = Math.Max(1, silenceTimeoutMs / Math.Max(10, frameDurationMs));
+        silenceSamplesToCommit = PcmAudioUtilities.TargetSampleRate * Math.Max(10, silenceTimeoutMs) / 1000;
         minSpeechSamples = PcmAudioUtilities.TargetSampleRate * Math.Max(50, minSpeechMs) / 1000;
     }
 
@@ -505,29 +523,27 @@ public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
         {
             if (rms >= rmsThreshold)
             {
-                if (!inSpeech && preRollFrame is not null)
-                {
-                    activeSpeech.AddRange(preRollFrame);
-                    preRollFrame = null;
-                }
+                if (!inSpeech)
+                    prefix = history.Prepend(history.End, []);
 
+                voicedSamples += samples16kHz.Length;
                 inSpeech = true;
-                silenceFrames = 0;
+                silenceSamples = 0;
                 for (int i = 0; i < samples16kHz.Length; i++)
                     activeSpeech.Add(samples16kHz[i]);
             }
             else if (inSpeech)
             {
-                silenceFrames++;
+                silenceSamples += samples16kHz.Length;
                 for (int i = 0; i < samples16kHz.Length; i++)
                     activeSpeech.Add(samples16kHz[i]);
 
-                if (silenceFrames >= silenceFramesToCommit)
+                if (silenceSamples >= silenceSamplesToCommit)
                     CommitActiveSegment();
             }
             else
             {
-                preRollFrame = samples16kHz.ToArray();
+                history.Append(samples16kHz);
             }
 
             return inSpeech;
@@ -564,21 +580,31 @@ public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
         {
             activeSpeech.Clear();
             completedSegments.Clear();
-            preRollFrame = null;
+            history.Reset();
+            prefix = [];
+            voicedSamples = 0;
             inSpeech = false;
-            silenceFrames = 0;
+            silenceSamples = 0;
         }
     }
 
     private void CommitActiveSegment()
     {
-        if (activeSpeech.Count >= minSpeechSamples)
-            completedSegments.Enqueue(activeSpeech.ToArray());
+        if (voicedSamples >= minSpeechSamples)
+        {
+            var segment = new float[prefix.Length + activeSpeech.Count - silenceSamples];
+            prefix.CopyTo(segment, 0);
+            activeSpeech.CopyTo(0, segment, prefix.Length, segment.Length - prefix.Length);
+            completedSegments.Enqueue(segment);
+        }
 
+        history.Reset();
+        history.Append(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(activeSpeech)[^silenceSamples..]);
         activeSpeech.Clear();
-        preRollFrame = null;
+        prefix = [];
+        voicedSamples = 0;
         inSpeech = false;
-        silenceFrames = 0;
+        silenceSamples = 0;
     }
 
     public void Dispose()

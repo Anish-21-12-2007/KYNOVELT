@@ -379,8 +379,12 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
-                                        <ComboBox ItemsSource="{Binding VoiceEngineChoices}" SelectedItem="{Binding SelectedVoiceEngine}"
-                                                  AutomationProperties.Name="Voice engine selector" />
+                                        <TextBlock Text="{Binding SelectedVoiceEngine}" TextWrapping="Wrap"
+                                                   AutomationProperties.Name="Active synthesis engine" />
+                                        <TextBlock Text="Speech recognition language" Style="{StaticResource Label}" Margin="0,8,0,5" />
+                                        <ComboBox ItemsSource="{Binding VoiceRecognitionLanguages}" SelectedIndex="{Binding VoiceRecognitionLanguageIndex}"
+                                                  IsEnabled="{Binding Editable}" AutomationProperties.Name="Speech recognition language"
+                                                  ToolTip="Applies to SenseVoice the next time you start listening." />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Speaker / Voice" Style="{StaticResource Label}" Margin="0,0,0,5" />
@@ -415,9 +419,9 @@
 
                                 <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
                                     <StackPanel>
-                                        <CheckBox Content="Continuous conversation (submit finalized voice transcripts while Voice Mode is open)"
-                                                  IsChecked="{Binding VoiceConversationEnabled}" IsEnabled="{Binding CanEnableVoiceConversation}"
-                                                  FontWeight="SemiBold" Margin="0,0,0,4" AutomationProperties.Name="Continuous voice conversation" />
+                                        <CheckBox Content="Draft-only dictation"
+                                                  IsChecked="{Binding VoiceDraftOnly}" IsEnabled="{Binding CanConfigureVoice}"
+                                                  FontWeight="SemiBold" Margin="0,0,0,4" />
                                         <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="20,0,0,8" />
                                         <CheckBox Content="Auto-speak model replies" IsChecked="{Binding AutoSpeakReplies}"
@@ -427,7 +431,7 @@
 
                                 <WrapPanel>
                                     <Button Content="Test Voice" Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
-                                    <Button Content="Download Offline Voice Models (Kokoro / SenseVoice)"
+                                    <Button Content="Download JARVIS Voice Pack" ToolTip="Downloads models from github.com and release-assets.githubusercontent.com"
                                             Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,0,4" />
                                 </WrapPanel>
                             </StackPanel>

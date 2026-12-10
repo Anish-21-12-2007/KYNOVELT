@@ -10,7 +10,9 @@
     <Description>KYNOVELT CPU-first offline and Windows voice engine</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.3" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Kokoro v0_19 uses the bundled eSpeak data. Sherpa 2.x requires an external phonemizer or lexicon. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
     <PackageReference Include="System.Speech" Version="10.0.15" />
     <ProjectReference Include="..\KYNOVELT.Core\KYNOVELT.Core.csproj" />
     <InternalsVisibleTo Include="KYNOVELT.Voice.Tests" />

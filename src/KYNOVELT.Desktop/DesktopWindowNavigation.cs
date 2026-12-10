@@ -44,6 +44,23 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
                 candidate.AppUserModelId.Length != 0
             : string.Equals(candidate.Image, app.ExecutablePath, StringComparison.OrdinalIgnoreCase);
 
+    internal DesktopTarget? TryFollowForeground(DesktopTarget source, CancellationToken token)
+    {
+        var active = RequireDesktop();
+        if (!active.IsTaskTarget(source)) return null;
+        var candidate = Discover(token).FirstOrDefault(window =>
+            IsSameProcessSuccessor(source.Identity, window) && DesktopTarget.IsForegroundSurface(window));
+        if (candidate == null) return null;
+
+        var target = active.BindTarget(candidate, CatalogEntries, token);
+        return target.SampleForeground() != null ? target : null;
+    }
+
+    internal static bool IsSameProcessSuccessor(DesktopCandidate source, DesktopCandidate candidate) =>
+        source.Handle != candidate.Handle && source.Pid == candidate.Pid && source.Started == candidate.Started &&
+        string.Equals(source.Image, candidate.Image, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(source.AppUserModelId, candidate.AppUserModelId, StringComparison.OrdinalIgnoreCase);
+
     internal static bool SameInstance(DesktopCandidate first, DesktopCandidate second) =>
         first.Handle == second.Handle && first.Pid == second.Pid && first.Started == second.Started &&
         first.Image == second.Image && first.WindowClass == second.WindowClass && first.AppUserModelId == second.AppUserModelId &&

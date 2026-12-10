@@ -16,6 +16,14 @@ The Plan model selector and BYOK form previously defaulted tool calling off. Sel
 
 The request policy tells the model to use the offered Windows tools for app requests. Ambiguous names return a bounded list of safe app names and catalog IDs. The exact `ms-settings:` alias resolves to the cataloged Settings application. The Debug build passed with zero warnings and errors, and the requested filtered suite passed 43 tests. Captured requests used offline Plan and BYOK transports in Chat and Work, then launched and independently verified an approved, real Win32 fixture window.
 
+### Voice and desktop continuation fixes
+
+Microphone capture now uses a continuous sinc resampler and feeds 16 kHz mono PCM to the voice pipeline. The detectors preserve up to 400 ms of pre-roll and reject short or near-silent triggers. SenseVoice defaults to English, with a saved language selector and a visible Windows SAPI notice when the recognition model is missing. Playback prebuffers each speech batch at its generated rate, applies 9 ms fades to speech segment boundaries, and keeps three device buffers queued.
+
+Vision-capable Chat and Work routes offer the next model turn the captured window image after a per-frame HighImpact review. A coordinate action can follow a newly foregrounded, eligible window of the same pinned process. Chat shows a local outcome summary after actions if it has no final model reply to display.
+
+Debug and Release builds reported zero warnings and errors. The Debug verification passed 46 voice tests, 54 targeted desktop tests, the separate three-window WPF verification, and nine layout tests. The full standard-user Release sweep passed 927 tests with zero failures and two skips (the privilege-dependent symbolic-link case and the opt-in real Calculator case). The audio tests used synthetic PCM and the reviewed-image tests used offline provider fixtures. The live Chrome account workflow, physical speech accuracy and acoustic interruption latency remain unverified.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

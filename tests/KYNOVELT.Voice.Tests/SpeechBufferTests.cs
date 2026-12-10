@@ -1,0 +1,68 @@
+using KYNOVELT.Core;
+using KYNOVELT.Voice;
+
+namespace KYNOVELT.Voice.Tests;
+
+public sealed class SpeechBufferTests
+{
+    [Fact]
+    public void NativeSegmentGetsFourHundredMillisecondsOfEarlierAudioWithoutOverlap()
+    {
+        var history = new SpeechPreRoll(20000);
+        float[] earlier = Enumerable.Range(0, 12000).Select(i => i / 16000f).ToArray();
+        float[] speech = Enumerable.Repeat(0.9f, 5000).ToArray();
+        history.Append(earlier);
+        history.Append(speech);
+        history.Append(new float[6000]); // Delivery can lag speech onset and end.
+        var result = history.Prepend(12000, speech);
+        Assert.Equal(6400 + speech.Length, result.Length);
+        Assert.Equal(earlier[^6400..], result[..6400]);
+        Assert.Equal(speech, result[6400..]);
+        Assert.Equal(100 + speech.Length, history.Prepend(12000, speech, previousSpeechEnd: 11900).Length);
+        history.Reset();
+        Assert.Equal(speech, history.Prepend(0, speech));
+    }
+
+    [Fact]
+    public void EnergyVadPreservesQuietOpeningAndDoesNotCountSilenceAsSpeech()
+    {
+        using var vad = new EnergyVoiceActivityDetector(silenceTimeoutMs: 300);
+        float[] quiet = Enumerable.Repeat(0.015f, 400).ToArray();
+        float[] loud = Enumerable.Repeat(0.1f, 400).ToArray();
+        for (int i = 0; i < 16; i++) Assert.False(vad.AcceptFrame(quiet));
+        for (int i = 0; i < 12; i++) vad.AcceptFrame(loud);
+        for (int i = 0; i < 12; i++) vad.AcceptFrame(new float[400]);
+        Assert.True(vad.TryPopSpeechSegment(out var utterance));
+        Assert.Equal(11200, utterance.Length);
+        Assert.All(utterance[..6400], sample => Assert.Equal(0.015f, sample));
+
+        vad.AcceptFrame(loud);
+        for (int i = 0; i < 36; i++) vad.AcceptFrame(new float[400]);
+        Assert.False(vad.TryPopSpeechSegment(out _));
+    }
+
+    [Fact]
+    public void PlaybackQueueKeepsNativeRateAndSpansSentenceBoundaryWithoutPadding()
+    {
+        const int rate = 24000;
+        EncodedAudio Audio(float value) => new("audio/wav",
+            PcmAudioUtilities.Float32ToWav(Enumerable.Repeat(value, 1000).ToArray(), rate));
+        var queue = new SpeechPlaybackQueue([Audio(0.5f), Audio(-0.5f)]);
+        Assert.Equal(rate, queue.SampleRate);
+        Assert.Equal(1, queue.Channels);
+
+        // One device buffer spans both sentences.
+        var first = PcmAudioUtilities.Pcm16ToFloat32(queue.Read(2400));
+        var rest = PcmAudioUtilities.Pcm16ToFloat32(queue.Read(2400));
+        Assert.Equal(1200, first.Length);
+        Assert.Equal(800, rest.Length);
+        Assert.Equal(0f, first[0]);
+        Assert.InRange(first[100], 0.22f, 0.25f);
+        Assert.InRange(first[500], 0.49f, 0.51f);
+        Assert.Equal(0f, first[999]);
+        Assert.Equal(0f, first[1000]);
+        Assert.InRange(rest[100], -0.51f, -0.49f);
+        Assert.Equal(0f, rest[^1]);
+        Assert.True(queue.IsEmpty);
+    }
+}

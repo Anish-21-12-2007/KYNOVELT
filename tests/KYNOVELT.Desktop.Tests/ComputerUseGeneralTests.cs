@@ -501,8 +501,11 @@ public partial class WorkspaceTests
         }
     }, 35);
 
-    [Fact]
-    public Task ChatGptPlanEnforcesVisionRestrictionWhileAllowingLocalScreenObserveAndByokVisionRunsTurnImageReview() => OnDesktop(async () =>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task ChatGptTextOnlyKeepsCaptureLocalAndByokVisionContinuesAfterReviewedCapture(bool work, bool emptyFinalReply) => OnDesktop(async () =>
     {
         using var app = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "charmap.exe")) { UseShellExecute = false })!;
         using var storeFixture = new LocalStoreTests.Fixture();
@@ -616,7 +619,7 @@ public partial class WorkspaceTests
                 Assert.NotNull(request.Image);
                 Assert.True(request.Image!.AllowContinuationTurn);
                 sawContinuationImage = true;
-                return Task.FromResult(new AgentReply("BYOK vision turn received reviewed screenshot.", []));
+                return Task.FromResult(new AgentReply(emptyFinalReply ? "" : "BYOK vision turn received reviewed screenshot.", []));
             });
 
             await using var byokVm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => byokProvider, byokStore.Open());
@@ -628,7 +631,8 @@ public partial class WorkspaceTests
             Assert.True(byokVm.SelectMode(PermissionMode.FullAccess, () => true));
             await EnrollRealWindowAsync(byokVm, app.Id);
 
-            byokVm.Work.Execute(null);
+            if (work) byokVm.Work.Execute(null);
+            else byokVm.Chat.Execute(null);
             byokVm.Input = "Capture screenshot and verify reviewed BYOK vision continuation.";
             var byokRun = byokVm.SubmitComposerAsync();
             try
@@ -645,6 +649,10 @@ public partial class WorkspaceTests
             finally { if (!byokRun.IsCompleted) { byokVm.CancelCurrent(); await byokRun; } }
 
             Assert.True(sawContinuationImage);
+            var assistant = Assert.Single(byokVm.SelectedThread.Messages, message => message.IsAssistant);
+            Assert.False(string.IsNullOrWhiteSpace(assistant.Text));
+            Assert.Equal(work || emptyFinalReply, assistant.IsAssistantSummary);
+            if (emptyFinalReply) Assert.Contains("Provider returned no final text or action", assistant.Text);
             Assert.Contains(byokVm.Inspected!.Steps, step => step.Name == VisionShareTool.Definition.Name && step.State == "Verified");
             Assert.Equal(ObjectiveState.PartiallyCompleted, byokVm.Inspected.ObjectiveStatus);
             Assert.Null(byokVm.VisionImagePreview);

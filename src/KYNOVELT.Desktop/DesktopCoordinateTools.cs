@@ -16,7 +16,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private static readonly ToolSchema ScreenObserveSchema = new(
         "screen.observe",
         "screen_observe",
-        "Capture and mask the authorized window client area locally, compute reversible image-to-client-to-screen coordinates, and return bounded observation metadata without uploading pixels.",
+        "Capture and mask the authorized window client area locally, compute reversible image-to-client-to-screen coordinates, and return bounded observation metadata. For an image-capable route, the host offers an exact screenshot transfer review before the next turn. For other routes, use window_observe for accessibility metadata.",
         """{"type":"object","properties":{"target":{"type":"string"}},"required":["target"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -24,15 +24,15 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private static readonly ToolSchema PointerActSchema = new(
         "pointer.act",
         "pointer_act",
-        "Perform one reviewed pointer gesture (click, doubleClick, rightClick, hover, move, scroll, or drag) inside an observed foreground enrolled window. Scroll uses vertical delta (positive up) by default or horizontal (positive right). A slider drag can specify its expected numeric value. If the effect is uncertain or the scroll is blocked at a boundary, observe again.",
-        """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["click","doubleClick","rightClick","hover","move","scroll","drag"]},"at":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"to":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"delta":{"type":"integer"},"axis":{"type":"string","enum":["vertical","horizontal"]},"expectedValue":{"type":"number"},"space":{"type":"string","enum":["image","client"]}},"required":["target","obs","op","at"],"additionalProperties":false}""",
+        "Perform one reviewed pointer gesture (click, doubleClick, rightClick, hover, move, scroll, or drag) inside an observed foreground enrolled window. Scroll uses vertical delta (positive up) by default or horizontal (positive right). A slider drag can specify its expected numeric value. Use space=image for captured PNG pixels, space=client for physical pixels from the client origin, or space=screen for absolute virtual-desktop physical pixels, including negative monitor coordinates. Use points inside the observed window. After a target switch, observe the returned target before sending further input. If the effect is uncertain or the scroll is blocked at a boundary, observe again.",
+        """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["click","doubleClick","rightClick","hover","move","scroll","drag"]},"at":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"to":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"],"additionalProperties":false},"delta":{"type":"integer"},"axis":{"type":"string","enum":["vertical","horizontal"]},"expectedValue":{"type":"number"},"space":{"type":"string","enum":["image","client","screen"]}},"required":["target","obs","op","at"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
 
     private static readonly ToolSchema KeyboardActSchema = new(
         "keyboard.act",
         "keyboard_act",
-        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or safe app-local shortcut (Ctrl+C/V/X/A/Z/Y/S/F/L/T/W, Ctrl+Shift+S/Z/T/Tab, Shift+Tab/arrows) to an observed non-credential enrolled window surface and verify post-action state.",
+        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (including Ctrl+L and Ctrl+T). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
         """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["type","key","shortcut"]},"element":{"type":"string"},"text":{"type":"string"},"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}}},"required":["target","obs","op"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -56,6 +56,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private readonly Action<VisionObservation>? stageVisionObservation;
     private readonly TimeProvider clock;
     private readonly Action<AgentPng, string>? onLocalFrameCaptured;
+    private readonly Func<DesktopTarget, CancellationToken, DesktopTarget?>? followForeground;
     private readonly ComputerUseCapabilities capabilities;
     private readonly object gate = new();
     private readonly Dictionary<Guid, ScreenRecord> screenObservations = [];
@@ -71,9 +72,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         TimeProvider? clock = null,
         Action<AgentPng, string>? onLocalFrameCaptured = null,
         ComputerUseCapabilities? capabilities = null,
-        bool automaticTargets = false)
+        bool automaticTargets = false,
+        Func<DesktopTarget, CancellationToken, DesktopTarget?>? followForeground = null)
     {
         this.automaticTargets = automaticTargets;
+        this.followForeground = followForeground;
         this.worker = worker;
         this.operations = operations;
         this.containsSecret = containsSecret;
@@ -243,6 +246,15 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     throw new RejectedRequest("The visible window content changed after image review.");
             }
             finally { Array.Clear(fresh.Bgr32); }
+    }
+
+    private DesktopTarget ObserveActionTarget(DesktopTarget source, CancellationToken token)
+    {
+        if (followForeground == null || source.MightBeForeground()) return source;
+        return followForeground(source, token) ??
+            throw new RejectedRequest(
+                "Input was submitted and the foreground changed. List and focus the new window before continuing.",
+                FailureKind.DesktopFocusChanged);
     }
 
     private bool Sensitive(string value) => containsSecret(value) || EntryContent.LooksSecret(value);
@@ -437,6 +449,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                         string json = JsonSerializer.Serialize(new
                         {
                             obs = obsId,
+                            target = target.Id,
                             frame = frameId,
                             generation = gen,
                             size = new { width = transform.ImageWidth, height = transform.ImageHeight },
@@ -578,8 +591,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 if (spaceElem.ValueKind != JsonValueKind.String)
                     throw new RejectedRequest("Invalid coordinate space.");
                 explicitSpace = spaceElem.GetString();
-                if (explicitSpace is not ("image" or "client"))
-                    throw new RejectedRequest("Coordinate space must be 'image' or 'client'.");
+                if (explicitSpace is not ("image" or "client" or "screen"))
+                    throw new RejectedRequest("Coordinate space must be 'image', 'client', or 'screen'.");
             }
 
             var target = owner.ResolveTarget(targetId);
@@ -618,6 +631,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     screenToX = tx;
                     screenToY = ty;
                 }
+            }
+            else if (space == "screen")
+            {
+                (screenAtX, screenAtY) = (atX, atY);
+                if (toPt is { } to) (screenToX, screenToY) = (to.X, to.Y);
             }
             else
             {
@@ -775,8 +793,10 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     }
                     else if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
                     RequireAccess();
-                    var postSample = plan.Target.Inspect(owner.Sensitive, ct);
-                    return (owner.BuildPostActionPayload(plan.Target, postSample), measured);
+                    var observed = plan.Op is "click" or "doubleClick"
+                        ? owner.ObserveActionTarget(plan.Target, ct) : plan.Target;
+                    var postSample = observed.Inspect(owner.Sensitive, ct);
+                    return (owner.BuildPostActionPayload(observed, postSample), measured);
                 }, context.Cancellation).ConfigureAwait(false);
 
                 if (effect is { Outcome: not PointerEffectOutcome.Changed })
@@ -791,6 +811,10 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 {
                     PointerEffect = effect
                 };
+            }
+            catch (RejectedRequest changed) when (changed.Failure == FailureKind.DesktopFocusChanged)
+            {
+                return new(ExecutionStatus.Unverified, changed.Message, Failure: changed.Failure);
             }
             catch (DesktopForegroundRequired blocked) when (Volatile.Read(ref attempted) == 0)
             {
@@ -908,7 +932,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             if(target.Identity.Application=="Explorer")
                 throw new RejectedRequest("Explorer input requires a workspace-bound shell view. Use the authorized filesystem tools.",FailureKind.ScopeOrPermission);
             if (DesktopCoordinateInput.IsBlockedSinkTarget(target))
-                throw new RejectedRequest("Keyboard input is blocked for terminal, shell, browser, or credential applications.");
+                throw new RejectedRequest("Keyboard input is blocked for terminals, shell surfaces, protected apps, and unsupported browser surfaces.");
 
             if (!owner.TryResolveObservation(obsRaw, target, out var obsId, out var obsGeom, out long obsGen, out _))
                 throw new RejectedRequest("Observation expired, unknown, or belongs to another window. Observe again.");
@@ -929,7 +953,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 if (!owner.operations.TryGetElement(elementToken, out var elTarget, out var elGeom, out var node, out var elObsId, out long elGen) ||
                     elTarget != target || elGeom != obsGeom || elObsId != obsId || elGen != obsGen || !node.Enabled)
                     throw new RejectedRequest("The reviewed element reference is stale, disabled, or belongs to another observation.");
-                if (DesktopCoordinateInput.IsBlockedSinkNode(node, owner.Sensitive))
+                if (DesktopCoordinateInput.IsBlockedSinkNode(node, owner.Sensitive, DesktopCoordinateInput.IsSupportedBrowser(target)))
                     throw new RejectedRequest("Keyboard input is blocked for credential, password, terminal, or browser controls.");
                 elementNode = node;
                 elementIsFileDialog = target.IsFileDialog(obsGeom, node);
@@ -1002,6 +1026,9 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 }
                 if (!TryResolveAppLocalShortcut(mods, keyName, out modifierVks, out keyVk, out keyExtended))
                     throw new RejectedRequest("Unsupported or blocked keyboard shortcut.");
+                if (DesktopCoordinateInput.IsSupportedBrowser(target) &&
+                    (modifierVks.Length != 1 || modifierVks[0] != 0x11 || keyVk is not ('L' or 'T')))
+                    throw new RejectedRequest("Browser shortcuts are limited to Ctrl+L and Ctrl+T.");
                 if (modifierVks.Contains((ushort)0x10) && keyVk == 'S' &&
                     (owner.workspace?.Writable != true || !string.Equals(target.Identity.Application, "Notepad", StringComparison.OrdinalIgnoreCase) || !target.Identity.BuiltIn))
                     throw new RejectedRequest("Save As requires enrolled Notepad and a writable workspace.", FailureKind.ScopeOrPermission);
@@ -1087,20 +1114,26 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     }
 
                     if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
-                    var postSample = ReadAfterKeyboard(plan, owner, ct);
+                    var observed = owner.ObserveActionTarget(plan.Target, ct);
+                    var postSample = observed == plan.Target
+                        ? ReadAfterKeyboard(plan, owner, ct) : observed.Inspect(owner.Sensitive, ct);
                     string? postFocusedRole = null;
                     try
                     {
                         postFocusedRole = DesktopCoordinateInput.InspectFocusedSurface(
-                            plan.Target, postSample.Geometry, owner.Sensitive).Role;
+                            observed, postSample.Geometry, owner.Sensitive).Role;
                     }
                     catch (Exception e) when (e is RejectedRequest or DesktopForegroundRequired or System.Windows.Automation.ElementNotAvailableException) { }
-                    return owner.BuildPostActionPayload(plan.Target, postSample, postFocusedRole);
+                    return owner.BuildPostActionPayload(observed, postSample, postFocusedRole);
                 }, context.Cancellation).ConfigureAwait(false);
 
                 return new(ExecutionStatus.Verified, $"Keyboard {plan.Op} executed and post-action window state observed.",
                     new UiEvidence(details.Target, "Grounded keyboard input and UIA readback", plan.Target.Identity.Pid, Schema.Name, plan.DisplaySummary),
                     ModelData: postData);
+            }
+            catch (RejectedRequest changed) when (changed.Failure == FailureKind.DesktopFocusChanged)
+            {
+                return new(ExecutionStatus.Unverified, changed.Message, Failure: changed.Failure);
             }
             catch (DesktopForegroundRequired blocked) when (Volatile.Read(ref attempted) == 0)
             {

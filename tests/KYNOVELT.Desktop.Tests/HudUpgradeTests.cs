@@ -167,7 +167,7 @@ public sealed class HudUpgradeTests
         Assert.False(vm.AllowDeveloperToolchain);
         Assert.False(vm.AllowBlender);
         Assert.False(vm.VoiceConversationEnabled);
-        Assert.False(vm.AutoSpeakReplies);
+        Assert.True(vm.AutoSpeakReplies);
         Assert.False(vm.IncludeMemoryAndSkillContext);
         Assert.False(vm.ActiveCommandCatalog.AllowDeveloperToolchain);
         Assert.False(vm.ActiveCommandCatalog.AllowBlender);
@@ -350,7 +350,7 @@ public sealed class HudUpgradeTests
 
         string? spoken = await vm.SubmitVoiceTranscriptAsync("Summarize status", CancellationToken.None);
         Assert.Equal("Voice reply ready.", spoken);
-        Assert.Empty(captured!.Tools);
+        Assert.NotEmpty(captured!.Tools);
         Assert.Equal("Unsent project draft", vm.Input);
         Assert.True(vm.InWorkMode);
         Assert.Contains(vm.SelectedThread.Messages, m => m.IsUser && m.Text == "Summarize status");
@@ -411,8 +411,8 @@ public sealed class HudUpgradeTests
             allowCompletion.TrySetResult();
         }
 
-        Assert.Equal(second, await turn);
-        Assert.Equal(first, Assert.Single(queued));
+        Assert.Null(await turn);
+        Assert.Equal([first, second], queued);
         Assert.Equal(first + " " + second, vm.VoiceDisplayReply);
     });
 

@@ -17,9 +17,15 @@ public sealed class VoiceModelManager : IDisposable
     public const string KeywordSpotterModelId = "kws";
 
     public const string SileroVadUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
-    public const string SenseVoiceUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2";
+    private const string SenseVoiceDirectory = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17";
+    private const string LegacySenseVoiceDirectory = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17";
+    public const string SenseVoiceUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + SenseVoiceDirectory + ".tar.bz2";
     public const string KokoroUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-en-v0_19.tar.bz2";
     public const string KeywordSpotterUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2";
+    private const string SileroVadSha256 = "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6";
+    private const string SenseVoiceSha256 = "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e";
+    private const string KokoroSha256 = "912804855a04745fa77a30be545b3f9a5d15c4d66db00b88cbcd4921df605ac7";
+    private static readonly string[] KokoroPhonemeFiles = ["phontab", "phonindex", "phondata", "intonations"];
 
     private readonly HttpClient httpClient;
     private readonly bool ownsHttpClient;
@@ -90,7 +96,7 @@ public sealed class VoiceModelManager : IDisposable
 
     public (string ModelPath, string TokensPath)? ResolveSenseVoicePaths()
     {
-        string dir = ResolveModelSubdirectory(SenseVoiceModelId, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17");
+        string dir = ResolveSenseVoiceDirectory();
         string? model = FirstExistingFile(
             Path.Combine(dir, "model.int8.onnx"),
             Path.Combine(dir, "model.onnx"));
@@ -116,9 +122,9 @@ public sealed class VoiceModelManager : IDisposable
             Path.Combine(dir, "lexicon-us-en.txt"),
             Path.Combine(RootDirectory, "lexicon-en-us.txt")) ?? string.Empty;
 
-        string dataDir = Directory.Exists(Path.Combine(dir, "espeak-ng-data"))
-            ? Path.Combine(dir, "espeak-ng-data")
-            : string.Empty;
+        string dataDir = Path.Combine(dir, "espeak-ng-data");
+        if (!KokoroPhonemeFiles.All(file => IsNonEmptyFile(Path.Combine(dataDir, file))))
+            return null;
 
         return (model, voices, tokens, lexicon, dataDir);
     }
@@ -182,19 +188,19 @@ public sealed class VoiceModelManager : IDisposable
             case SileroVadModelId:
             {
                 string dest = Path.Combine(RootDirectory, "silero_vad.onnx");
-                await DownloadFileAsync(SileroVadModelId, SileroVadUrl, dest, expectedSha256, progress, cancellation).ConfigureAwait(false);
+                await DownloadFileAsync(SileroVadModelId, SileroVadUrl, dest, expectedSha256 ?? SileroVadSha256, progress, cancellation).ConfigureAwait(false);
                 break;
             }
             case SenseVoiceModelId:
             {
                 string targetDir = Path.Combine(RootDirectory, SenseVoiceModelId);
-                await DownloadAndExtractTarBz2Async(SenseVoiceModelId, SenseVoiceUrl, targetDir, expectedSha256, progress, cancellation).ConfigureAwait(false);
+                await DownloadAndExtractTarBz2Async(SenseVoiceModelId, SenseVoiceUrl, targetDir, expectedSha256 ?? SenseVoiceSha256, progress, cancellation).ConfigureAwait(false);
                 break;
             }
             case KokoroModelId:
             {
                 string targetDir = Path.Combine(RootDirectory, KokoroModelId);
-                await DownloadAndExtractTarBz2Async(KokoroModelId, KokoroUrl, targetDir, expectedSha256, progress, cancellation).ConfigureAwait(false);
+                await DownloadAndExtractTarBz2Async(KokoroModelId, KokoroUrl, targetDir, expectedSha256 ?? KokoroSha256, progress, cancellation).ConfigureAwait(false);
                 break;
             }
             case KeywordSpotterModelId:
@@ -280,9 +286,9 @@ public sealed class VoiceModelManager : IDisposable
             License: "MIT");
     }
 
-    private VoiceModelArtifactStatus InspectSenseVoice()
+    private VoiceModelArtifactStatus InspectSenseVoice(string? modelDirectory = null)
     {
-        string dir = ResolveModelSubdirectory(SenseVoiceModelId, "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17");
+        string dir = modelDirectory ?? ResolveSenseVoiceDirectory();
         var present = new List<string>();
         var missing = new List<string>();
         long totalBytes = 0;
@@ -323,9 +329,9 @@ public sealed class VoiceModelManager : IDisposable
             License: "MIT");
     }
 
-    private VoiceModelArtifactStatus InspectKokoro()
+    private VoiceModelArtifactStatus InspectKokoro(string? modelDirectory = null)
     {
-        string dir = ResolveModelSubdirectory(KokoroModelId, "kokoro-en-v0_19");
+        string dir = modelDirectory ?? ResolveModelSubdirectory(KokoroModelId, "kokoro-en-v0_19");
         var present = new List<string>();
         var missing = new List<string>();
         long totalBytes = 0;
@@ -345,6 +351,8 @@ public sealed class VoiceModelManager : IDisposable
 
         CheckRequiredFile(dir, "voices.bin", present, missing, ref totalBytes);
         CheckRequiredFile(dir, "tokens.txt", present, missing, ref totalBytes);
+        foreach (string file in KokoroPhonemeFiles)
+            CheckRequiredFile(dir, Path.Combine("espeak-ng-data", file), present, missing, ref totalBytes);
 
         return new VoiceModelArtifactStatus(
             ModelId: KokoroModelId,
@@ -358,9 +366,9 @@ public sealed class VoiceModelManager : IDisposable
             License: "Apache-2.0");
     }
 
-    private VoiceModelArtifactStatus InspectKeywordSpotter()
+    private VoiceModelArtifactStatus InspectKeywordSpotter(string? modelDirectory = null)
     {
-        string dir = ResolveModelSubdirectory(KeywordSpotterModelId, "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01");
+        string dir = modelDirectory ?? ResolveModelSubdirectory(KeywordSpotterModelId, "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01");
         var present = new List<string>();
         var missing = new List<string>();
         long totalBytes = 0;
@@ -390,6 +398,14 @@ public sealed class VoiceModelManager : IDisposable
             MissingFiles: missing.AsReadOnly(),
             DownloadUrl: KeywordSpotterUrl,
             License: "Apache-2.0");
+    }
+
+    private string ResolveSenseVoiceDirectory()
+    {
+        string current = ResolveModelSubdirectory(SenseVoiceModelId, SenseVoiceDirectory);
+        if (IsNonEmptyFile(Path.Combine(current, "tokens.txt")))
+            return current;
+        return ResolveModelSubdirectory(SenseVoiceModelId, LegacySenseVoiceDirectory);
     }
 
     private string ResolveModelSubdirectory(string primaryName, string upstreamArchiveDirName)
@@ -426,6 +442,7 @@ public sealed class VoiceModelManager : IDisposable
 
             long? totalBytes = response.Content.Headers.ContentLength;
             long received = 0;
+            long lastReported = 0;
             using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
 
             await using Stream networkStream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
@@ -438,8 +455,12 @@ public sealed class VoiceModelManager : IDisposable
                     await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
                     sha256.AppendData(buffer, 0, read);
                     received += read;
-                    double? fraction = totalBytes is > 0 ? Math.Clamp((double)received / totalBytes.Value, 0.0, 1.0) : null;
-                    progress?.Report(new VoiceModelDownloadProgress(modelId, received, totalBytes, fraction, "Downloading"));
+                    if (received - lastReported >= 256 * 1024 || received == totalBytes)
+                    {
+                        double? fraction = totalBytes is > 0 ? (double)received / totalBytes.Value : null;
+                        progress?.Report(new VoiceModelDownloadProgress(modelId, received, totalBytes, fraction, "Downloading"));
+                        lastReported = received;
+                    }
                 }
             }
 
@@ -463,6 +484,7 @@ public sealed class VoiceModelManager : IDisposable
                 }
             }
 
+            cancellation.ThrowIfCancellationRequested();
             File.Move(tempPath, destinationPath, overwrite: true);
         }
         finally
@@ -488,18 +510,41 @@ public sealed class VoiceModelManager : IDisposable
 
             ValidateBZip2Header(tempArchive, modelId);
 
-            progress?.Report(new VoiceModelDownloadProgress(modelId, 0, null, null, "Extracting"));
+            long downloadedBytes = new FileInfo(tempArchive).Length;
+            progress?.Report(new VoiceModelDownloadProgress(modelId, downloadedBytes, downloadedBytes, 1, "Extracting"));
             Directory.CreateDirectory(stagingDir);
 
             await ExtractTarBz2WithFallbackAsync(tempArchive, stagingDir, cancellation).ConfigureAwait(false);
 
-            Directory.CreateDirectory(targetDirectory);
             string[] extractedDirs = Directory.GetDirectories(stagingDir);
             string sourceRoot = extractedDirs.Length == 1 && Directory.GetFiles(stagingDir).Length == 0
                 ? extractedDirs[0]
                 : stagingDir;
 
-            CopyDirectoryOverwrite(sourceRoot, targetDirectory);
+            VoiceModelArtifactStatus staged = modelId switch
+            {
+                SenseVoiceModelId => InspectSenseVoice(sourceRoot),
+                KokoroModelId => InspectKokoro(sourceRoot),
+                _ => InspectKeywordSpotter(sourceRoot)
+            };
+            if (!staged.IsInstalled)
+                throw new InvalidDataException($"The {modelId} archive is missing {string.Join(", ", staged.MissingFiles)}.");
+
+            cancellation.ThrowIfCancellationRequested();
+            string backup = stagingDir + ".previous";
+            if (Directory.Exists(targetDirectory))
+                Directory.Move(targetDirectory, backup);
+            try
+            {
+                Directory.Move(sourceRoot, targetDirectory);
+            }
+            catch
+            {
+                if (Directory.Exists(backup))
+                    Directory.Move(backup, targetDirectory);
+                throw;
+            }
+            TryDeleteDirectory(backup);
         }
         finally
         {
@@ -527,7 +572,7 @@ public sealed class VoiceModelManager : IDisposable
     {
         Exception? tarExeFailure = null;
         string systemTar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe");
-        string tarExe = File.Exists(systemTar) ? systemTar : "tar.exe";
+        string tarExe = systemTar;
 
         try
         {
@@ -547,8 +592,20 @@ public sealed class VoiceModelManager : IDisposable
             using var process = Process.Start(psi);
             if (process is not null)
             {
-                string stderr = await process.StandardError.ReadToEndAsync(cancellation).ConfigureAwait(false);
-                await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
+                Task<string> errorOutput = process.StandardError.ReadToEndAsync();
+                Task standardOutput = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+                try
+                {
+                    await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!process.HasExited) process.Kill();
+                    await process.WaitForExitAsync().ConfigureAwait(false);
+                    throw;
+                }
+                string stderr = await errorOutput.ConfigureAwait(false);
+                await standardOutput.ConfigureAwait(false);
                 if (process.ExitCode == 0)
                     return;
 
@@ -570,7 +627,7 @@ public sealed class VoiceModelManager : IDisposable
             CleanDirectoryContents(stagingDir);
             await ExtractTarBz2ManagedAsync(archivePath, stagingDir, cancellation).ConfigureAwait(false);
         }
-        catch (Exception managedEx)
+        catch (Exception managedEx) when (managedEx is not OperationCanceledException)
         {
             throw new InvalidOperationException(
                 $"Failed to extract .tar.bz2 archive via tar.exe ({tarExeFailure?.Message ?? "unavailable"}) and managed fallback ({managedEx.Message}).",
@@ -630,22 +687,6 @@ public sealed class VoiceModelManager : IDisposable
             TryDeleteFile(file);
         foreach (string dir in Directory.GetDirectories(directory))
             TryDeleteDirectory(dir);
-    }
-
-    private static void CopyDirectoryOverwrite(string sourceDir, string destDir)
-    {
-        Directory.CreateDirectory(destDir);
-        foreach (string file in Directory.GetFiles(sourceDir))
-        {
-            string destFile = Path.Combine(destDir, Path.GetFileName(file));
-            File.Copy(file, destFile, overwrite: true);
-        }
-
-        foreach (string subDir in Directory.GetDirectories(sourceDir))
-        {
-            string destSubDir = Path.Combine(destDir, Path.GetFileName(subDir));
-            CopyDirectoryOverwrite(subDir, destSubDir);
-        }
     }
 
     private static void CheckRequiredFile(

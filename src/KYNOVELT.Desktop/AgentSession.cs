@@ -136,7 +136,7 @@ internal sealed partial class WorkspaceViewModel
     }
 
     private async Task RunConversationAsync(SessionProfile selected, string instruction, bool work, bool conversationOnly, bool fromBar,
-        bool preserveComposer = false, CancellationToken requestCancellation = default, Action<string>? onReplySnapshot = null)
+        bool preserveComposer = false, CancellationToken requestCancellation = default, Action<int, string>? onReplySnapshot = null)
     {
         var session = thread.Session;
         var workspace = new Lazy<Workspace>(Workspace.Create);

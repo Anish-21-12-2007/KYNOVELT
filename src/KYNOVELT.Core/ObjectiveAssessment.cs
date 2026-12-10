@@ -71,6 +71,6 @@ public sealed record ObjectiveAssessment(ObjectiveState State, string Summary, A
         action.Name is "file.metadata" or "file.read" or "directory.list" or "file.validate_manifest" or
             "project.overview" or "project.search_text" or "project.git_status" or "project.git_diff" or
             "project.check_website" or "project.check_source" or "process.status" or "process.output" or "application.list" or
-            "window.list" or "window.observe" or "ui.tree" or "screen.observe" or "browser.inspect" or
+            "desktop.list_windows" or "window.list" or "window.observe" or "ui.tree" or "screen.observe" or "browser.inspect" or
             "browser.screenshot" or "work.ask_user";
 }

@@ -39,7 +39,9 @@ internal sealed record Message(string Author, string Text)
     public string? ContextSummary { get; init; }
     public bool IsUser => string.Equals(Author, "You", StringComparison.Ordinal);
     public bool IsModel => Author.EndsWith(" · model", StringComparison.Ordinal);
-    public bool IsExecution => !IsUser && !IsModel;
+    public bool IsAssistantSummary => string.Equals(Author, "KYNOVELT", StringComparison.Ordinal);
+    public bool IsAssistant => IsModel || IsAssistantSummary;
+    public bool IsExecution => !IsUser && !IsAssistant;
 }
 internal sealed class ThreadItem : Observable
 {
@@ -164,7 +166,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
 
     private static string FormatCompactSummary(string tool, string rawTarget, bool verified)
     {
-        string shortTarget = rawTarget ?? "";
+        string shortTarget = string.Equals(rawTarget, tool, StringComparison.OrdinalIgnoreCase) ? "" : rawTarget ?? "";
         if (!string.IsNullOrWhiteSpace(shortTarget))
         {
             string trimmed = shortTarget.Trim().TrimEnd('\\', '/');
@@ -190,7 +192,11 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "browser.act" => verified ? "Interacted" : "Interact",
             "ui.click" or "pointer.act" => verified ? "Clicked" : "Click",
             "ui.type" or "keyboard.act" => verified ? "Typed in" : "Type in",
-            "screen.observe" => verified ? "Captured" : "Capture",
+            "window.list" or "desktop.list_windows" => "List windows",
+            "window.focus" or "desktop.focus_window" => "Focus window",
+            "window.observe" => "Observe window",
+            "screen.observe" => "Capture",
+            "vision.authorize_image" => "Review screenshot",
             "objective.verify" => verified ? "Verified" : "Verify",
             "work.ask_user" => "Clarification",
             _ => tool
@@ -245,7 +251,7 @@ internal sealed class ProviderForm : Observable
             if (!ProviderPreset.IsSupported(value) || !Set(ref kind, value)) return;
             var p = ProviderPreset.For(Kind);
             Model = ""; Protocol = p.Protocol;
-            Tools = true; Vision = false; Remember = false; MaxTokens = "";
+            Tools = true; Remember = false; MaxTokens = "";
             Changed(nameof(Protocols)); Changed(nameof(Destination));
             Changed(nameof(ModelCatalogDestination));
         }
@@ -264,7 +270,7 @@ internal sealed class ProviderForm : Observable
     }
     private void UpdateModelOptions()
     {
-        Vision = false;
+        Vision = ModelCatalog.SupportsImageByDefault(Kind, Model);
         ThinkingLevel = "Default";
         Changed(nameof(ThinkingLevels)); Changed(nameof(ShowsThinking)); Changed(nameof(Destination));
     }

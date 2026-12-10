@@ -138,10 +138,14 @@ public sealed record VoiceSessionConfig(
     int NumThreads = 2,
     string? VoiceId = null,
     float? Speed = null,
-    int SpectrumBandCount = 32)
+    int SpectrumBandCount = 32,
+    string RecognitionLanguage = "en")
 {
     public const float MinSpeed = 0.75f;
     public const float MaxSpeed = 1.5f;
+
+    public static IReadOnlyList<string> RecognitionLanguages { get; } =
+        Array.AsReadOnly(new[] { "auto", "en", "zh", "yue", "ja", "ko" });
 
     public float EffectiveSpeed => Math.Clamp(Speed ?? SpeechSpeed, MinSpeed, MaxSpeed);
 
