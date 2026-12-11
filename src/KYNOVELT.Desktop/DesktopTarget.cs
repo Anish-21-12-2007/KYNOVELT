@@ -196,6 +196,13 @@ internal sealed partial class DesktopTarget : IDisposable
         !InteractiveActionSafety.IsProtectedSurface(Identity.Application) &&
         !InteractiveActionSafety.IsProtectedSurface(SanitizeWindowTitle(Identity.Handle));
 
+    internal bool IsChromeProfilePicker =>
+        IsChromePicker(Identity.Image, SanitizeWindowTitle(Identity.Handle));
+
+    internal static bool IsChromePicker(string image, string title) =>
+        Path.GetFileName(image).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
+        title.Replace('’', '\'').Contains("Who's using Chrome", StringComparison.OrdinalIgnoreCase);
+
     private static bool TryResolveApplication(string path, SafeProcessHandle process, string windowClass, string explorerPath,
         ApprovedApplicationEntry[] installedDesktop, ApprovedApplicationEntry[] installedPackages,
         out string application, out bool builtIn)

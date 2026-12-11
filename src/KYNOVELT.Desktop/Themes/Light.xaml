@@ -1,5 +1,13 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Clean Minimal Light Counterpart -->
+    <SolidColorBrush x:Key="ShellBase" Color="#E8EBF1" />
+    <SolidColorBrush x:Key="MicaRail" Color="#CCEFF1F5" />
+    <SolidColorBrush x:Key="ShellCanvas" Color="#F2F7F8FA" />
+    <SolidColorBrush x:Key="TimelineConnector" Color="#D6DBE5" />
+    <LinearGradientBrush x:Key="SpecularBorder" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#BCC4D1" Offset="0" />
+        <GradientStop Color="#DBDFE7" Offset="1" />
+    </LinearGradientBrush>
     <SolidColorBrush x:Key="PrimaryFill" Color="#202229" />
     <SolidColorBrush x:Key="PrimaryHoverFill" Color="#373A44" />
     <SolidColorBrush x:Key="PrimaryText" Color="#FFFFFF" />

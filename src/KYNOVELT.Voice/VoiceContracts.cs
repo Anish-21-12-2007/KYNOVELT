@@ -51,7 +51,8 @@ public sealed record SenseVoiceTranscript(
     VoiceEmotion Emotion,
     string Language,
     IReadOnlyList<string> Events,
-    string? RawJson = null);
+    string? RawJson = null,
+    float? Confidence = null);
 
 /// <summary>
 /// Canonical PCM audio format parameters used by the voice pipeline.
@@ -81,10 +82,11 @@ public sealed record VoiceModelInventory(
     VoiceModelArtifactStatus SenseVoice,
     VoiceModelArtifactStatus Kokoro,
     VoiceModelArtifactStatus? KeywordSpotter = null,
-    VoiceModelArtifactStatus? Parakeet = null)
+    VoiceModelArtifactStatus? Parakeet = null,
+    VoiceModelArtifactStatus? WhisperSmallEnglish = null)
 {
     public bool CanRunLocalVad => SileroVad.IsInstalled;
-    public bool CanRunLocalAsr => Parakeet?.IsInstalled == true || SenseVoice.IsInstalled;
+    public bool CanRunLocalAsr => WhisperSmallEnglish?.IsInstalled == true || Parakeet?.IsInstalled == true || SenseVoice.IsInstalled;
     public bool CanRunLocalTts => Kokoro.IsInstalled;
 
     public IReadOnlyList<VoiceModelArtifactStatus> AsList()
@@ -92,6 +94,8 @@ public sealed record VoiceModelInventory(
         var list = new List<VoiceModelArtifactStatus> { SileroVad, SenseVoice, Kokoro };
         if (Parakeet is not null)
             list.Add(Parakeet);
+        if (WhisperSmallEnglish is not null)
+            list.Add(WhisperSmallEnglish);
         if (KeywordSpotter is not null)
             list.Add(KeywordSpotter);
         return list.AsReadOnly();
@@ -142,7 +146,8 @@ public sealed record VoiceSessionConfig(
     string? VoiceId = null,
     float? Speed = null,
     int SpectrumBandCount = 32,
-    string RecognitionLanguage = "en")
+    string RecognitionLanguage = "en",
+    EnglishSpeechModel EnglishModel = EnglishSpeechModel.Auto)
 {
     public const float MinSpeed = 0.75f;
     public const float MaxSpeed = 1.5f;
@@ -158,6 +163,8 @@ public sealed record VoiceSessionConfig(
     public string? EffectiveWindowsVoiceName =>
         !string.IsNullOrWhiteSpace(VoiceId) ? VoiceId.Trim() : WindowsVoiceName;
 }
+
+public enum EnglishSpeechModel { Auto, WhisperSmallEnglish, Parakeet }
 
 /// <summary>
 /// Outcome of a single voice interaction turn.

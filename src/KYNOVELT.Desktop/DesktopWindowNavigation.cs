@@ -58,17 +58,54 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
         var active = RequireDesktop();
         if (!active.IsTaskTarget(source)) return null;
         var candidate = Discover(token).FirstOrDefault(window =>
-            IsSameProcessSuccessor(source.Identity, window) && DesktopTarget.IsForegroundSurface(window));
+            IsWindowSuccessor(source.Identity, window) && DesktopTarget.IsForegroundSurface(window));
         if (candidate == null) return null;
 
-        var target = active.BindTarget(candidate, CatalogEntries, token);
-        return target.SampleForeground() != null ? target : null;
+        try
+        {
+            var target = active.BindTarget(candidate, CatalogEntries, token);
+            return target.SampleForeground() != null ? target : null;
+        }
+        catch (RejectedRequest) when (!active.IsRevoked)
+        {
+            // Discovery and binding can straddle a short-lived foreground window.
+            return null;
+        }
     }
 
     internal static bool IsSameProcessSuccessor(DesktopCandidate source, DesktopCandidate candidate) =>
         source.Handle != candidate.Handle && source.Pid == candidate.Pid && source.Started == candidate.Started &&
         string.Equals(source.Image, candidate.Image, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(source.AppUserModelId, candidate.AppUserModelId, StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsWindowSuccessor(DesktopCandidate source, DesktopCandidate candidate) =>
+        IsSameProcessSuccessor(source, candidate) ||
+        (source.Handle != candidate.Handle && DesktopTarget.IsChromePicker(source.Image, source.Title) &&
+            !DesktopTarget.IsChromePicker(candidate.Image, candidate.Title) &&
+            string.Equals(source.Image, candidate.Image, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(source.WindowClass, candidate.WindowClass, StringComparison.Ordinal) &&
+            string.Equals(source.AppUserModelId, candidate.AppUserModelId, StringComparison.OrdinalIgnoreCase));
+
+    internal static DesktopTarget? WaitForForegroundSuccessor(DesktopTarget source,
+        Func<DesktopTarget, CancellationToken, DesktopTarget?> find, CancellationToken token,
+        TimeSpan timeout, bool whileSourceIsForeground = false)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!source.MightBeForeground())
+            {
+                var successor = find(source, token);
+                if (successor != null) return successor;
+            }
+            else if (!whileSourceIsForeground)
+                return null;
+            TimeSpan remaining = timeout - watch.Elapsed;
+            if (remaining <= TimeSpan.Zero) return null;
+            token.WaitHandle.WaitOne(remaining < TimeSpan.FromMilliseconds(150) ? remaining : TimeSpan.FromMilliseconds(150));
+        }
+    }
 
     internal static bool SameInstance(DesktopCandidate first, DesktopCandidate second) =>
         first.Handle == second.Handle && first.Pid == second.Pid && first.Started == second.Started &&

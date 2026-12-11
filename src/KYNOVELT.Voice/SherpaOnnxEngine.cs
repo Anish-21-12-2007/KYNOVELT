@@ -5,13 +5,14 @@ using SherpaOnnx;
 namespace KYNOVELT.Voice;
 
 /// <summary>
-/// Offline CPU English Parakeet and multilingual SenseVoice recognition through Sherpa-ONNX.
+/// Offline CPU recognition through Sherpa-ONNX.
 /// </summary>
 public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, IDisposable
 {
     private readonly string? modelPath;
     private readonly string? tokensPath;
     private readonly string? parakeetDirectory;
+    private readonly string? whisperDirectory;
     private readonly int numThreads;
     private readonly string language;
     private readonly bool useInverseTextNormalization;
@@ -19,11 +20,22 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
     private OfflineRecognizer? recognizer;
     private bool disposed;
 
-    public SherpaOnnxSpeechRecognizer(VoiceModelManager modelManager, int numThreads = 2, string language = "auto", bool useInverseTextNormalization = true)
+    public SherpaOnnxSpeechRecognizer(VoiceModelManager modelManager, int numThreads = 2, string language = "auto",
+        bool useInverseTextNormalization = true, EnglishSpeechModel englishModel = EnglishSpeechModel.Auto)
     {
         ArgumentNullException.ThrowIfNull(modelManager);
-        parakeetDirectory = language == "en" ? modelManager.ResolveParakeetDirectory() : null;
-        if (parakeetDirectory != null)
+        if (language == "en")
+        {
+            if (englishModel == EnglishSpeechModel.Parakeet)
+                parakeetDirectory = modelManager.ResolveParakeetDirectory();
+            if (parakeetDirectory == null)
+                whisperDirectory = modelManager.ResolveWhisperSmallEnglishDirectory();
+            if (whisperDirectory == null)
+                parakeetDirectory ??= modelManager.ResolveParakeetDirectory();
+        }
+        if (whisperDirectory != null)
+            tokensPath = Path.Combine(whisperDirectory, VoiceModelManager.WhisperTokensFile);
+        else if (parakeetDirectory != null)
             tokensPath = Path.Combine(parakeetDirectory, "tokens.txt");
         (string ModelPath, string TokensPath)? paths = modelManager.ResolveSenseVoicePaths();
         modelPath = paths?.ModelPath;
@@ -42,10 +54,14 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
         this.useInverseTextNormalization = useInverseTextNormalization;
     }
 
-    public string BackendName => parakeetDirectory != null ? "Sherpa-ONNX Parakeet TDT English" : "Sherpa-ONNX SenseVoiceSmall";
+    public string BackendName => whisperDirectory != null ? "Whisper Small EN (int8)" :
+        parakeetDirectory != null ? "Parakeet TDT (English, int8)" : "SenseVoiceSmall";
 
     public bool IsAvailable =>
-        File.Exists(tokensPath) && (parakeetDirectory != null
+        File.Exists(tokensPath) && (whisperDirectory != null
+            ? File.Exists(Path.Combine(whisperDirectory, VoiceModelManager.WhisperEncoderFile)) &&
+              File.Exists(Path.Combine(whisperDirectory, VoiceModelManager.WhisperDecoderFile))
+            : parakeetDirectory != null
             ? File.Exists(Path.Combine(parakeetDirectory, "encoder.int8.onnx")) &&
               File.Exists(Path.Combine(parakeetDirectory, "decoder.int8.onnx")) &&
               File.Exists(Path.Combine(parakeetDirectory, "joiner.int8.onnx"))
@@ -86,7 +102,7 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
 
                 OfflineRecognizerResult result = stream.Result;
                 cancellation.ThrowIfCancellationRequested();
-                if (parakeetDirectory != null)
+                if (parakeetDirectory != null || whisperDirectory != null)
                     return new SenseVoiceTranscript(result.Text.Trim(), result.Text, VoiceEmotion.Unknown, "en", []);
                 string? json = ReadStreamResultJson(stream.Handle);
                 return SenseVoiceTagParser.Parse(result.Text, json);
@@ -107,7 +123,16 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
             var config = new OfflineRecognizerConfig();
             config.FeatConfig.SampleRate = PcmAudioUtilities.TargetSampleRate;
             config.FeatConfig.FeatureDim = 80;
-            if (parakeetDirectory != null)
+            if (whisperDirectory != null)
+            {
+                config.ModelConfig.ModelType = "whisper";
+                config.ModelConfig.Whisper.Encoder = Path.Combine(whisperDirectory, VoiceModelManager.WhisperEncoderFile);
+                config.ModelConfig.Whisper.Decoder = Path.Combine(whisperDirectory, VoiceModelManager.WhisperDecoderFile);
+                config.ModelConfig.Whisper.Language = "en";
+                config.ModelConfig.Whisper.Task = "transcribe";
+                config.DecodingMethod = "greedy_search";
+            }
+            else if (parakeetDirectory != null)
             {
                 config.ModelConfig.ModelType = "nemo_transducer";
                 config.ModelConfig.Transducer.Encoder = Path.Combine(parakeetDirectory, "encoder.int8.onnx");

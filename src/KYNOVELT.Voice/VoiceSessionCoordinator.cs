@@ -21,6 +21,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
     };
     private static readonly HashSet<string> ShortCommands = new(StringComparer.OrdinalIgnoreCase)
         { "stop", "cancel", "yes", "no", "hi", "hello" };
+    private static readonly HashSet<string> StopCommands = new(StringComparer.OrdinalIgnoreCase)
+        { "stop", "cancel", "abort", "stop everything", "never mind" };
 
     private readonly IAudioInputCapture inputCapture;
     private readonly IAudioOutputPlayer outputPlayer;
@@ -55,6 +57,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
     private long localVadFramesProcessed;
     private long aiTurnsInvoked;
     private int consecutiveBargeInFrames;
+    private int capturingTaskCommand;
     private int playbackFramesObserved;
     private int bargeInFrameThreshold = DefaultBargeInFrameThreshold;
     private float bargeInEchoMarginMultiplier = DefaultBargeInEchoMarginMultiplier;
@@ -99,6 +102,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
     public bool IsSpeechDetected { get { lock (stateGate) return lastSpeechDetected; } }
     public VoiceSessionConfig Config => config;
     public string ActiveRecognitionBackendName => recognizer.BackendName;
+    public Func<object?>? ActiveExecution { get; set; }
+    public Func<object, SenseVoiceTranscript, bool, CancellationToken, Task>? DuringExecution { get; set; }
     public string ActiveSynthesisBackendName => synthesizer is SherpaOnnxSpeechSynthesizer ? "Sherpa-ONNX Kokoro-82M" : "Windows SAPI";
     public SenseVoiceTranscript? LastTranscript { get; private set; }
     public string? LastAssistantResponse { get; private set; }
@@ -366,6 +371,10 @@ public sealed class VoiceSessionCoordinator : IDisposable
         string word = text.Trim().TrimEnd('.', ',', '!', '?', '…').TrimEnd();
         return ShortCommands.Contains(word) || word.Count(char.IsLetterOrDigit) > 2;
     }
+
+    public static bool IsStopCommand(string text) =>
+        StopCommands.Contains(string.Join(" ", text.Trim().TrimEnd('.', ',', '!', '?', '…')
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
 
     /// <summary>
     /// Synthesizes and plays text aloud chunk-by-chunk across sentence boundaries with live
@@ -893,7 +902,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
                 EmitSpectrum(PcmAudioUtilities.ComputeSpectrumBands(e.Pcm16Data.Span, e.SampleRate, bands, e.Channels));
             }
 
-            if (config.AllowBargeIn && currentState != VoiceSessionState.Interrupted)
+            if (config.AllowBargeIn && isSpeakingOrPlaying && ActiveExecution?.Invoke() is null)
             {
                 float threshold = ComputeEffectiveBargeInThreshold(isEchoGated);
                 if (e.RmsLevel >= threshold && (!isEchoGated || HasSpeechBandEnergy(e)))
@@ -978,6 +987,35 @@ public sealed class VoiceSessionCoordinator : IDisposable
             handler = activeUtteranceHandler;
             if (handler is null || sessionCts?.Token != token || token.IsCancellationRequested)
                 return;
+        }
+
+        if (ActiveExecution?.Invoke() is { } execution && DuringExecution is { } duringExecution)
+        {
+            if (Interlocked.CompareExchange(ref capturingTaskCommand, 1, 0) != 0) return;
+            _ = Task.Run(async () =>
+            {
+                bool ownsRecognitionSlot = true;
+                try
+                {
+                    var recognized = await recognizer.TranscribeDetailedAsync(encoded, token).ConfigureAwait(false);
+                    Interlocked.Exchange(ref capturingTaskCommand, 0);
+                    ownsRecognitionSlot = false;
+                    token.ThrowIfCancellationRequested();
+                    string text = SenseVoiceTagParser.Parse(recognized.Text).Text;
+                    bool stop = IsStopCommand(text);
+                    int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                        .Count(word => word.Any(char.IsLetterOrDigit));
+                    if (!isMuted && recognized.Confidence is not < 0.60f && (stop || words >= 3))
+                        await duringExecution(execution, recognized with { Text = text }, stop, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    if (!disposed && !token.IsCancellationRequested) Faulted?.Invoke(this, ex);
+                }
+                finally { if (ownsRecognitionSlot) Interlocked.Exchange(ref capturingTaskCommand, 0); }
+            });
+            return;
         }
 
         _ = Task.Run(async () =>

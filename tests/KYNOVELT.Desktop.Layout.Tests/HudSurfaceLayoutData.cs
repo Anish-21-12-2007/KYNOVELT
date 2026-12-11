@@ -105,7 +105,10 @@ internal sealed class VoiceLayoutData
     public string SelectedVoiceSpeaker { get; set; } = "System default";
     public bool VoiceDraftOnly { get; set; }
     public bool VoicePackMissing => true;
-    public bool UsesWindowsVoiceRecognition => true;
+    public bool UsesWindowsVoiceRecognition => false;
+    public bool CanChangeVoiceModel => true;
+    public string[] EnglishVoiceModels { get; } = ["Automatic", "Whisper Small EN", "Parakeet TDT"];
+    public int EnglishVoiceModelIndex { get; set; }
     public string[] VoiceRecognitionLanguages { get; } = ["Auto", "English (en)"];
     public int VoiceRecognitionLanguageIndex { get; set; } = 1;
     public bool AutoSpeakReplies { get; set; } = true;
@@ -141,7 +144,7 @@ internal sealed class CapsuleLayoutData
     public bool ViewOnlyMode => false;
     public bool HasWorkBarResult => false;
     public bool HasForegroundAttention => false;
-    public string CapsulePermissionLabel => "Ask to Approve";
+    public string CapsulePermissionLabel => "Ask";
     public string ModeLabel => "Ask Me";
     public string BarInput { get; set; } = "";
     public string WorkBarStatus => "Focusing Microsoft Edge";

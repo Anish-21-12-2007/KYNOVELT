@@ -56,7 +56,9 @@ public sealed record ApplicationSettings(
     bool VoiceDraftOnly = false,
     bool? VoiceAutoSpeakPreference = null,
     string RecognitionLanguage = "en",
-    bool SendRecentChatContext = true)
+    bool SendRecentChatContext = true,
+    string EnglishVoiceModel = "Auto",
+    bool ShowComputerUseAura = true)
 {
     public static ApplicationSettings Default { get; } = new();
 }

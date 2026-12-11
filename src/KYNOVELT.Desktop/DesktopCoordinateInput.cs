@@ -514,11 +514,12 @@ internal static class DesktopCoordinateInput
         uint ext = keyExtended ? KeyEventfExtendedKey : 0;
         var inputs = new List<INPUT>(modifierVks.Length * 2 + 2);
         foreach (ushort modifier in modifierVks)
-            inputs.Add(KeyInput(modifier, 0, 0));
+            inputs.Add(KeyInput(modifier, 0, modifier == 0x5B ? KeyEventfExtendedKey : 0));
         inputs.Add(KeyInput(keyVk, 0, ext));
         inputs.Add(KeyInput(keyVk, 0, ext | KeyEventfKeyUp));
         for (int i = modifierVks.Length - 1; i >= 0; i--)
-            inputs.Add(KeyInput(modifierVks[i], 0, KeyEventfKeyUp));
+            inputs.Add(KeyInput(modifierVks[i], 0,
+                KeyEventfKeyUp | (modifierVks[i] == 0x5B ? KeyEventfExtendedKey : 0)));
 
         EnsureNoHeldModifiersOrButtons();
         token.ThrowIfCancellationRequested();
@@ -534,7 +535,7 @@ internal static class DesktopCoordinateInput
         for (int i = modifierVks.Length - 1; i >= 0; i--)
         {
             int releaseEvent = modifierVks.Length * 2 + 1 - i;
-            if (i < sent && releaseEvent >= sent) TryReleaseKey(modifierVks[i], extended: false);
+            if (i < sent && releaseEvent >= sent) TryReleaseKey(modifierVks[i], extended: modifierVks[i] == 0x5B);
         }
         throw new RejectedRequest("Windows did not deliver the complete keyboard action.");
     }

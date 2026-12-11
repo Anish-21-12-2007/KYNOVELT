@@ -86,6 +86,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
     private volatile bool revoked;
 
     private bool AllowAutomaticTargets => automaticTargets;
+    internal Func<DesktopTarget, CancellationToken, DesktopTarget?>? FindForegroundSuccessor { get; set; }
 
     internal bool IsRevoked => revoked || (!automaticTargets && windows.Count > 0 && windows.All(w => w.IsDisposed));
 
@@ -334,6 +335,75 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
 
     internal string RecordPostActionSample(DesktopTarget target, DesktopTarget.Sample sample) =>
         CommitSample(target, sample, observedState: null);
+
+    private (DesktopTarget Target, DesktopTarget.Sample Sample) InvokeChromeProfile(
+        Ref reference, Action beforeEffect, CancellationToken token)
+    {
+        var source = reference.Target;
+        var find = FindForegroundSuccessor!;
+        bool invoked = false;
+        try
+        {
+            source.Invoke(reference.Geometry, reference.Node, Sensitive, () =>
+            {
+                RequireAccess();
+                source.RequireForeground(reference.Geometry);
+                beforeEffect();
+                invoked = true;
+            }, token);
+        }
+        catch (Exception error) when (invoked && !source.MightBeForeground() &&
+            error is RejectedRequest or System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException)
+        {
+            // UIA read-back can race the picker HWND destroying itself after Invoke.
+        }
+
+        var successor = DesktopWindowNavigation.WaitForForegroundSuccessor(source, find, token,
+            source.MightBeForeground() ? TimeSpan.FromMilliseconds(700) : TimeSpan.FromSeconds(4),
+            whileSourceIsForeground: true);
+        if (successor != null) return (successor, successor.Inspect(Sensitive, token));
+        if (!source.MightBeForeground()) throw TransitionUnconfirmed();
+        var sample = source.Inspect(Sensitive, token);
+        if (!source.IsChromeProfilePicker) return (source, sample);
+
+        if (sample.Geometry != reference.Geometry || !sample.Nodes.Contains(reference.Node) ||
+            reference.Node.PixelBounds is not { Width: > 0, Height: > 0 } bounds)
+            throw TransitionUnconfirmed();
+        int x = bounds.X + bounds.Width / 2;
+        int y = bounds.Y + bounds.Height / 2;
+        DesktopCoordinateInput.SendPointerAction(source, reference.Geometry, Targets, "click",
+            x, y, null, null, null, false, Sensitive, RequireControlAtCenter, RequireAccess, () => { },
+            () => { RequireControlAtCenter(); beforeEffect(); }, token);
+
+        successor = DesktopWindowNavigation.WaitForForegroundSuccessor(source, find, token,
+            TimeSpan.FromSeconds(4), whileSourceIsForeground: true);
+        if (successor != null) return (successor, successor.Inspect(Sensitive, token));
+        if (source.MightBeForeground() && !source.IsChromeProfilePicker)
+            return (source, source.Inspect(Sensitive, token));
+        throw TransitionUnconfirmed();
+
+        void RequireAccess()
+        {
+            if (IsRevoked || !capabilities.CanClick)
+                throw new RejectedRequest("Window input is unavailable.", FailureKind.ScopeOrPermission);
+        }
+
+        void RequireControlAtCenter()
+        {
+            RequireAccess();
+            if (!source.IsChromeProfilePicker)
+                throw TransitionUnconfirmed();
+            var hit = DesktopCoordinateInput.HitTestEligible(source, reference.Geometry, x, y, Sensitive);
+            var walker = System.Windows.Automation.TreeWalker.RawViewWalker;
+            for (int depth = 0; hit != null && depth < 12; depth++, hit = walker.GetParent(hit))
+                if (string.Join(".", hit.GetRuntimeId()) == reference.Node.Runtime) return;
+            throw new RejectedRequest("The center of the reviewed profile is covered by another control.");
+        }
+
+        static RejectedRequest TransitionUnconfirmed() => new(
+            "Chrome did not confirm a new profile window. Observe the open Chrome windows before retrying.",
+            FailureKind.DesktopFocusChanged);
+    }
 
     private string CommitSampleWithObservedState(DesktopTarget target, DesktopTarget.Sample sample, string observedState) =>
         CommitSample(target, sample, observedState);
@@ -908,7 +978,16 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                     desk.Clear(r.Target);
                     void Before() => Interlocked.Exchange(ref attempted, 1);
 
-                    if (schema.Name is "window.navigate_text" or "window.drag_select")
+                    if (schema.Name == "window.invoke" && desk.capabilities.CanClick &&
+                        desk.FindForegroundSuccessor != null && r.Geometry.ActivePopupHandle == 0 &&
+                        DesktopTarget.IsChromePicker(r.Target.Identity.Image, r.Target.Identity.Title))
+                    {
+                        var (nextTarget, sample) = await desk.Worker.RunAsync(ct =>
+                            desk.InvokeChromeProfile(r, Before, ct), token, TimeSpan.FromSeconds(8));
+                        outcome = "Chrome opened the selected profile window.";
+                        data = desk.CommitSampleWithObservedState(nextTarget, sample, outcome);
+                    }
+                    else if (schema.Name is "window.navigate_text" or "window.drag_select")
                     {
                         bool matched = await desk.Worker.RunAsync(ct =>
                         {

@@ -249,11 +249,16 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             finally { Array.Clear(fresh.Bgr32); }
     }
 
-    private DesktopTarget ObserveActionTarget(DesktopTarget source, CancellationToken token)
+    private DesktopTarget ObserveActionTarget(DesktopTarget source, CancellationToken token, bool mayOpenWindow = false)
     {
-        if (followForeground == null || source.MightBeForeground()) return source;
-        return followForeground(source, token) ??
-            throw new RejectedRequest(
+        if (followForeground == null) return source;
+        bool chromePicker = mayOpenWindow && DesktopTarget.IsChromePicker(source.Identity.Image, source.Identity.Title);
+        if (source.MightBeForeground() && !chromePicker) return source;
+        var successor = DesktopWindowNavigation.WaitForForegroundSuccessor(source, followForeground, token,
+            mayOpenWindow ? TimeSpan.FromSeconds(4) : TimeSpan.Zero, whileSourceIsForeground: chromePicker);
+        if (successor != null) return successor;
+        if (source.MightBeForeground()) return source;
+        throw new RejectedRequest(
                 "Input was submitted and the foreground changed. List and focus the new window before continuing.",
                 FailureKind.DesktopFocusChanged);
     }
@@ -816,7 +821,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     else if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
                     RequireAccess();
                     var observed = plan.Op is "click" or "doubleClick"
-                        ? owner.ObserveActionTarget(plan.Target, ct) : plan.Target;
+                        ? owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: true) : plan.Target;
                     var postSample = observed.Inspect(owner.Sensitive, ct);
                     return (owner.BuildPostActionPayload(observed, postSample), measured);
                 }, context.Cancellation).ConfigureAwait(false);
@@ -1144,7 +1149,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     }
 
                     if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
-                    var observed = owner.ObserveActionTarget(plan.Target, ct);
+                    var observed = owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: plan.KeyVk == 0x0D);
                     var postSample = observed == plan.Target
                         ? ReadAfterKeyboard(plan, owner, ct) : observed.Inspect(owner.Sensitive, ct);
                     string? postFocusedRole = null;

@@ -15,10 +15,10 @@
                 <DataTrigger Binding="{Binding IsMouseOver,ElementName=CoreSurface}" Value="True">
                     <Setter Property="IsHitTestVisible" Value="True" />
                     <DataTrigger.EnterActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" /></Storyboard></BeginStoryboard>
+                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15" /></Storyboard></BeginStoryboard>
                     </DataTrigger.EnterActions>
                     <DataTrigger.ExitActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.12" /></Storyboard></BeginStoryboard>
+                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" /></Storyboard></BeginStoryboard>
                     </DataTrigger.ExitActions>
                 </DataTrigger>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1" /></Trigger>
@@ -54,13 +54,44 @@
             </Button>
             <Button x:Name="CloseVoiceButton" Style="{StaticResource VoiceEdgeButton}" Click="CloseVoiceMode" HorizontalAlignment="Right" VerticalAlignment="Center"
                     ToolTip="Exit Voice Mode" AutomationProperties.Name="Exit Voice Mode">
-                <TextBlock Text="×" FontSize="15" />
+                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8BB;" FontSize="10" />
             </Button>
         </Grid>
 
         <Border Background="#ED15171C" BorderBrush="#6E5031" BorderThickness="1" CornerRadius="11"
-                Margin="4,0,4,2" Padding="9,3" MaxWidth="264"
-                Visibility="{Binding ShowFloatingVoiceCaption,Converter={StaticResource Visible},FallbackValue=Collapsed}">
+                Margin="4,0,4,2" Padding="9,3" MaxWidth="264">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Setter Property="Opacity" Value="0" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowFloatingVoiceCaption}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                            <DataTrigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                            <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
+                                        </ObjectAnimationUsingKeyFrames>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                            <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
+                                            <DiscreteObjectKeyFrame KeyTime="0:0:0.15" Value="{x:Static Visibility.Collapsed}" />
+                                        </ObjectAnimationUsingKeyFrames>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </DataTrigger.ExitActions>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <TextBlock Text="{Binding FloatingVoiceCaption}" FontSize="11.5" Foreground="#FFF3C4" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding FloatingVoiceCaption}" AutomationProperties.LiveSetting="Polite"
                        AutomationProperties.Name="Live voice caption" />

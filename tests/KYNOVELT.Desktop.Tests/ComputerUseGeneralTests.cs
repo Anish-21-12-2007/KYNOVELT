@@ -706,7 +706,7 @@ public partial class WorkspaceTests
             var assistant = Assert.Single(byokVm.SelectedThread.Messages, message => message.IsAssistant);
             Assert.False(string.IsNullOrWhiteSpace(assistant.Text));
             Assert.Equal(work || emptyFinalReply, assistant.IsAssistantSummary);
-            if (emptyFinalReply) Assert.Contains("Provider returned no final text or action", assistant.Text);
+            if (emptyFinalReply) Assert.Equal("I didn't receive a final reply.", assistant.Text);
             Assert.Contains(byokVm.Inspected!.Steps, step => step.Name == VisionShareTool.Definition.Name && step.State == "Verified");
             Assert.Equal(ObjectiveState.PartiallyCompleted, byokVm.Inspected.ObjectiveStatus);
             Assert.Null(byokVm.VisionImagePreview);

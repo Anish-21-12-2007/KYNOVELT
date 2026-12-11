@@ -79,6 +79,45 @@ public sealed class GeneralApplicationLaunchTests
         Assert.False(DesktopWindowNavigation.IsSameProcessSuccessor(source, successor with { Image = @"C:\other\chrome.exe" }));
     }
 
+    [Fact]
+    public void ChromePickerCanHandOffToTheSameInstallationInADifferentProcess()
+    {
+        var picker = new DesktopCandidate(10, 17, DateTime.UnixEpoch, @"C:\Chrome\chrome.exe", "Google Chrome",
+            "Chrome_WidgetWin_1", "Who’s using Chrome?", false);
+        var browser = picker with { Handle = 11, Pid = 24, Started = picker.Started.AddSeconds(1), Title = "Google Chrome" };
+        Assert.True(DesktopWindowNavigation.IsWindowSuccessor(picker, browser));
+        Assert.False(DesktopWindowNavigation.IsWindowSuccessor(picker, browser with { Image = @"C:\Different\chrome.exe" }));
+        Assert.False(DesktopWindowNavigation.IsWindowSuccessor(picker, browser with { WindowClass = "OtherClass" }));
+        Assert.False(DesktopWindowNavigation.IsWindowSuccessor(picker, browser with { Handle = picker.Handle }));
+        Assert.False(DesktopWindowNavigation.IsWindowSuccessor(picker with { Title = "An ordinary tab" }, browser));
+    }
+
+    [Theory]
+    [InlineData("1 action(s) independently verified. Whole-objective verification is outstanding.")]
+    [InlineData("Listed 0 open Windows applications.")]
+    [InlineData("Re-observed 46 controls. Input may have reached the target. Window changed, closed, became protected or requires human attention.")]
+    [InlineData("Cancelled. Earlier verified actions: 1.")]
+    [InlineData("LaunchedAndFocused")]
+    public void AssistantReplyRemovesInternalStatusAndKeepsThePlainSentence(string boilerplate)
+    {
+        Assert.Equal("", AssistantReply.Clean(boilerplate));
+        Assert.Equal("Opened Chrome.", AssistantReply.Clean($"Opened Chrome. {boilerplate}"));
+    }
+
+    [Fact]
+    public void OldAssistantSummaryRendersPlainTextAndKeepsTheExecutionDetails()
+    {
+        const string original = "Re-observed 8 controls. Cancelled. Earlier verified actions: 3.";
+        var savedAssistant = new Message("KYNOVELT", original);
+        var activity = new Message("Execution", original);
+
+        Assert.Equal("Stopped.", savedAssistant.DisplayText);
+        Assert.Equal("Stopped.", Assert.Single(savedAssistant.ReplyParts).FirstParagraph);
+        Assert.Equal("Stopped.", savedAssistant.ToString());
+        Assert.Equal(original, savedAssistant.Text);
+        Assert.Equal(original, activity.DisplayText);
+    }
+
     [Theory]
     [InlineData("application.list", "catalog:application", "List apps")]
     [InlineData("application.launch", "WhatsApp", "Opened WhatsApp")]

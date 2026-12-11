@@ -155,7 +155,8 @@ public sealed class HudUpgradeTests
         Assert.False(vm.IsStreamingReply);
         Assert.Equal("", vm.StreamingReplyText);
         Assert.Equal("", vm.BarLastReply);
-        Assert.Contains("Provider failed", vm.SelectedThread.Messages.Last().Author);
+        Assert.Contains(vm.SelectedThread.Messages, message => message.Author.Contains("Provider failed", StringComparison.Ordinal));
+        Assert.Equal("The AI connection ended before I could finish.", vm.SelectedThread.Messages.Last().Text);
     });
 
     [Fact]

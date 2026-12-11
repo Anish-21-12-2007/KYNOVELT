@@ -326,6 +326,7 @@ internal sealed partial class WorkspaceViewModel
         ClearVoiceConversationConsent();
         RebuildVoiceCoordinatorIfIdle();
         Changed(nameof(VoiceRecognitionLanguageIndex));
+        Changed(nameof(EnglishVoiceModelIndex));
         Changed(nameof(VoiceDraftOnly));
         Changed(nameof(AutoSpeakReplies));
         Changed(nameof(VoiceConversationDestination));
@@ -356,6 +357,25 @@ internal sealed partial class WorkspaceViewModel
     private bool sessionGraphicalRestricted;
     private bool desktopCompanionActive;
     public bool DesktopCompanionActive => desktopCompanionActive;
+    public bool ShowComputerUseAura
+    {
+        get => behavior.ShowComputerUseAura;
+        set
+        {
+            if (ShowComputerUseAura == value) return;
+            if (!UpdateBehavior(behavior with { ShowComputerUseAura = value })) return;
+            Changed();
+            Changed(nameof(IsComputerUseAuraActive));
+        }
+    }
+
+    internal bool IsComputerUseAuraActive => ShowComputerUseAura && ComputerUseEnabled && Busy &&
+        !stopped && !closing && !paused && !CanReview && CompanionDesktopAvailable &&
+        (liveChatTool is "pointer.act" or "keyboard.act" or "screen.observe" or "application.launch" or "calculator.evaluate" ||
+         liveChatTool?.StartsWith("desktop.", StringComparison.Ordinal) == true ||
+         liveChatTool?.StartsWith("window.", StringComparison.Ordinal) == true ||
+         liveChatTool?.StartsWith("ui.", StringComparison.Ordinal) == true);
+
     private bool CompanionDesktopAvailable => ForegroundGraphics ||
         (desktopCompanionActive && presentationState == WindowPresentationState.Minimized && !sessionGraphicalRestricted);
 

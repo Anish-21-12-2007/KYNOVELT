@@ -62,6 +62,7 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
 
     public bool IsCapturing => isCapturing;
     public int SampleRate => PcmAudioUtilities.TargetSampleRate;
+    public VoiceAudioFormat? SourceFormat { get; private set; }
 
     public event EventHandler<AudioFrameEventArgs>? FrameCaptured;
     public event EventHandler<float>? AudioLevelChanged;
@@ -130,6 +131,7 @@ public sealed class WindowsAudioInputCapture : IAudioInputCapture
             using var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console);
             using var capture = new WasapiCapture(device, useEventSync: true, audioBufferMillisecondsLength: FrameDurationMs);
             WaveFormat mix = capture.WaveFormat;
+            SourceFormat = new(mix.SampleRate, mix.Channels, mix.BitsPerSample);
             var converter = new MicrophonePcmConverter(mix);
             var stopped = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
             int frameBytes = SampleRate * FrameDurationMs / 1000 * sizeof(short);
@@ -198,9 +200,11 @@ internal sealed class MicrophonePcmConverter
     private readonly WaveFormat format;
     private readonly WdlResampler? resampler;
     private readonly int bytesPerSample;
+    private readonly int blockAlign;
 
     public MicrophonePcmConverter(WaveFormat format)
     {
+        blockAlign = format.BlockAlign;
         if (format is WaveFormatExtensible extensible)
             format = extensible.ToStandardWaveFormat();
         this.format = format;
@@ -208,6 +212,8 @@ internal sealed class MicrophonePcmConverter
         if (!(format.Encoding == WaveFormatEncoding.Pcm && bytesPerSample is >= 1 and <= 4) &&
             !(format.Encoding == WaveFormatEncoding.IeeeFloat && bytesPerSample == 4))
             throw new NotSupportedException($"The Windows microphone format {format} is unsupported.");
+        if (format.Channels <= 0 || blockAlign < format.Channels * bytesPerSample)
+            throw new NotSupportedException("The Windows microphone sample stride is invalid.");
 
         if (format.SampleRate != PcmAudioUtilities.TargetSampleRate)
             resampler = PcmAudioUtilities.CreateSpeechResampler(format.SampleRate);
@@ -215,7 +221,7 @@ internal sealed class MicrophonePcmConverter
 
     public byte[] Convert(ReadOnlySpan<byte> packet)
     {
-        int frames = packet.Length / format.BlockAlign;
+        int frames = packet.Length / blockAlign;
         if (frames == 0) return [];
 
         float[] input;
@@ -229,7 +235,7 @@ internal sealed class MicrophonePcmConverter
             float sum = 0f;
             for (int channel = 0; channel < format.Channels; channel++)
             {
-                int index = frame * format.BlockAlign + channel * bytesPerSample;
+                int index = frame * blockAlign + channel * bytesPerSample;
                 sum += ReadSample(packet.Slice(index, bytesPerSample));
             }
             input[offset + frame] = sum / format.Channels;

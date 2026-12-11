@@ -48,7 +48,9 @@ internal sealed record Message(string Author, string Text)
     public RunItem? Run { get; init; }
     public string ActivityLabel => Run?.ActivityLabel ??
         (Author.StartsWith("Execution", StringComparison.Ordinal) ? "Task update" : Author);
-    public IReadOnlyList<ReplyPart> ReplyParts => ReplyPart.Parse(Text);
+    public string DisplayText => IsAssistant ? AssistantReply.DisplaySavedReply(Text, IsAssistantSummary) : Text;
+    public IReadOnlyList<ReplyPart> ReplyParts => ReplyPart.Parse(DisplayText);
+    public override string ToString() => IsExecution ? ActivityLabel : DisplayText;
 }
 internal sealed record ReplyPart(string Text, bool IsCode, string Language = "")
 {
@@ -156,7 +158,7 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
             var verified = Steps.Where(step => step.IsVerified).ToArray();
             if (Steps.Count == 1 && verified.Length == 1) return verified[0].CompactSummary;
             if (Steps.Count > 0 && verified.Length == Steps.Count) return $"Completed {Steps.Count} actions";
-            if (verified.Length > 0) return $"{verified.Length} of {Steps.Count} actions verified";
+            if (verified.Length > 0) return $"Completed {verified.Length} of {Steps.Count} actions";
             return DisplayState switch
             {
                 "Partially completed" => "Task needs attention",
@@ -218,6 +220,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
                 Changed(nameof(IsVerified));
                 Changed(nameof(IsFailed));
                 Changed(nameof(IsAwaitingApproval));
+                Changed(nameof(IsActiveStep));
                 Changed(nameof(CompactIcon));
                 Changed(nameof(CompactSummary));
             }
@@ -226,7 +229,18 @@ internal sealed class ActionCard(Guid id, string name) : Observable
     public bool IsVerified => State is "Verified" or "Completed" or "Answered" or "Action verified";
     public bool IsFailed => State is "Failed" or "Denied" or "Rejected" or "Cancelled" or "Blocked" or "File operation failed" or "Execution failed" or "Approval timed out";
     public bool IsAwaitingApproval => State is "Awaiting approval" or "AwaitingApproval";
-    public string Target { get => target; set { if (Set(ref target, value)) Changed(nameof(CompactSummary)); } }
+    public bool IsActiveStep => State is "Running" or "Approved";
+    public string Target
+    {
+        get => target;
+        set
+        {
+            if (Set(ref target, value)) { Changed(nameof(CompactSummary)); Changed(nameof(TimelineTarget)); Changed(nameof(HasTimelineTarget)); }
+        }
+    }
+    public string TimelineTarget => Name.StartsWith("file.", StringComparison.Ordinal) ||
+        Name is "terminal.run" or "project.patch" ? Target : "";
+    public bool HasTimelineTarget => !string.IsNullOrWhiteSpace(TimelineTarget) && TimelineTarget != Name;
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string Evidence { get => evidence; set { if (Set(ref evidence, value)) Changed(nameof(HasDetails)); } }
     public string Preview { get => preview; set { if (Set(ref preview, value)) Changed(nameof(HasDetails)); } }
@@ -269,6 +283,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "ui.click" or "pointer.act" => verified ? "Clicked" : "Click",
             "ui.type" or "window.enter_text" => verified ? "Entered text in" : "Enter text in",
             "keyboard.act" => verified ? "Used keyboard in" : "Use keyboard in",
+            "desktop.press_keys" => verified ? "Sent" : "Send shortcut",
             "window.invoke" => verified ? "Activated control in" : "Activate control in",
             "window.set_state" => verified ? "Updated control in" : "Update control in",
             "ui.tree" => "Inspect controls",
@@ -298,6 +313,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "window.observe" or "ui.tree" => "Inspecting controls",
             "screen.observe" => "Capturing window",
             "keyboard.act" => "Using keyboard",
+            "desktop.press_keys" => "Sending Windows shortcut",
             "pointer.act" => "Using pointer",
             "file.read" => "Reading file",
             "project.search_text" => "Searching project",

@@ -4,7 +4,7 @@
         Title="KYNOVELT Computer Use" Width="42" Height="42" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False"
         ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="Manual">
-    <Border CornerRadius="14" Background="#15171C" BorderBrush="#2B303B" BorderThickness="1" Margin="2"
+    <Border CornerRadius="14" Background="#E814171D" BorderBrush="{DynamicResource SpecularBorder}" BorderThickness="1" Margin="2"
             MouseLeftButtonDown="StartDrag" MouseMove="MoveBadge" MouseLeftButtonUp="FinishClick"
             Cursor="Hand" ToolTip="Show or restore KYNOVELT" AutomationProperties.Name="Computer Use active">
         <Grid>

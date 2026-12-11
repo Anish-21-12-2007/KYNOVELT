@@ -83,11 +83,7 @@ internal sealed partial class WorkspaceViewModel
     public string ComposerPlaceholder => InWorkMode ? "Describe a task for KYNOVELT…" : "Message KYNOVELT…";
     public bool HasBarSubmission => !string.IsNullOrWhiteSpace(BarInput);
     public string WorkBarStatus => IsPaused ? "Paused" : HasForegroundAttention ? "Waiting for window focus" : ChatActivityLabel;
-    public string CapsulePermissionLabel => CapsuleReadOnly || ViewOnlyMode ? "Read Only" : ModeLabel switch
-    {
-        "Ask Me" => "Ask to Approve",
-        _ => ModeLabel
-    };
+    public string CapsulePermissionLabel => CapsuleReadOnly || ViewOnlyMode ? "Read" : ComposerPermissionLabel;
     public bool CapsuleSendVisible => !Busy;
     internal void SetCapsuleReadOnly(bool value)
     {

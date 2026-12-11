@@ -21,7 +21,8 @@ public partial class ComputerUseBadgeWindow : Window
             nint handle = new WindowInteropHelper(this).Handle;
             const int exStyle = -20;
             const int noActivate = 0x08000000;
-            SetWindowLongW(handle, exStyle, GetWindowLongW(handle, exStyle) | noActivate);
+            const int toolWindow = 0x80;
+            SetWindowLongW(handle, exStyle, GetWindowLongW(handle, exStyle) | noActivate | toolWindow);
         };
     }
 

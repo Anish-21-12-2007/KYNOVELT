@@ -281,8 +281,8 @@ public static class PcmAudioUtilities
         var output = new byte[samples.Length * 2];
         for (int i = 0; i < samples.Length; i++)
         {
-            float clamped = Math.Clamp(samples[i], -1.0f, 1.0f);
-            short pcm = (short)Math.Round(clamped * 32767.0f);
+            float clamped = float.IsFinite(samples[i]) ? Math.Clamp(samples[i], -1.0f, 1.0f) : 0f;
+            short pcm = (short)Math.Clamp(MathF.Round(clamped * 32768f), short.MinValue, short.MaxValue);
             BinaryPrimitives.WriteInt16LittleEndian(output.AsSpan(i * 2, 2), pcm);
         }
 

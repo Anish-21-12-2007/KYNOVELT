@@ -23,17 +23,25 @@ public partial class ChatView : UserControl
             MessagesScroll.ScrollToEnd();
     }
 
+    private void StartPrompt(object sender, RoutedEventArgs e)
+    {
+        if (!Vm.Editable || sender is not Button { Tag: string prefix }) return;
+        if (string.IsNullOrWhiteSpace(Vm.Input)) Vm.Input = prefix;
+        Editor.Focus();
+        Editor.CaretIndex = Editor.Text.Length;
+    }
+
     private void SpeakMessage(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Message msg })
-            _ = Vm.SpeakReplyAsync(msg.Text);
+            _ = Vm.SpeakReplyAsync(msg.DisplayText);
     }
 
     private void CopyMessage(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: Message msg } && !string.IsNullOrEmpty(msg.Text))
+        if (sender is Button { DataContext: Message msg } && !string.IsNullOrEmpty(msg.DisplayText))
         {
-            try { Clipboard.SetText(msg.Text); }
+            try { Clipboard.SetText(msg.DisplayText); }
             catch (System.Runtime.InteropServices.ExternalException) { }
         }
     }

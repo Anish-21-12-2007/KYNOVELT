@@ -12,9 +12,15 @@
         <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SubmitWork}" />
         <KeyBinding Key="F12" Modifiers="Control+Shift" Command="{Binding Emergency}" />
     </Window.InputBindings>
-    <Border Margin="4" Background="#15171C" BorderBrush="#2B303B" BorderThickness="1" CornerRadius="24" Padding="10,4">
+    <Border Margin="4" Background="#E814171D" BorderThickness="1" CornerRadius="26" Padding="10,5">
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#384052" Offset="0" />
+                <GradientStop Color="#20242C" Offset="1" />
+            </LinearGradientBrush>
+        </Border.BorderBrush>
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="2" Opacity="0.37" />
+            <DropShadowEffect Color="#070910" BlurRadius="19" ShadowDepth="4" Opacity="0.44" />
         </Border.Effect>
         <StackPanel>
             <Grid Height="34" Background="Transparent" MouseLeftButtonDown="DragHeader">
@@ -25,7 +31,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource CircleButton}" Width="31" Height="31" Click="ShowWorkspaceMenu"
-                            ToolTip="Choose a project folder" AutomationProperties.Name="Choose a project folder" Margin="0,0,5,0">
+                            ToolTip="Choose a project folder" AutomationProperties.Name="Choose a project folder" Margin="0,0,7,0">
                         <Button.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Open read-only project…" Tag="Read" Click="PickWorkspace" />
@@ -35,7 +41,7 @@
                         <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE710;" />
                     </Button>
                     <Button Click="ShowPermissionMenu" IsEnabled="{Binding Editable}" Style="{StaticResource Action}"
-                            Padding="7,4" ToolTip="Computer Use permissions" AutomationProperties.Name="Computer Use permission mode">
+                            Height="30" Padding="8,3" ToolTip="Computer Use permissions" AutomationProperties.Name="Computer Use permission mode">
                         <Button.ContextMenu>
                             <ContextMenu>
                                 <MenuItem Header="Full Access" Tag="FullAccess" Click="SelectCapsulePermission" />
@@ -59,12 +65,12 @@
                                 </Ellipse.Style>
                             </Ellipse>
                             <TextBlock Text="{Binding CapsulePermissionLabel}" FontSize="11.5" />
-                            <TextBlock Text="▾" Foreground="{DynamicResource Muted}" FontSize="10" Margin="5,0,0,0" />
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE70D;" Foreground="{DynamicResource Muted}" FontSize="8" Margin="6,0,0,0" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
-                <Grid Grid.Column="1" Margin="7,0,4,0" VerticalAlignment="Center">
+                <Grid Grid.Column="1" Margin="9,0,8,0" VerticalAlignment="Center">
                     <TextBox x:Name="TaskInput" AutomationProperties.Name="Work task"
                              Text="{Binding BarInput,UpdateSourceTrigger=PropertyChanged}"
                              IsEnabled="{Binding CanEditTaskMessage}" KeyDown="TaskInputKeyDown"
@@ -86,9 +92,12 @@
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Style="{StaticResource CircleButton}" Width="32" Height="32" Command="{Binding ToggleVoiceModeCommand}"
+                            Background="#3B2C20" BorderBrush="#73532D"
                             Margin="0,0,5,0" ToolTip="Switch to Voice Mode" AutomationProperties.Name="Quick voice toggle">
-                        <Path Data="M0,5 V9 M3,2 V12 M6,0 V14 M9,3 V11 M12,5 V9" Stroke="{DynamicResource Ink}"
-                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        <Path Data="M0,5 V9 M3,2 V12 M6,0 V14 M9,3 V11 M12,5 V9" Stroke="#FFD08B"
+                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+                            <Path.Effect><DropShadowEffect Color="#F2A44F" BlurRadius="7" ShadowDepth="0" Opacity="0.55" /></Path.Effect>
+                        </Path>
                     </Button>
                     <Button x:Name="SubmitTaskButton" Command="{Binding SubmitWork}" Style="{StaticResource CircleButton}" Width="32" Height="32"
                             Background="{DynamicResource PrimaryFill}" BorderBrush="{DynamicResource PrimaryFill}"

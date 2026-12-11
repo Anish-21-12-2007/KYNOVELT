@@ -19,6 +19,59 @@ public sealed class VoiceModelManagerTests : IDisposable
         Directory.CreateDirectory(tempDir);
     }
 
+    [Theory]
+    [InlineData(false, true, EnglishSpeechModel.Auto, "Parakeet")]
+    [InlineData(true, true, EnglishSpeechModel.Auto, "Whisper Small EN")]
+    [InlineData(true, true, EnglishSpeechModel.Parakeet, "Parakeet")]
+    [InlineData(false, true, EnglishSpeechModel.WhisperSmallEnglish, "Parakeet")]
+    [InlineData(false, false, EnglishSpeechModel.Auto, "SenseVoice")]
+    public void EnglishModelSelectionUsesTheBestInstalledEngine(bool whisper, bool parakeet,
+        EnglishSpeechModel preference, string expected)
+    {
+        using var manager = new VoiceModelManager(tempDir);
+        InstallFiles(VoiceModelManager.SenseVoiceModelId, "model.int8.onnx", "tokens.txt");
+        if (whisper)
+            InstallFiles(VoiceModelManager.WhisperSmallEnglishModelId, "small.en-encoder.int8.onnx",
+                "small.en-decoder.int8.onnx", "small.en-tokens.txt");
+        if (parakeet)
+            InstallFiles(VoiceModelManager.ParakeetModelId, "encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt");
+        using var english = Assert.IsType<SherpaOnnxSpeechRecognizer>(
+            VoiceEngineFactory.CreateSpeechRecognizer(new VoiceSessionConfig(EnglishModel: preference), manager));
+        using var multilingual = Assert.IsType<SherpaOnnxSpeechRecognizer>(
+            VoiceEngineFactory.CreateSpeechRecognizer(new VoiceSessionConfig(RecognitionLanguage: "auto", EnglishModel: preference), manager));
+        Assert.True(english.IsAvailable);
+        Assert.Contains(expected, english.BackendName, StringComparison.Ordinal);
+        Assert.Contains("SenseVoice", multilingual.BackendName, StringComparison.Ordinal);
+
+        void InstallFiles(string modelId, params string[] files)
+        {
+            var dir = Path.Combine(tempDir, modelId);
+            Directory.CreateDirectory(dir);
+            foreach (string file in files) File.WriteAllText(Path.Combine(dir, file), "Test fixture");
+        }
+    }
+
+    [WhisperReleaseFact]
+    public async Task OfficialWhisperReleaseInstallsAndTranscribesItsEnglishFixture()
+    {
+        string archive = Environment.GetEnvironmentVariable("KYNOVELT_WHISPER_FIXTURE_ARCHIVE")!;
+        using var http = new HttpClient(new ReleaseArchiveHandler(archive, VoiceModelManager.WhisperSmallEnglishUrl));
+        using var manager = new VoiceModelManager(tempDir, http);
+        var installed = await manager.DownloadModelAsync(VoiceModelManager.WhisperSmallEnglishModelId);
+        Assert.True(installed.IsInstalled);
+        using var recognizer = Assert.IsType<SherpaOnnxSpeechRecognizer>(
+            VoiceEngineFactory.CreateSpeechRecognizer(new VoiceSessionConfig(), manager));
+        Assert.Contains("Whisper Small EN", recognizer.BackendName);
+        string wavPath = Path.Combine(Path.GetDirectoryName(archive)!, "whisper-0.wav");
+        var audio = new EncodedAudio("audio/wav", await File.ReadAllBytesAsync(wavPath));
+        Assert.Equal("6bc58a4efdf20daac252b6b1502632601a71efe0308f6757dc1eda34891a7e4f",
+            Convert.ToHexStringLower(SHA256.HashData(audio.Data.Span)));
+        var transcript = await recognizer.TranscribeDetailedAsync(audio);
+        Assert.Equal("en", transcript.Language);
+        Assert.NotEmpty(transcript.Text);
+        output.WriteLine($"Official Whisper 0.wav: {transcript.Text}");
+    }
+
     [ParakeetReleaseFact]
     public async Task OfficialParakeetReleaseInstallsAndDecodesTheEnglishFixture()
     {
@@ -94,8 +147,9 @@ public sealed class VoiceModelManagerTests : IDisposable
         Assert.Contains("silero_vad.onnx", inventory.SileroVad.MissingFiles);
         Assert.Contains("model.int8.onnx", inventory.SenseVoice.MissingFiles);
         Assert.Contains("voices.bin", inventory.Kokoro.MissingFiles);
-        Assert.Equal(5, inventory.AsList().Count);
+        Assert.Equal(6, inventory.AsList().Count);
         Assert.Contains("encoder.int8.onnx", inventory.Parakeet!.MissingFiles);
+        Assert.Contains("small.en-decoder.int8.onnx", inventory.WhisperSmallEnglish!.MissingFiles);
     }
 
     [Fact]
@@ -165,6 +219,23 @@ public sealed class VoiceModelManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task WhisperInstallerRejectsAnAlteredFileOfTheExpectedSize()
+    {
+        // Synthetic bzip2 tar with 835554 zero bytes in the expected token-table entry.
+        byte[] archive = Convert.FromBase64String(
+            "QlpoOTFBWSZTWcI8eWoAGetZhMiAQAP9gGJv3sAAAQAIIAB0GSNTImnpqPU8gnpqeUEVUYAAAADiX1RRQf0AKooM/EZXVFNIf0VFBQpJ/V+hZscwc0BCIhFJo2CxYtFUNc23YnuO1rG7P0hQZCwVJ614c9wdiz74rossM0hQAkgkA/xdyRThQkMI8eWo");
+        using var http = new HttpClient(new FakeHttpHandler(archive));
+        using var manager = new VoiceModelManager(tempDir, http);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            manager.DownloadModelAsync(VoiceModelManager.WhisperSmallEnglishModelId));
+
+        Assert.Contains("SHA-256", error.Message);
+        Assert.False(manager.GetStatus(VoiceModelManager.WhisperSmallEnglishModelId).IsInstalled);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(tempDir));
+    }
+
+    [Fact]
     public async Task DefaultDownloadRejectsBytesThatDoNotMatchThePinnedRelease()
     {
         using var http = new HttpClient(new FakeHttpHandler([1, 2, 3]));
@@ -228,11 +299,11 @@ public sealed class VoiceModelManagerTests : IDisposable
         }
     }
 
-    private sealed class ReleaseArchiveHandler(string archive) : HttpMessageHandler
+    private sealed class ReleaseArchiveHandler(string archive, string url = VoiceModelManager.ParakeetUrl) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal(VoiceModelManager.ParakeetUrl, request.RequestUri?.AbsoluteUri);
+            Assert.Equal(url, request.RequestUri?.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(archive)) });
         }
     }
@@ -244,5 +315,14 @@ public sealed class ParakeetReleaseFactAttribute : FactAttribute
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KYNOVELT_PARAKEET_FIXTURE_ARCHIVE")))
             Skip = "Set KYNOVELT_PARAKEET_FIXTURE_ARCHIVE to the official archive with silero_vad.onnx beside it.";
+    }
+}
+
+public sealed class WhisperReleaseFactAttribute : FactAttribute
+{
+    public WhisperReleaseFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KYNOVELT_WHISPER_FIXTURE_ARCHIVE")))
+            Skip = "Set KYNOVELT_WHISPER_FIXTURE_ARCHIVE to the official archive with the published test_wavs/0.wav beside it as whisper-0.wav.";
     }
 }

@@ -27,5 +27,6 @@
     <ProjectReference Include="../KYNOVELT.Storage/KYNOVELT.Storage.csproj" />
     <ProjectReference Include="../KYNOVELT.Voice/KYNOVELT.Voice.csproj" />
     <InternalsVisibleTo Include="KYNOVELT.Desktop.Tests" />
+    <InternalsVisibleTo Include="KYNOVELT.Desktop.Layout.Tests" />
   </ItemGroup>
 </Project>

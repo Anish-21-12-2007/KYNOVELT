@@ -265,35 +265,47 @@ public sealed class VoiceConversationTests
         Assert.Equal(VoiceSessionState.Idle, coordinator.State);
     }
 
-    [Fact]
-    public async Task BargeInDuringThinkingCancelsHandlerAndResumesListening()
+    [Theory]
+    [InlineData("Click click", false)]
+    [InlineData("stop", true)]
+    public async Task OnlyAnExplicitStopCancelsTheActiveVoiceTask(string secondUtterance, bool shouldStop)
     {
         var input = new FakeAudioInputCapture();
         var output = new FakeAudioOutputPlayer();
-        var recognizer = new QueueSpeechRecognizer("<|en|><|NEUTRAL|>Start slow query");
+        var recognizer = new QueueSpeechRecognizer("Start slow query", secondUtterance);
         var synthesizer = new RecordingSpeechSynthesizer();
         var vad = new EnergyVoiceActivityDetector(rmsThreshold: 0.03f, silenceTimeoutMs: 100, minSpeechMs: 50);
         var config = new VoiceSessionConfig(AllowBargeIn: true, BargeInRmsThreshold: 0.05f);
 
-        using var coordinator = new VoiceSessionCoordinator(
-            input, output, recognizer, synthesizer, vad, config: config, ownsDependencies: true);
-
-        using var handlerEntered = new ManualResetEventSlim(false);
-        using var handlerCancelled = new ManualResetEventSlim(false);
+        var handlerEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseHandler = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        object execution = new();
+        using var coordinator = new VoiceSessionCoordinator(input, output, recognizer, synthesizer, vad, config: config)
+        {
+            ActiveExecution = () => handlerEntered.Task.IsCompleted && !releaseHandler.Task.IsCompleted ? execution : null
+        };
+        coordinator.DuringExecution = (active, _, isStop, _) =>
+        {
+            Assert.Same(execution, active);
+            Assert.True(isStop);
+            coordinator.Interrupt();
+            return Task.CompletedTask;
+        };
 
         await coordinator.StartListeningAsync(async (_, ct) =>
         {
-            handlerEntered.Set();
+            handlerEntered.TrySetResult();
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                await releaseHandler.Task.WaitAsync(ct);
             }
             catch (OperationCanceledException)
             {
-                handlerCancelled.Set();
+                handlerCancelled.TrySetResult();
                 throw;
             }
-            return "Should never be spoken";
+            return null;
         });
 
         byte[] speech = PcmAudioUtilities.Float32ToPcm16(CreateSineSamples(800, 0.35f, 440f));
@@ -304,13 +316,22 @@ public sealed class VoiceConversationTests
         input.EmitFrame(silence);
         input.EmitFrame(silence);
 
-        Assert.True(handlerEntered.Wait(TimeSpan.FromSeconds(2)));
+        await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-        // Emit two loud mic frames while coordinator is Thinking -> triggers barge-in
         input.EmitFrame(speech);
         input.EmitFrame(speech);
+        input.EmitFrame(silence);
+        input.EmitFrame(silence);
 
-        Assert.True(handlerCancelled.Wait(TimeSpan.FromSeconds(2)));
+        await WaitUntilAsync(() => recognizer.Count == 2, TimeSpan.FromSeconds(2));
+        if (shouldStop)
+            await handlerCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        else
+        {
+            Assert.Equal(VoiceSessionState.Thinking, coordinator.State);
+            Assert.False(handlerCancelled.Task.IsCompleted);
+        }
+        releaseHandler.SetResult();
         await WaitUntilAsync(() => coordinator.State == VoiceSessionState.Listening, TimeSpan.FromSeconds(2));
         Assert.Empty(synthesizer.SynthesizedTexts);
 
@@ -455,6 +476,8 @@ public sealed class VoiceConversationTests
     private sealed class QueueSpeechRecognizer(params string[] rawResponses) : IEmotionAwareSpeechRecognizer
     {
         private readonly Queue<string> queue = new(rawResponses);
+        private int count;
+        public int Count => Volatile.Read(ref count);
 
         public string BackendName => "FakeSenseVoice";
         public bool IsAvailable => true;
@@ -466,6 +489,7 @@ public sealed class VoiceConversationTests
         {
             cancellation.ThrowIfCancellationRequested();
             string raw = queue.Count > 0 ? queue.Dequeue() : "<|en|><|NEUTRAL|>fallback";
+            Interlocked.Increment(ref count);
             return Task.FromResult(SenseVoiceTagParser.Parse(raw));
         }
     }

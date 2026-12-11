@@ -121,7 +121,10 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Assert.Equal(0, Named<Button>(root, "Switch to typing capsule").Opacity);
             Assert.Equal(0, Named<Button>(root, "Exit Voice Mode").Opacity);
             if (showTranscript)
+            {
+                WaitForTransitions(root);
                 Fits(Named<TextBlock>(root, "Live voice caption"), root, root);
+            }
             Save(root, showTranscript ? "voice-transcript" : "voice-compact");
             output.WriteLine($"Voice panel rendered {(showTranscript ? "transcript" : "compact")} at {panel.ActualWidth:F0}x{panel.ActualHeight:F0} DIP.");
         }
@@ -153,6 +156,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     [Theory]
     [InlineData(1050, 680)]
     [InlineData(780, 500)]
+    [InlineData(1280, 800)]
     public void SettingsVoiceAudioTabFitsControlsWithoutClipping(int width, int height) => host.Run(() =>
     {
         var view = new SettingsView { DataContext = new VoiceLayoutData { SettingsTabIndex = 2 } };
@@ -161,12 +165,149 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         Assert.Equal(0, scroll.ScrollableWidth);
         Fits(Named<TextBlock>(root, "Active synthesis engine"), scroll, root);
         Fits(Named<ComboBox>(root, "Speech recognition language"), scroll, root);
+        Fits(Named<ComboBox>(root, "English recognition model"), scroll, root);
         Fits(Named<ComboBox>(root, "Voice speaker selector"), scroll, root);
         Fits(Named<Slider>(root, "Voice volume"), scroll, root);
         Fits(Named<Slider>(root, "Speech speed"), scroll, root);
         var download = ButtonWith(view, "Download JARVIS Voice Pack");
         Fits(download, scroll, root);
+        Fits(ButtonWith(view, "3-second Mic Diagnostics Test"), scroll, root);
+        foreach (string caption in new[] { "Download JARVIS Voice Pack", "3-second Mic Diagnostics Test", "Download multilingual SenseVoice", "Open Voice Mode" })
+            FullCaption(ButtonWith(view, caption));
+        WaitForTransitions(root);
         Save(root, $"settings-voice-{width}x{height}");
+    });
+
+    [Theory]
+    [InlineData(1050, 680)]
+    [InlineData(1280, 800)]
+    public void NativeShellFitsCaptionButtonsHomeAndExpandedChatTimeline(int width, int height) => host.Run(() =>
+    {
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
+        var window = new MainWindow(vm)
+        {
+            Width = width,
+            Height = height,
+            ShowActivated = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual
+        };
+        try
+        {
+            window.Show();
+            var root = Assert.IsType<Grid>(window.Content);
+            WaitForTransitions(root);
+            var minimize = Named<Button>(root, "Minimize");
+            var maximize = Named<Button>(root, "Maximize or restore");
+            var close = Named<Button>(root, "Close");
+            foreach (var button in new[] { minimize, maximize, close }) Fits(button, root, root);
+            Assert.True(RectIn(minimize, root).Right <= RectIn(maximize, root).Left + 0.5);
+            Assert.True(RectIn(maximize, root).Right <= RectIn(close, root).Left + 0.5);
+            Assert.Equal(42, System.Windows.Shell.WindowChrome.GetWindowChrome(window).CaptionHeight);
+            nint hwnd = new WindowInteropHelper(window).Handle;
+            Assert.Equal(0, GetWindowLongW(hwnd, -16) & 0x00C00000);
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && !SystemParameters.HighContrast)
+            {
+                Assert.Equal(0, DwmGetWindowAttribute(hwnd, 38, out int backdrop, sizeof(int)));
+                Assert.Equal(2, backdrop);
+            }
+            var point = maximize.PointToScreen(new Point(maximize.ActualWidth / 2, maximize.ActualHeight / 2));
+            nint packed = unchecked((nint)((((int)point.Y & 0xffff) << 16) | ((int)point.X & 0xffff)));
+            Assert.Equal(new IntPtr(9), SendMessageW(hwnd, 0x0084, 0, packed));
+
+            foreach (string label in new[] { "Control an app", "Start JARVIS voice", "Open a project", "Search the web" })
+                Fits(Named<Button>(root, label), root, root);
+            Save(root, "main-home");
+
+            var run = new RunItem("Check the example workspace", "Offline fixture", Guid.NewGuid());
+            var launch = run.Step(Guid.NewGuid(), "application.launch");
+            launch.Target = "Microsoft Edge";
+            launch.State = "Verified";
+            var file = run.Step(Guid.NewGuid(), "project.patch");
+            file.Target = @"C:\Fixture\src\Main.cs";
+            file.State = "Verified";
+            run.Step(Guid.NewGuid(), "window.observe").State = "Running";
+            vm.SelectedThread.Title = "Check the example workspace";
+            vm.SelectedThread.Messages.Add(new("You", "Open the example and update the greeting."));
+            vm.SelectedThread.Messages.Add(new("Execution", "Offline fixture action details.") { Run = run });
+            vm.SelectedThread.Messages.Add(new("Fixture · model", "I opened Edge and updated the greeting.\n\n```csharp\nConsole.WriteLine(\"Hello, world!\");\n```"));
+            Settle(root);
+            var activity = Descendants<Expander>(root).Single(expander => expander.IsVisible && expander.Header is StackPanel);
+            activity.IsExpanded = true;
+            WaitForTransitions(root);
+            Fits(Label(root, "Opened Microsoft Edge"), root, root);
+            Fits(Label(root, "Edited Main.cs"), root, root);
+            Assert.False(Named<Button>(root, "Control an app").IsVisible);
+            Save(root, "main-chat-timeline");
+        }
+        finally
+        {
+            window.Close();
+            Settle(window);
+        }
+    });
+
+    [Fact]
+    public void StyledDropdownStillShowsTheConfiguredItemLabel() => host.Run(() =>
+    {
+        var select = new ComboBox
+        {
+            ItemsSource = new[] { new { Label = "Local account" } },
+            DisplayMemberPath = "Label",
+            SelectedIndex = 0
+        };
+        var root = Page(select, 240, 34);
+        Fits(Label(root, "Local account"), select, root);
+    });
+
+    [Fact]
+    public void AuraDoesNotActivateAndReturnsTransparentHitTests() => host.Run(() =>
+    {
+        var aura = new ComputerUseAuraWindow();
+        try
+        {
+            aura.ShowOnForegroundMonitor();
+            var handle = new WindowInteropHelper(aura).Handle;
+            Assert.NotEqual(IntPtr.Zero, handle);
+            Assert.Equal(0x080800A0, GetWindowLongW(handle, -20) & 0x080800A0);
+            Assert.Equal(new IntPtr(-1), SendMessageW(handle, 0x0084, 0, 0));
+            Assert.False(aura.ShowActivated);
+            Assert.False(aura.IsHitTestVisible);
+            aura.FadeOut();
+            WaitForTransitions(aura);
+            Assert.False(aura.IsVisible);
+        }
+        finally { aura.Close(); }
+    });
+
+    [Fact]
+    public void CompanionCapsuleAndBadgeStayAvailableWhenMainWindowIsMinimized() => host.Run(() =>
+    {
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
+        var window = new MainWindow(vm) { ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            vm.ComputerUseEnabled = true;
+            vm.SetDesktopCompanionActive(true);
+            window.WindowState = WindowState.Minimized;
+            WaitForTransitions(window);
+            var capsule = Application.Current.Windows.OfType<WorkWindow>().Single(w => w.IsVisible);
+            var badge = Application.Current.Windows.OfType<ComputerUseBadgeWindow>().Single(w => w.IsVisible);
+            Assert.Equal(WindowState.Normal, capsule.WindowState);
+            Assert.True(capsule.Topmost);
+            Assert.True(badge.Topmost);
+            Assert.False(badge.ShowActivated);
+            Save(Assert.IsType<Border>(badge.Content), "computer-use-badge");
+            window.WindowState = WindowState.Normal;
+            Settle(window);
+            Assert.False(capsule.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+            Settle(window);
+        }
     });
 
     [Theory]
@@ -218,6 +359,16 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         root.UpdateLayout();
         root.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
         root.UpdateLayout();
+    }
+
+    private static void WaitForTransitions(FrameworkElement root)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(190) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+        Settle(root);
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
@@ -275,6 +426,9 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     private static extern bool GetClientRect(IntPtr hwnd, out ClientRect rect);
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hwnd, out ClientRect rect);
+    [DllImport("user32.dll")] private static extern nint SendMessageW(nint hwnd, int message, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(nint hwnd, int index);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
 }
 
 public sealed class LayoutDispatcher : IDisposable

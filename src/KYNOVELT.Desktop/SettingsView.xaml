@@ -4,82 +4,7 @@
              xmlns:local="clr-namespace:KYNOVELT.Desktop">
     <UserControl.Resources>
         <local:SettingsTabMatchConverter x:Key="TabMatch" />
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <DockPanel Background="Transparent">
-                            <Border x:Name="Indicator" DockPanel.Dock="Left" Width="16" Height="16"
-                                    Margin="0,0,8,0" VerticalAlignment="Center" CornerRadius="4"
-                                    BorderBrush="{DynamicResource MutedSubtle}" BorderThickness="1">
-                                <Path x:Name="Check" Data="M 0,4 L 3,7 L 8,0" Stroke="{DynamicResource PrimaryText}"
-                                      StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                      Visibility="Collapsed" />
-                            </Border>
-                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
-                        </DockPanel>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource PrimaryFill}" />
-                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource Ink}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Indicator" Property="Opacity" Value="0.42" />
-                                <Setter Property="Foreground" Value="{DynamicResource MutedSubtle}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style TargetType="Slider">
-            <Setter Property="IsMoveToPointEnabled" Value="True" />
-            <Setter Property="MinHeight" Value="22" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Grid Background="Transparent">
-                            <Border Height="3" Background="{DynamicResource HudProgressTrack}" CornerRadius="2" VerticalAlignment="Center" />
-                            <Track x:Name="PART_Track">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Grid Background="Transparent">
-                                                    <Border Height="3" Background="{DynamicResource Accent}" CornerRadius="2" VerticalAlignment="Center" />
-                                                </Grid>
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="Transparent" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.IncreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Width="15" Height="15">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Ellipse Fill="{DynamicResource PrimaryFill}" Stroke="{DynamicResource Line}" StrokeThickness="1" />
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <Style TargetType="CheckBox" BasedOn="{StaticResource SettingsSwitch}" />
     </UserControl.Resources>
     <Grid Background="{DynamicResource Canvas}">
         <Grid.ColumnDefinitions>
@@ -439,7 +364,8 @@
                     <!-- TAB 2: Voice & Audio -->
                     <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=2}">
                         <DockPanel Margin="0,0,0,14">
-                            <Button DockPanel.Dock="Right" Content="Open Voice Mode" Command="{Binding ToggleVoiceModeCommand}" Style="{StaticResource Primary}" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Content="Open Voice Mode" Command="{Binding ToggleVoiceModeCommand}"
+                                    Style="{StaticResource Action}" Background="{DynamicResource Tint}" VerticalAlignment="Center" Margin="12,0,0,0" />
                             <StackPanel>
                                 <TextBlock Text="Voice &amp; Audio" Style="{StaticResource Heading}" />
                                 <TextBlock Text="{Binding VoiceModelStatus}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -458,20 +384,24 @@
                                         <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
                                         <TextBlock Text="{Binding SelectedVoiceEngine}" TextWrapping="Wrap"
                                                    AutomationProperties.Name="Active synthesis engine" />
-                                        <TextBlock Text="{Binding VoiceRecognitionEngine}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                        <TextBlock Text="{Binding VoiceRecognitionEngine,StringFormat='Active STT: {0}'}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                    AutomationProperties.Name="Active speech recognition engine" />
                                         <TextBlock Text="Using basic Windows SAPI for speech recognition" FontSize="11.5"
                                                    Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                                    Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}" />
                                         <TextBlock Text="Speech recognition language" Style="{StaticResource Label}" Margin="0,8,0,5" />
                                         <ComboBox ItemsSource="{Binding VoiceRecognitionLanguages}" SelectedIndex="{Binding VoiceRecognitionLanguageIndex}"
-                                                  IsEnabled="{Binding Editable}" AutomationProperties.Name="Speech recognition language"
-                                                  ToolTip="English uses Parakeet when installed. Auto and other languages use SenseVoice when installed." />
+                                                  IsEnabled="{Binding CanChangeVoiceModel}" AutomationProperties.Name="Speech recognition language"
+                                                  ToolTip="Choose English to use Whisper Small EN or Parakeet TDT. Auto and other languages use SenseVoice when installed." />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Speaker / Voice" Style="{StaticResource Label}" Margin="0,0,0,5" />
                                         <ComboBox ItemsSource="{Binding VoiceSpeakerChoices}" SelectedItem="{Binding SelectedVoiceSpeaker}"
                                                   AutomationProperties.Name="Voice speaker selector" />
+                                        <TextBlock Text="English recognition model" Style="{StaticResource Label}" Margin="0,8,0,5" />
+                                        <ComboBox ItemsSource="{Binding EnglishVoiceModels}" SelectedIndex="{Binding EnglishVoiceModelIndex}"
+                                                  IsEnabled="{Binding CanChangeVoiceModel}" AutomationProperties.Name="English recognition model"
+                                                  ToolTip="Automatic prefers Whisper Small EN when installed, then Parakeet TDT." />
                                     </StackPanel>
                                 </Grid>
 
@@ -501,23 +431,27 @@
 
                                 <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
                                     <StackPanel>
-                                        <CheckBox Content="Draft-only dictation"
+                                        <CheckBox Content="Draft-only dictation" Style="{StaticResource SettingsSwitch}"
                                                   IsChecked="{Binding VoiceDraftOnly}" IsEnabled="{Binding CanConfigureVoice}"
                                                   FontWeight="SemiBold" Margin="0,0,0,4" />
                                         <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="20,0,0,8" />
-                                        <CheckBox Content="Auto-speak model replies" IsChecked="{Binding AutoSpeakReplies}"
+                                        <CheckBox Content="Auto-speak model replies" IsChecked="{Binding AutoSpeakReplies}" Style="{StaticResource SettingsSwitch}"
                                                   IsEnabled="{Binding CanConfigureVoice}" AutomationProperties.Name="Auto-speak model replies" />
                                     </StackPanel>
                                 </Border>
 
-                                <WrapPanel>
-                                    <Button Content="Test Voice" Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
-                                    <Button Content="Download JARVIS Voice Pack" ToolTip="English downloads Parakeet TDT from the official Sherpa-ONNX release, plus Silero VAD and Kokoro."
+                                <WrapPanel Margin="0,1,0,0">
+                                    <Button Content="Download JARVIS Voice Pack" ToolTip="Downloads the selected recognition model, Silero VAD and Kokoro from official Sherpa-ONNX releases."
                                             Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
+                                    <Button Content="3-second Mic Diagnostics Test" Command="{Binding TestMicrophoneCommand}"
+                                            AutomationProperties.AutomationId="TestMicrophone" Style="{StaticResource Action}" Margin="0,0,8,4" />
+                                    <Button Content="Test Voice" Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
                                     <Button Content="Download multilingual SenseVoice" Command="{Binding DownloadMultilingualVoiceCommand}"
                                             Style="{StaticResource Action}" Margin="0,0,0,4" />
                                 </WrapPanel>
+                                <TextBlock Text="{Binding MicrophoneDiagnosticText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           AutomationProperties.LiveSetting="Polite" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -564,6 +498,9 @@
                                 <CheckBox Content="Start hidden in system tray when launched at sign-in" IsChecked="{Binding StartHiddenInTray}" IsEnabled="{Binding Editable}" Margin="0,0,0,6" AutomationProperties.Name="Start hidden in system tray" />
                                 <TextBlock Text="{Binding TrayStatus}" Foreground="{DynamicResource Muted}" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,10" />
                                 <CheckBox Content="Enable global keyboard shortcuts" IsChecked="{Binding EnableGlobalShortcuts}" IsEnabled="{Binding Editable}" Margin="0,0,0,8" AutomationProperties.Name="Enable global keyboard shortcuts" />
+                                <CheckBox Content="Show screen-edge aura during Computer Use" IsChecked="{Binding ShowComputerUseAura}"
+                                          Style="{StaticResource SettingsSwitch}" Margin="0,0,0,10"
+                                          AutomationProperties.Name="Show screen-edge aura during Computer Use" />
                                 <Grid IsEnabled="{Binding Editable}" Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />

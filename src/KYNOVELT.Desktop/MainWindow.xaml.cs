@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     private WorkWindow? workWindow;
     private VoiceModeWindow? voiceWindow;
     private ComputerUseBadgeWindow? computerUseBadge;
+    private ComputerUseAuraWindow? computerUseAura;
 
     public MainWindow() : this(null) { }
 
@@ -129,6 +130,15 @@ public partial class MainWindow : Window
     private void OnWorkspaceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.WorkBarAvailable)) SyncWorkBar();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.IsComputerUseAuraActive))
+        {
+            if (vm.IsComputerUseAuraActive)
+            {
+                computerUseAura ??= new ComputerUseAuraWindow();
+                computerUseAura.ShowOnForegroundMonitor();
+            }
+            else computerUseAura?.FadeOut();
+        }
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.CanReview) && vm.CanReview) SurfacePendingReview();
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.ShowWorkbench) or nameof(WorkspaceViewModel.IsWorkbenchOpen) or nameof(WorkspaceViewModel.IsSidebarOpen) or nameof(WorkspaceViewModel.Page)) ApplyResponsiveLayout();
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.SelectedEditorTab) or nameof(WorkspaceViewModel.SelectedProjectChange) or nameof(WorkspaceViewModel.ProjectGitDiffText))
@@ -540,6 +550,7 @@ public partial class MainWindow : Window
         voiceWindow?.Close();
         workWindow?.Close();
         computerUseBadge?.Close();
+        computerUseAura?.Close();
         vm.HideRequested -= HideToTray;
         vm.ExitRequested -= RequestExplicitExit;
         vm.ChatGptWelcomeRequested -= ShowChatGptWelcome;

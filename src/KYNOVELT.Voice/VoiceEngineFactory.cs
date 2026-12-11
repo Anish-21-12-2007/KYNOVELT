@@ -43,7 +43,7 @@ public static class VoiceEngineFactory
         {
             string language = VoiceSessionConfig.RecognitionLanguages.Contains(config.RecognitionLanguage)
                 ? config.RecognitionLanguage : "en";
-            var sherpa = new SherpaOnnxSpeechRecognizer(modelManager, config.NumThreads, language);
+            var sherpa = new SherpaOnnxSpeechRecognizer(modelManager, config.NumThreads, language, englishModel: config.EnglishModel);
             if (sherpa.IsAvailable || config.RecognitionBackend == VoiceBackendKind.SherpaOnnx)
                 return sherpa;
 

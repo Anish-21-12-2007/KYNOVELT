@@ -36,13 +36,13 @@ internal sealed class GraphicalWorker
 {
     private int running;
 
-    internal async Task<T> RunAsync<T>(Func<CancellationToken, T> work, CancellationToken token)
+    internal async Task<T> RunAsync<T>(Func<CancellationToken, T> work, CancellationToken token, TimeSpan? timeout = null)
     {
         token.ThrowIfCancellationRequested();
         if (Interlocked.CompareExchange(ref running, 1, 0) != 0)
             throw new RejectedRequest("The graphical worker is still occupied. Wait for Windows to finish the previous operation.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        deadline.CancelAfter(timeout ?? TimeSpan.FromSeconds(5));
         var workerToken = deadline.Token;
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var worker = new Thread(() =>

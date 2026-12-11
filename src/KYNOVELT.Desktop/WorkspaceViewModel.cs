@@ -490,6 +490,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             generalDesktop |= allowDesktopWindows;
             if (desktop != null)
             {
+                if (automaticTargets) desktop.FindForegroundSuccessor = windowNavigation!.TryFollowForeground;
                 registries.Add(desktop.Register());
                 coordinateTools = new DesktopCoordinateTools(
                     desktopTargets,
@@ -507,6 +508,15 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (allowVisionTurn)
                     turnVisionReviewTool = coordinateTools.CreateImageReviewTool();
+            }
+            if (mode == PermissionMode.FullAccess && ComputerUseEnabled && CompanionDesktopAvailable && capabilities.CanType)
+            {
+                registries.Add(new RegisteredTools((DesktopGlobalHotkey.Definition, () => new DesktopGlobalHotkey(
+                    () => mode == PermissionMode.FullAccess && ComputerUseEnabled && !stopped &&
+                        CompanionDesktopAvailable && !sessionGraphicalRestricted && CurrentComputerUseCapabilities.CanType &&
+                        GraphicalWindows.NormalDesktop(),
+                    (modifiers, key, revalidate, before, ct) =>
+                        DesktopCoordinateInput.SendShortcutPress(modifiers, key, false, revalidate, before, ct)))));
             }
             if (scope != null)
             {
@@ -625,6 +635,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 : composed;
             var grants = tools.Declarations.Select(schema => new ScopeGrant(
                 schema.Name,
+                schema.Name == DesktopGlobalHotkey.Name ? DesktopGlobalHotkey.Scope :
                 schema.Name.StartsWith("window.", StringComparison.Ordinal) ||
                 schema.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
                 schema.Name is "screen.observe" or "pointer.act" or "keyboard.act"
@@ -719,6 +730,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     if (p.Action is { } action)
                     {
                         liveChatTool = null;
+                        Changed(nameof(IsComputerUseAuraActive));
                         ReadEvents();
                         ApplyAction(run, action);
                         Changed(nameof(ChatActivityLabel));
@@ -729,6 +741,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     if (p.ActiveTool is { } tool)
                     {
                         liveChatTool = tool;
+                        Changed(nameof(IsComputerUseAuraActive));
                         Changed(nameof(ChatActivityLabel));
                         Changed(nameof(WorkBarStatus));
                     }
@@ -775,13 +788,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                         });
                         return;
                     }
+                    string visibleText = AssistantReply.Clean(snapshotText);
                     DispatchUi(() =>
                     {
                         if (execution == task && !stopped && !token.IsCancellationRequested &&
                             Volatile.Read(ref activeStreamTurn) == delta.Turn && Volatile.Read(ref suppressedStreamTurn) != delta.Turn)
                         {
-                            StreamingReplyText = snapshotText;
-                            onReplySnapshot?.Invoke(delta.Turn, snapshotText);
+                            StreamingReplyText = visibleText;
+                            onReplySnapshot?.Invoke(delta.Turn, visibleText);
                         }
                     });
                 }
@@ -827,10 +841,11 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 if (scope != null) RecordSessionProjectAction(scope.Root, action);
             }
             bool normalChat = imageReview == null && outcome.Status == ExecutionStatus.ConversationalReply;
-            bool showModelReply = imageReview == null && !string.IsNullOrWhiteSpace(outcome.ModelReply) &&
+            string modelReply = AssistantReply.Clean(outcome.ModelReply ?? "");
+            bool showModelReply = imageReview == null && modelReply.Length != 0 &&
                 (normalChat || !work || assessment.State == ObjectiveState.Completed);
             bool rememberTurn = !isVision && (normalChat || outcome.Actions.Count != 0);
-            string? recap = rememberTurn && !normalChat ? DesktopActionRecap(outcome, assessment, verified) : null;
+            string? recap = rememberTurn && !normalChat ? DescribeOutcome(outcome, assessment) : null;
             if (rememberTurn)
                 thread.Messages[userMessage] = thread.Messages[userMessage] with { ContextRole = ConversationRole.User };
             if (work && normalChat) run.Detail = "Model reply received. No local action was verified.";
@@ -853,15 +868,13 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             }
             else if (showModelReply)
             {
-                thread.Messages.Add(new(selected.Config.ProviderId + " · model", outcome.ModelReply!)
+                thread.Messages.Add(new(selected.Config.ProviderId + " · model", modelReply)
                     { ContextRole = rememberTurn ? ConversationRole.Assistant : null, ContextSummary = recap });
                 if (normalChat && work) thread.Messages.Add(new("Execution", run.Detail));
             }
-            else if (!normalChat && outcome.Actions.Count != 0)
+            else
             {
-                var lastEffect = outcome.Actions.LastOrDefault(a => a.Result.Status == ExecutionStatus.Verified);
-                string details = lastEffect == null ? run.Detail : $"{lastEffect.Result.Message}\n{run.Detail}";
-                thread.Messages.Add(new("KYNOVELT", details));
+                thread.Messages.Add(new("KYNOVELT", DescribeOutcome(outcome, assessment)));
             }
             if (outcome.Status == ExecutionStatus.ApprovalTimedOut)
             {
@@ -881,7 +894,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.State = "Cancelled";
             run.Detail = "Task cancelled before completion.";
             thread.Messages.Add(new("Execution · Cancelled", run.Detail) { Run = run });
-            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
+            thread.Messages.Add(new("KYNOVELT", "Stopped."));
         }
         catch (ProviderFailure ex)
         {
@@ -890,14 +903,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.Detail = ex.Message;
             Feedback = ex.Message;
             thread.Messages.Add(new("Execution · Provider failed", run.Detail) { Run = run });
-            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
+            thread.Messages.Add(new("KYNOVELT", "The AI connection failed before I could finish."));
         }
         catch (Exception)
         {
             run.ObjectiveStatus = ObjectiveState.Unverified;
             run.State = "Unverified"; run.Detail = "The operation ended unexpectedly. Inspect the task before retrying.";
             thread.Messages.Add(new("Execution", run.Detail) { Run = run });
-            if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
+            thread.Messages.Add(new("KYNOVELT", "Something went wrong before I could finish."));
         }
         finally
         {
@@ -1104,7 +1117,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         }
     }
 
-    private string DesktopActionRecap(AgentOutcome outcome, ObjectiveAssessment assessment, int verified)
+    private string[] VerifiedAppActions(AgentOutcome outcome)
     {
         var apps = outcome.Actions
             .Where(action => action.Result.Status == ExecutionStatus.Verified)
@@ -1112,13 +1125,36 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             {
                 ApplicationLaunchEvidence { WindowHandle: not null } launch => (Verb: "Opened", Name: launch.DisplayName ?? ""),
                 UiEvidence ui when action.Name == "desktop.focus_window" => (Verb: "Focused", Name: ui.Control),
+                UiEvidence ui when action.Name == DesktopGlobalHotkey.Name => (Verb: "Sent", Name: ui.Target),
                 _ => (Verb: "", Name: "")
             })
             .Where(app => app.Name is { Length: > 0 and <= 90 } && !app.Name.Any(char.IsControl) &&
                 !ContainsSessionSecret(app.Name) && !EntryContent.LooksSecret(app.Name))
             .Distinct().Take(5)
             .Select(app => $"{app.Verb} {app.Name}.");
-        return string.Join(" ", apps.Append($"{assessment.State}. Actions independently verified: {verified} of {outcome.Actions.Count}."));
+        return apps.ToArray();
+    }
+
+    private string DescribeOutcome(AgentOutcome outcome, ObjectiveAssessment assessment)
+    {
+        if (outcome.Status == ExecutionStatus.Cancelled) return "Stopped.";
+        var actions = VerifiedAppActions(outcome);
+        string summary = actions.Length == 0 ? "" : string.Join(" ", actions) + " ";
+        if (assessment.State == ObjectiveState.Completed)
+            return actions.Length == 0 ? "Done." : summary.TrimEnd();
+        return summary + (outcome.Failure switch
+        {
+            FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable =>
+                "I lost access to the window before I could finish.",
+            FailureKind.UserDenied or FailureKind.ApprovalExpired =>
+                "I stopped when the action wasn't approved.",
+            FailureKind.Provider when outcome.Summary == "Provider returned no final text or action." =>
+                "I didn't receive a final reply.",
+            FailureKind.Provider or FailureKind.Network =>
+                "The AI connection ended before I could finish.",
+            _ when outcome.Status == ExecutionStatus.ConversationalReply => "I didn't get a usable reply.",
+            _ => "I couldn't confirm that the task finished."
+        });
     }
 
     private ConversationMessage[] ConversationHistory(ThreadItem source)
@@ -1135,8 +1171,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             if (prompt == null || message.ContextRole != ConversationRole.Assistant) continue;
 
             string answer = message.ContextSummary is { } recap
-                ? message.IsModel ? $"{BoundReply(message.Text)}\n{recap}" : recap
-                : BoundReply(message.Text);
+                ? message.IsModel ? $"{BoundReply(message.DisplayText)}\n{AssistantReply.Clean(recap)}" : AssistantReply.Clean(recap)
+                : BoundReply(message.DisplayText);
             if (!ContainsSessionSecret(prompt.Text) && !EntryContent.LooksSecret(prompt.Text) &&
                 !ContainsSessionSecret(answer) && !EntryContent.LooksSecret(answer) &&
                 (!message.IsModel || !ContainsSessionSecret(message.Text) && !EntryContent.LooksSecret(message.Text)))
@@ -1165,6 +1201,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     private void End()
     {
         liveChatTool = null;
+        Changed(nameof(IsComputerUseAuraActive));
         cancel?.Dispose(); cancel = null; busy = false; activeTaskFromBar = false; foregroundAttention = "";
         if (activeRunThread != null) { activeRunThread.IsActive = false; activeRunThread = null; }
         activity = stopped ? "Emergency stopped" : paused ? "Paused for new objectives" : "Idle"; Refresh();

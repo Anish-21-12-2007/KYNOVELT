@@ -21,12 +21,12 @@
 
     <Viewbox Stretch="Uniform">
         <Grid x:Name="CoreLayers" Width="96" Height="96">
-            <Ellipse x:Name="Halo" Margin="0">
+            <Ellipse x:Name="Halo" Margin="0" SnapsToDevicePixels="False">
                 <Ellipse.Fill>
                     <RadialGradientBrush>
-                        <GradientStop Color="#60884E12" Offset="0.25" />
-                        <GradientStop Color="#50F59E0B" Offset="0.7" />
-                        <GradientStop Color="#00F59E0B" Offset="1" />
+                        <GradientStop Color="#A6372315" Offset="0.26" />
+                        <GradientStop Color="#62C67625" Offset="0.64" />
+                        <GradientStop Color="#00975B33" Offset="1" />
                     </RadialGradientBrush>
                 </Ellipse.Fill>
             </Ellipse>
@@ -37,7 +37,9 @@
                 <Ellipse Margin="7" Stroke="#F7BD62" StrokeThickness="1.35" StrokeDashArray="10 4 2 7 16 4 1 12" Opacity=".86" />
                 <Ellipse Margin="11" Stroke="#C48438" StrokeThickness=".8" StrokeDashArray="2 3 13 7" />
                 <Path Data="M 48,3 L 48,10 M 48,86 L 48,93 M 3,48 L 10,48 M 86,48 L 93,48"
-                      Stroke="#B38455" StrokeThickness=".7" />
+                      Stroke="#BF986D" StrokeThickness=".7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M25,9 L27,13 M9,25 L13,27 M9,71 L13,69 M25,87 L27,83 M71,87 L69,83 M87,71 L83,69 M87,25 L83,27 M71,9 L69,13"
+                      Stroke="#C09B68" StrokeThickness=".55" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                 <Ellipse Height="3.8" Width="3.8" Fill="#FFF3C4" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,5,0,0" />
                 <Ellipse Height="2.5" Width="2.5" Fill="#FBBF24" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0" />
             </Grid>
@@ -57,10 +59,10 @@
                 <Ellipse Margin="22">
                     <Ellipse.Fill>
                         <RadialGradientBrush Center=".46,.4" GradientOrigin=".39,.30">
-                            <GradientStop Color="#E7FFF3C4" Offset="0" />
-                            <GradientStop Color="#C1FBBF24" Offset=".32" />
-                            <GradientStop Color="#9EB55D12" Offset=".68" />
-                            <GradientStop Color="#4A272016" Offset="1" />
+                            <GradientStop Color="#F8FFF5D8" Offset="0" />
+                            <GradientStop Color="#E3F7BE65" Offset=".30" />
+                            <GradientStop Color="#AFB76827" Offset=".59" />
+                            <GradientStop Color="#78252221" Offset="1" />
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                     <Ellipse.Effect><DropShadowEffect Color="#F59E0B" BlurRadius="12" ShadowDepth="0" Opacity=".6" /></Ellipse.Effect>

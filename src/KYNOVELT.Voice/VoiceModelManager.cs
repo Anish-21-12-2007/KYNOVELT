@@ -18,6 +18,21 @@ public sealed class VoiceModelManager : IDisposable
     public const string ParakeetUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + ParakeetDirectory + ".tar.bz2";
     private const string ParakeetSha256 = "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714";
     private static readonly string[] ParakeetFiles = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
+    public const string WhisperSmallEnglishModelId = "whisper-small-en";
+    private const string WhisperSmallEnglishDirectory = "sherpa-onnx-whisper-small.en";
+    public const string WhisperSmallEnglishUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + WhisperSmallEnglishDirectory + ".tar.bz2";
+    internal const string WhisperEncoderFile = "small.en-encoder.int8.onnx";
+    internal const string WhisperDecoderFile = "small.en-decoder.int8.onnx";
+    internal const string WhisperTokensFile = "small.en-tokens.txt";
+    // The upstream release has no archive digest. Pin the model files to the published
+    // sherpa-onnx-whisper-small.en revision d9533f69affd85061aee349af7fea5cb2996dbbe.
+    private static readonly IReadOnlyDictionary<string, (long Size, string Sha256)> WhisperFiles =
+        new Dictionary<string, (long, string)>(StringComparer.Ordinal)
+        {
+            [WhisperEncoderFile] = (112442483, "8bdac288f369aa94ee2194059238c465ed82ea9d47ee8fa4a8c0a891873e462f"),
+            [WhisperDecoderFile] = (262223042, "710ccf890e10f3faa15f51ec346081a2723c9f3adb6e4da81c6573a5a6f877fb"),
+            [WhisperTokensFile] = (835554, "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930")
+        };
     public const string KokoroModelId = "kokoro";
     public const string KeywordSpotterModelId = "kws";
 
@@ -74,7 +89,7 @@ public sealed class VoiceModelManager : IDisposable
             SileroVad: InspectSileroVad(),
             SenseVoice: InspectSenseVoice(),
             Kokoro: InspectKokoro(),
-            KeywordSpotter: InspectKeywordSpotter(), Parakeet: InspectParakeet());
+            KeywordSpotter: InspectKeywordSpotter(), Parakeet: InspectParakeet(), WhisperSmallEnglish: InspectWhisperSmallEnglish());
     }
 
     public VoiceModelArtifactStatus GetStatus(string modelId)
@@ -84,6 +99,7 @@ public sealed class VoiceModelManager : IDisposable
             SileroVadModelId => InspectSileroVad(),
             SenseVoiceModelId => InspectSenseVoice(),
             ParakeetModelId => InspectParakeet(),
+            WhisperSmallEnglishModelId => InspectWhisperSmallEnglish(),
             KokoroModelId => InspectKokoro(),
             KeywordSpotterModelId => InspectKeywordSpotter(),
             _ => throw new ArgumentException($"Unknown voice model id '{modelId}'.", nameof(modelId))
@@ -114,6 +130,12 @@ public sealed class VoiceModelManager : IDisposable
     internal string? ResolveParakeetDirectory()
     {
         var status = InspectParakeet();
+        return status.IsInstalled ? status.DirectoryPath : null;
+    }
+
+    internal string? ResolveWhisperSmallEnglishDirectory()
+    {
+        var status = InspectWhisperSmallEnglish();
         return status.IsInstalled ? status.DirectoryPath : null;
     }
 
@@ -209,6 +231,13 @@ public sealed class VoiceModelManager : IDisposable
                 await DownloadAndExtractTarBz2Async(ParakeetModelId, ParakeetUrl, targetDir, expectedSha256 ?? ParakeetSha256, progress, cancellation).ConfigureAwait(false);
                 break;
             }
+            case WhisperSmallEnglishModelId:
+            {
+                string targetDir = Path.Combine(RootDirectory, WhisperSmallEnglishModelId);
+                await DownloadAndExtractTarBz2Async(WhisperSmallEnglishModelId, WhisperSmallEnglishUrl, targetDir,
+                    expectedSha256, progress, cancellation).ConfigureAwait(false);
+                break;
+            }
             case SenseVoiceModelId:
             {
                 string targetDir = Path.Combine(RootDirectory, SenseVoiceModelId);
@@ -261,6 +290,7 @@ public sealed class VoiceModelManager : IDisposable
             }
             case SenseVoiceModelId:
             case ParakeetModelId:
+            case WhisperSmallEnglishModelId:
             case KokoroModelId:
             case KeywordSpotterModelId:
             {
@@ -358,6 +388,18 @@ public sealed class VoiceModelManager : IDisposable
             CheckRequiredFile(dir, file, present, missing, ref totalBytes);
         return new(ParakeetModelId, "Parakeet TDT English (int8)", dir, missing.Count == 0,
             totalBytes, present.AsReadOnly(), missing.AsReadOnly(), ParakeetUrl, "CC-BY-4.0");
+    }
+
+    private VoiceModelArtifactStatus InspectWhisperSmallEnglish(string? modelDirectory = null)
+    {
+        string dir = modelDirectory ?? ResolveModelSubdirectory(WhisperSmallEnglishModelId, WhisperSmallEnglishDirectory);
+        var present = new List<string>();
+        var missing = new List<string>();
+        long totalBytes = 0;
+        foreach (string file in WhisperFiles.Keys)
+            CheckRequiredFile(dir, file, present, missing, ref totalBytes);
+        return new(WhisperSmallEnglishModelId, "Whisper Small EN (int8)", dir, missing.Count == 0,
+            totalBytes, present.AsReadOnly(), missing.AsReadOnly(), WhisperSmallEnglishUrl, "MIT");
     }
 
     private VoiceModelArtifactStatus InspectKokoro(string? modelDirectory = null)
@@ -545,7 +587,10 @@ public sealed class VoiceModelManager : IDisposable
             progress?.Report(new VoiceModelDownloadProgress(modelId, downloadedBytes, downloadedBytes, 1, "Extracting"));
             Directory.CreateDirectory(stagingDir);
 
-            await ExtractTarBz2WithFallbackAsync(tempArchive, stagingDir, cancellation).ConfigureAwait(false);
+            if (modelId == WhisperSmallEnglishModelId)
+                await ExtractVerifiedWhisperAsync(tempArchive, stagingDir, cancellation).ConfigureAwait(false);
+            else
+                await ExtractTarBz2WithFallbackAsync(tempArchive, stagingDir, cancellation).ConfigureAwait(false);
 
             string[] extractedDirs = Directory.GetDirectories(stagingDir);
             string sourceRoot = extractedDirs.Length == 1 && Directory.GetFiles(stagingDir).Length == 0
@@ -556,6 +601,7 @@ public sealed class VoiceModelManager : IDisposable
             {
                 SenseVoiceModelId => InspectSenseVoice(sourceRoot),
                 ParakeetModelId => InspectParakeet(sourceRoot),
+                WhisperSmallEnglishModelId => InspectWhisperSmallEnglish(sourceRoot),
                 KokoroModelId => InspectKokoro(sourceRoot),
                 _ => InspectKeywordSpotter(sourceRoot)
             };
@@ -582,6 +628,32 @@ public sealed class VoiceModelManager : IDisposable
         {
             TryDeleteFile(tempArchive);
             TryDeleteDirectory(stagingDir);
+        }
+    }
+
+    private static async Task ExtractVerifiedWhisperAsync(string archivePath, string stagingDir, CancellationToken token)
+    {
+        await using var archive = File.OpenRead(archivePath);
+        await using var bzip = new ManagedBZip2InputStream(archive);
+        await using var tar = new TarReader(bzip);
+        var copied = new HashSet<string>(StringComparer.Ordinal);
+        while (await tar.GetNextEntryAsync(copyData: false, token).ConfigureAwait(false) is { } entry)
+        {
+            string name = entry.Name.StartsWith("./", StringComparison.Ordinal) ? entry.Name[2..] : entry.Name;
+            string prefix = WhisperSmallEnglishDirectory + "/";
+            if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            string filename = name[prefix.Length..];
+            if (!WhisperFiles.TryGetValue(filename, out var expected)) continue;
+            if (!copied.Add(filename) || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile) ||
+                entry.Length != expected.Size || entry.DataStream == null)
+                throw new InvalidDataException($"The Whisper archive contains an invalid {filename}.");
+            await using var output = new FileStream(Path.Combine(stagingDir, filename), FileMode.CreateNew,
+                FileAccess.ReadWrite, FileShare.None, 81920, useAsync: true);
+            await entry.DataStream.CopyToAsync(output, token).ConfigureAwait(false);
+            output.Position = 0;
+            string sha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(output, token).ConfigureAwait(false));
+            if (!string.Equals(sha256, expected.Sha256, StringComparison.Ordinal))
+                throw new InvalidDataException($"SHA-256 verification failed for {filename}.");
         }
     }
 

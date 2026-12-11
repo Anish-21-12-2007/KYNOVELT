@@ -237,7 +237,8 @@ public sealed class WindowsFallbackSpeechRecognizer : IEmotionAwareSpeechRecogni
                 RawText: text,
                 Emotion: VoiceEmotion.Unknown,
                 Language: cachedLanguage,
-                Events: []);
+                Events: [],
+                Confidence: result?.Confidence);
         }
         catch (OperationCanceledException)
         {
