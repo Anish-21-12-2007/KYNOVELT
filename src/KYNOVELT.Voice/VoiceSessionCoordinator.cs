@@ -103,6 +103,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
     public VoiceSessionConfig Config => config;
     public string ActiveRecognitionBackendName => recognizer.BackendName;
     public Func<object?>? ActiveExecution { get; set; }
+    public Func<EncodedAudio, CancellationToken, Task<string?>>? CloudTranscription { get; set; }
     public Func<object, SenseVoiceTranscript, bool, CancellationToken, Task>? DuringExecution { get; set; }
     public string ActiveSynthesisBackendName => synthesizer is SherpaOnnxSpeechSynthesizer ? "Sherpa-ONNX Kokoro-82M" : "Windows SAPI";
     public SenseVoiceTranscript? LastTranscript { get; private set; }
@@ -284,11 +285,16 @@ public sealed class VoiceSessionCoordinator : IDisposable
 
             TransitionTo(VoiceSessionState.Thinking, turnCts);
             token.ThrowIfCancellationRequested();
-            var recognized = await recognizer.TranscribeDetailedAsync(audio, token).ConfigureAwait(false);
+            string? cloudText = (!enforceWakeWord || !config.EnableWakeWord || wakeWordArmed) && CloudTranscription is { } cloud
+                ? await cloud(audio, token).ConfigureAwait(false) : null;
+            token.ThrowIfCancellationRequested();
+            var recognized = string.IsNullOrWhiteSpace(cloudText)
+                ? await recognizer.TranscribeDetailedAsync(audio, token).ConfigureAwait(false)
+                : new SenseVoiceTranscript(cloudText, cloudText, VoiceEmotion.Unknown, config.RecognitionLanguage, []);
             lock (stateGate)
             {
                 CheckTurn();
-                LastTranscript = transcript = recognized with { Text = SenseVoiceTagParser.Parse(recognized.Text).Text };
+                LastTranscript = transcript = recognized with { Text = NormalizeTranscript(recognized) };
             }
 
             if (string.IsNullOrWhiteSpace(transcript.Text))
@@ -1001,7 +1007,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
                     Interlocked.Exchange(ref capturingTaskCommand, 0);
                     ownsRecognitionSlot = false;
                     token.ThrowIfCancellationRequested();
-                    string text = SenseVoiceTagParser.Parse(recognized.Text).Text;
+                    string text = NormalizeTranscript(recognized);
                     bool stop = IsStopCommand(text);
                     int words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                         .Count(word => word.Any(char.IsLetterOrDigit));
@@ -1034,6 +1040,10 @@ public sealed class VoiceSessionCoordinator : IDisposable
             }
         }, CancellationToken.None);
     }
+
+    private string NormalizeTranscript(SenseVoiceTranscript transcript) =>
+        DesktopSpeechVocabulary.Apply(SenseVoiceTagParser.Parse(transcript.Text).Text,
+            config.RecognitionLanguage == "en" || transcript.Language.Equals("en", StringComparison.OrdinalIgnoreCase));
 
     private VoiceSessionState GetRestingState() =>
         isListening

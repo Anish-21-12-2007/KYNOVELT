@@ -67,7 +67,7 @@ public partial class WorkspaceTests
     }, timeoutSeconds: 55);
 
     [Fact]
-    public Task DesktopVisionVerifiesReviewedChromeProfileAndSearchResults() => OnDesktop(async () =>
+    public Task DesktopObjectiveVisionTests_AutoAttachesMaskedMonitorAndVerifiesChromeSearchResults() => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
         var chrome = InstallObjectiveFixture(fixture, "chrome-fixture", "Google Chrome fixture", "desktop-chrome");
@@ -101,7 +101,8 @@ public partial class WorkspaceTests
         Assert.Equal(ObjectiveState.Completed, vm.Inspected!.ObjectiveStatus);
         Assert.Equal(2, vm.Inspected.Steps.Count(step => step.Name == "desktop.capture_screen" && step.IsVerified));
         Assert.False(Assert.Single(vm.Inspected.Steps, step => step.Name == "desktop.click").IsVerified);
-        Assert.Contains(reviews, approval => approval.Action.Tool == "vision.authorize_image" && approval.Action.Risk == Risk.HighImpact);
+        Assert.DoesNotContain(reviews, approval => approval.Action.Tool == "vision.authorize_image");
+        Assert.Equal(2, vm.Inspected.Steps.Count(step => step.Name == "vision.authorize_image" && step.IsVerified));
         var reply = Assert.Single(vm.SelectedThread.Messages, message => message.IsAssistant);
         Assert.Contains("codex search results", reply.Text);
 
@@ -149,6 +150,75 @@ public partial class WorkspaceTests
             }, turn);
         }
     }, timeoutSeconds: 55);
+
+    [Fact]
+    public Task DesktopObjectiveVisionTests_CloseAppUsesOneReviewedActionAndVerifiesTheWindowIsGone() => OnDesktop(async () =>
+    {
+        using var fixture = new TerminalFixtureScope();
+        var app = InstallObjectiveFixture(fixture, "lenovo-fixture", "Lenovo Vantage fixture", "desktop-code");
+        int turn = 0;
+        Exception? providerError = null;
+        long hwnd = 0;
+        const string reply = "Closed Lenovo Vantage. Windows confirmed the fixture window is gone.";
+        var provider = new AgentFixture((request, _) => FixtureReply(() => ++turn switch
+        {
+            1 => ActionReply("application.launch", new { appId = app.Id }, turn),
+            2 => CloseApp(request),
+            3 => Finish(request),
+            _ => throw new InvalidOperationException("Expected one launch and one close.")
+        }, error => providerError = error));
+        await using var vm = ObjectiveFixtureWorkspace(new ApplicationCatalog([app]), provider, vision: false);
+        vm.Work.Execute(null);
+        vm.Input = "Close Lenovo Vantage after opening the fixture.";
+        var reviews = await RunObjectiveFixture(vm);
+
+        Assert.True(providerError == null, providerError + "\n" + WindowRunSummary(vm));
+        var close = Assert.Single(vm.Inspected!.Steps, step => step.Name == "desktop.close_app");
+        Assert.True(close.IsVerified, WindowRunSummary(vm));
+        Assert.False(IsFixtureWindow(new nint(hwnd)));
+        Assert.Contains(reviews, review => review.Action.Tool == "desktop.close_app" && review.Action.Risk == Risk.HighImpact);
+        Assert.Equal(reply, Assert.Single(vm.SelectedThread.Messages, message => message.IsAssistant).DisplayText);
+
+        AgentReply CloseApp(AgentRequest request)
+        {
+            hwnd = LastData(request).GetProperty("windowHandle").GetInt64();
+            Assert.True(IsFixtureWindow(new nint(hwnd)));
+            return ActionReply("desktop.close_app", new { nameOrHandle = "Lenovo Vantage" }, turn);
+        }
+
+        AgentReply Finish(AgentRequest request)
+        {
+            var closed = LastData(request);
+            Assert.Equal(1, closed.GetProperty("closed").GetInt32());
+            Assert.Equal(1, closed.GetProperty("requested").GetInt32());
+            return new AgentReply(reply, []);
+        }
+    }, timeoutSeconds: 55);
+
+    [Fact]
+    public Task DesktopObjectiveVisionTests_WorkVoiceKeepsTheModelReplyAfterListingWindows() => OnDesktop(async () =>
+    {
+        const string natural = "Listed 3 open Windows applications. Which one would you like to use?";
+        int turn = 0;
+        var provider = new AgentFixture((_, _) => Task.FromResult(++turn == 1
+            ? ActionReply("desktop.list_windows", new { }, turn)
+            : new AgentReply(natural, [])));
+        await using var vm = ObjectiveFixtureWorkspace(new ApplicationCatalog([]), provider, vision: false);
+        vm.VoiceModeActive = true;
+        vm.Work.Execute(null);
+        vm.VoiceConversationEnabled = true;
+        Assert.True(vm.VoiceConversationEnabled);
+
+        string? spoken = await vm.SubmitVoiceTranscriptAsync("List open windows", CancellationToken.None);
+
+        Assert.Equal(2, turn);
+        Assert.Contains(vm.Inspected!.Steps, step => step.Name == "desktop.list_windows" && step.IsVerified);
+        Assert.Equal(natural, Assert.Single(vm.SelectedThread.Messages, message => message.IsAssistant).DisplayText);
+        Assert.Equal(natural, spoken);
+    });
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "IsWindow", ExactSpelling = true)]
+    private static extern bool IsFixtureWindow(nint hwnd);
 
     private static WorkspaceViewModel ObjectiveFixtureWorkspace(ApplicationCatalog catalog, AgentFixture provider, bool vision)
     {

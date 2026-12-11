@@ -41,6 +41,8 @@ Task 13B requires a HighImpact review when a terminal run will share bounded std
 
 Enabling terminal execution (`AllowTerminalExecution`) or application control (`AllowApplicationControl`) in the trusted `Terminal` view adds session-only grants for `terminalScope` (the active workspace or isolated session root) and `applicationScope` (`applications://approved`). None of these toggles, catalog approvals, or tracked process handles persist across restarts, and all session toggles lock during active execution.
 
+In a general Computer Use task, `desktop.switch_window` can request foreground focus for an eligible window by name or task reference. `desktop.close_window` and `desktop.close_app` require HighImpact approval of the exact windows, send a normal Windows close request and independently check window destruction. An app's save or confirmation dialog still needs the user's decision.
+
 - **Risk levels**: `process.status` and `application.list` are `Routine`. A local-only `terminal.run`, `application.launch`, `application.focus`, and `application.close` are `Sensitive`. A `terminal.run` that shares output, `process.output`, and `process.stop` are `HighImpact` and always require explicit approval, including in `FullAccess`.
 - **Dual application approval**: `application.launch` requires both an `applicationScope` grant and `ApprovedByUser = true` in `ApplicationCatalog` (default `false` on discovery, with `AllowArguments = false` by default). Models cannot modify the catalog or approve entries.
 - **Immutable identity & emergency stop**: `TerminalTool.Validate` binds the pinned `.exe` SHA-256 into `ActionDetails`; execution re-pins and fails closed if the binary changed after review. Calling emergency stop invokes `ExecutionTask.Stop()` and `ProcessSessionRegistry.EmergencyStop()`, terminating the session Job Object and latching further process launches closed until a new thread/reset. [Terminal and applications](TERMINAL_AND_APPLICATIONS.md) · [Terminal ADR](decisions/0009-terminal-and-process-control.md) · [Application ADR](decisions/0010-windows-application-control.md)
@@ -73,6 +75,8 @@ The Computer Use capsule and Voice Mode can keep general desktop tasks available
 - **Mixed-task revocation fail-closed**: If graphical or Calculator access is revoked mid-task (via minimize, hide to tray, lock, sleep, display change, or explicit revocation) before interaction (`attempted == 0`), `GraphicalTool.ExecuteAsync` and `CalculatorTool.Validate` / `CalculatorTool.ExecuteAsync` (`CalculatorWindows.IsDisposed`) fail closed with `ExecutionStatus.Rejected` and `FailureKind.ScopeOrPermission`. Dedicated graphical/vision runs (`dedicatedGraphicalWork`) stop immediately, whereas mixed-scope objectives with remaining non-graphical scopes can continue their non-graphical steps cleanly within budget.
 
 ## Image-sharing permission
+
+Full Access can automatically share masked monitor and window captures with the selected model during a general Computer Use task. The trusted mode confirmation discloses screenshot sharing. Protected surfaces stay masked and the transfer remains bound to the exact image, provider and request.
 
 Project context selection prepares a snapshot for the next objective. A host-only HighImpact review shows the exact bounded context, objective, destination, profile and model. An approval allows only that immutable snapshot for the active objective. The model receives no context-approval tool. Image review remains a separate HighImpact decision. [Audit findings](SECURITY_AUDIT.md#findings-and-disposition)
 

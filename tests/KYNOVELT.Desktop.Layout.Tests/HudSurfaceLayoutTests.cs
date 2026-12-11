@@ -110,7 +110,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Assert.Equal(272, panel.ActualWidth);
             Assert.InRange(panel.ActualHeight, 99, 127);
             Assert.False(panel.IsLoaded);
-            var orb = Named<KYNOVELT.Desktop.Controls.AiCoreOrbControl>(root, "JARVIS voice core");
+            var orb = Named<KYNOVELT.Desktop.Controls.AiCoreOrbControl>(root, "KYNOVELT voice core");
             var mic = Named<Button>(root, "Mute mic");
             Fits(orb, root, root);
             Fits(mic, orb, root);
@@ -169,10 +169,10 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         Fits(Named<ComboBox>(root, "Voice speaker selector"), scroll, root);
         Fits(Named<Slider>(root, "Voice volume"), scroll, root);
         Fits(Named<Slider>(root, "Speech speed"), scroll, root);
-        var download = ButtonWith(view, "Download JARVIS Voice Pack");
+        var download = ButtonWith(view, "Download KYNOVELT Voice Pack");
         Fits(download, scroll, root);
         Fits(ButtonWith(view, "3-second Mic Diagnostics Test"), scroll, root);
-        foreach (string caption in new[] { "Download JARVIS Voice Pack", "3-second Mic Diagnostics Test", "Download multilingual SenseVoice", "Open Voice Mode" })
+        foreach (string caption in new[] { "Download KYNOVELT Voice Pack", "3-second Mic Diagnostics Test", "Download multilingual SenseVoice", "Open Voice Mode" })
             FullCaption(ButtonWith(view, caption));
         WaitForTransitions(root);
         Save(root, $"settings-voice-{width}x{height}");
@@ -215,7 +215,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             nint packed = unchecked((nint)((((int)point.Y & 0xffff) << 16) | ((int)point.X & 0xffff)));
             Assert.Equal(new IntPtr(9), SendMessageW(hwnd, 0x0084, 0, packed));
 
-            foreach (string label in new[] { "Control an app", "Start JARVIS voice", "Open a project", "Search the web" })
+            foreach (string label in new[] { "Control an app", "Start KYNOVELT voice", "Open a project", "Search the web" })
                 Fits(Named<Button>(root, label), root, root);
             Save(root, "main-home");
 

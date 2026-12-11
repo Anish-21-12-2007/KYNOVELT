@@ -150,7 +150,6 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
             if (operations.IsRevoked)
                 throw new RejectedRequest("Window access was revoked.", FailureKind.ScopeOrPermission);
             staged.EnsureCurrent(clock);
-            onObservationPreview?.Invoke(staged);
             ApprovalRequest? approvalRequest = null;
             try
             {
@@ -172,6 +171,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                 ApprovalResponse? receipt = null;
                 if (approvalRequest.Decision == PolicyDecision.Review)
                 {
+                    onObservationPreview?.Invoke(staged);
                     using var timer = new CancellationTokenSource(approvalWindow, clock);
                     using var reviewCts = CancellationTokenSource.CreateLinkedTokenSource(token, timer.Token);
                     try
@@ -871,7 +871,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                         measured = DesktopPointerReadback.Verify(before, () => ReadValue(endX, endY), direction, plan.ExpectedValue, ct);
                         if (measured.Outcome != PointerEffectOutcome.Changed) return ((string?)null, measured);
                     }
-                    else if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
+                    else if (ct.WaitHandle.WaitOne(120)) ct.ThrowIfCancellationRequested();
                     RequireAccess();
                     var observed = plan.Op is "click" or "doubleClick"
                         ? owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: true) : plan.Target;
@@ -1202,7 +1202,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                             throw new RejectedRequest("The focused control changed. Observe again.");
                     }
 
-                    if (ct.WaitHandle.WaitOne(90)) ct.ThrowIfCancellationRequested();
+                    if (ct.WaitHandle.WaitOne(120)) ct.ThrowIfCancellationRequested();
                     var observed = owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: plan.KeyVk == 0x0D);
                     var postSample = observed == plan.Target
                         ? ReadAfterKeyboard(plan, owner, ct) : observed.Inspect(owner.Sensitive, ct);

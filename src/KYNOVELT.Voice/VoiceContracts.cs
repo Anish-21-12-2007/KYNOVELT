@@ -138,7 +138,7 @@ public sealed record VoiceSessionConfig(
     bool EnableWakeWord = false,
     string WakeWord = "Kynovelt",
     float VadSpeechThreshold = 0.5f,
-    int VadSilenceTimeoutMs = 800,
+    int VadSilenceTimeoutMs = VoiceSessionConfig.DefaultEndSilenceMs,
     bool AllowBargeIn = true,
     float BargeInRmsThreshold = 0.05f,
     int SampleRate = 16000,
@@ -149,6 +149,7 @@ public sealed record VoiceSessionConfig(
     string RecognitionLanguage = "en",
     EnglishSpeechModel EnglishModel = EnglishSpeechModel.Auto)
 {
+    public const int DefaultEndSilenceMs = 800;
     public const float MinSpeed = 0.75f;
     public const float MaxSpeed = 1.5f;
 

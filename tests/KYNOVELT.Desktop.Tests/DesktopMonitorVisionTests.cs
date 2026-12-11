@@ -2,7 +2,7 @@ using KYNOVELT.Core;
 
 namespace KYNOVELT.Desktop.Tests;
 
-public sealed class DesktopMonitorVisionTests
+public sealed partial class DesktopMonitorVisionTests
 {
     [Theory]
     [InlineData(1920, 1080, 96, 482, 275)]

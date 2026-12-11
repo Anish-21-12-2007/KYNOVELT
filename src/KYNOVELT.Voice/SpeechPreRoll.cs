@@ -27,7 +27,7 @@ internal sealed class SpeechPreRoll(int capacity)
         count += Math.Min(samples.Length, buffer.Length - count);
     }
 
-    internal float[] Prepend(long start, ReadOnlySpan<float> speech)
+    internal float[] Prepend(long start, ReadOnlySpan<float> speech, int tailSamples = 0)
     {
         if (start < 0 || start > end || speech.Length > end - start)
             return [];
@@ -42,11 +42,14 @@ internal sealed class SpeechPreRoll(int capacity)
 
         long first = Math.Min(start, Math.Max(Math.Max(start - PreRollSamples, end - count), consumedThrough));
         int prefixLength = (int)(start - first);
-        var result = new float[prefixLength + speech.Length];
+        int tailLength = (int)Math.Min(tailSamples, end - speechEnd);
+        var result = new float[prefixLength + speech.Length + tailLength];
         for (int i = 0; i < prefixLength; i++)
             result[i] = buffer[(int)((first + i) % buffer.Length)];
         speech.CopyTo(result.AsSpan(prefixLength));
-        consumedThrough = speechEnd;
+        for (int i = 0; i < tailLength; i++)
+            result[prefixLength + speech.Length + i] = buffer[(int)((speechEnd + i) % buffer.Length)];
+        consumedThrough = speechEnd + tailLength;
         return result;
     }
 

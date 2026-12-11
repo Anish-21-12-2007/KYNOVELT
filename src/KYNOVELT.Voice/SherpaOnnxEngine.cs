@@ -393,6 +393,7 @@ public sealed class SherpaOnnxSpeechSynthesizer : ISpeechSynthesisProvider, IDis
 public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
 {
     private const int WindowSize = 512;
+    private const int TrailingContextSamples = SpeechPreRoll.SampleRate * 200 / 1000;
     private readonly VoiceActivityDetector? vad;
     private readonly List<float> pendingBuffer = new(WindowSize * 2);
     private readonly float[] windowScratch = new float[WindowSize];
@@ -479,7 +480,7 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
             SpeechSegment segment = vad.Front();
             vad.Pop();
             float[] speech = segment.Samples;
-            float[] withPreRoll = history.Prepend(segment.Start, speech);
+            float[] withPreRoll = history.Prepend(segment.Start, speech, TrailingContextSamples);
             if (withPreRoll.Length > 0 && speech.Length >= SpeechPreRoll.SampleRate * SpeechPreRoll.MinimumCommandMs / 1000 &&
                 PcmAudioUtilities.CalculateRms(speech) >= SpeechPreRoll.MinimumSpeechRms)
                 completed.Enqueue(withPreRoll);
@@ -555,7 +556,7 @@ public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
 
     public EnergyVoiceActivityDetector(
         float rmsThreshold = 0.025f,
-        int silenceTimeoutMs = 700,
+        int silenceTimeoutMs = VoiceSessionConfig.DefaultEndSilenceMs,
         int minSpeechMs = SpeechPreRoll.MinimumCommandMs)
     {
         this.rmsThreshold = Math.Clamp(rmsThreshold, 0.002f, 0.5f);

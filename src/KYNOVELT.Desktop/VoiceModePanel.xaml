@@ -30,7 +30,7 @@
               PreviewMouseLeftButtonDown="StartDrag" PreviewMouseMove="TrackDrag">
             <controls:AiCoreOrbControl x:Name="VoiceOrb" Width="96" Height="96" OrbState="{Binding FloatingVoiceState}"
                                       AudioLevel="{Binding AudioLevel}" Quality="{Binding PerformanceQualityKey}"
-                                      AutomationProperties.Name="JARVIS voice core" />
+                                      AutomationProperties.Name="KYNOVELT voice core" />
             <Button x:Name="MicButton" Click="ToggleMicrophone" Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center"
                     Style="{StaticResource CircleButton}" BorderBrush="#B48037" Background="#DF21190C"
                     ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="{Binding MicButtonLabel}"

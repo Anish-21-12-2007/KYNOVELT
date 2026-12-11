@@ -250,10 +250,7 @@ internal sealed class ContinuationVisionReviewTool(
     private PendingReview? pending;
 
     public ToolSchema Schema => VisionShareTool.Definition;
-    public Risk Risk
-    {
-        get { lock (gate) return ordinaryDesktopCapture && pending?.Observation.IsMonitor != true ? Risk.Sensitive : Risk.HighImpact; }
-    }
+    public Risk Risk => ordinaryDesktopCapture ? Risk.Sensitive : Risk.HighImpact;
 
     internal ToolRequest PrepareTurn(VisionObservation observation, AgentRequest request, ImageRoute route,
         Guid profileId, string profileLabel, string objective)
@@ -288,7 +285,7 @@ internal sealed class ContinuationVisionReviewTool(
             (current.Observation.IsMonitor ? "Active Windows monitor\n" : $"Application  {frame.Window.Title} · PID {frame.Window.ProcessId}\n") +
             $"{current.Observation.Describe()}\nScope  {scope}\nObjective\n{current.Objective}\n" +
             (current.Observation.IsMonitor
-                ? "Review the exact monitor image above. Only eligible application content is shown."
+                ? "The exact monitor image contains only eligible application content."
                 : "Editable regions are masked in the exact PNG shown above.");
         return new ActionDetails(scope, route.Destination, JsonSerializer.Serialize(current.Binding), preview);
     }

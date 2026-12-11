@@ -1,0 +1,189 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using KYNOVELT.Core;
+using KYNOVELT.Tools;
+
+namespace KYNOVELT.Desktop;
+
+internal sealed partial class DesktopWindowNavigation
+{
+    private const string WindowNameParameters =
+        """{"type":"object","properties":{"nameOrHandle":{"type":"string","maxLength":90}},"required":["nameOrHandle"],"additionalProperties":false}""";
+
+    private static readonly ToolSchema SwitchSchema = new("desktop.switch_window", "desktop_switch_window",
+        "Focus an eligible window by app name, listed alias, task target, or exact HWND. Use a listed alias if multiple windows match.",
+        WindowNameParameters, AllowRepeatedExecution: true);
+    private static readonly ToolSchema CloseWindowSchema = new("desktop.close_window", "desktop_close_window",
+        "Request a normal close of one eligible window. Accepts a name, listed alias, task target, or exact HWND.",
+        WindowNameParameters);
+    private static readonly ToolSchema CloseAppSchema = new("desktop.close_app", "desktop_close_app",
+        "Request a normal close of the visible eligible windows of one app by name, listed alias, task target, or exact HWND. " +
+        "Window closure is verified independently. If an app needs to save or confirm, report it and wait for the user.",
+        WindowNameParameters);
+
+    private static string ReadWindowName(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
+            !root.TryGetProperty("nameOrHandle", out var name) || name.ValueKind != JsonValueKind.String ||
+            name.GetString() is not { Length: > 0 and <= 90 } value || value.Any(char.IsControl) || value.Trim().Length == 0)
+            throw new RejectedRequest("Provide one application name or exact window reference.");
+        return value.Trim();
+    }
+
+    private bool SafeWindow(DesktopCandidate window) =>
+        !Sensitive(window.Application) && !Sensitive(window.Title) &&
+        !InteractiveActionSafety.IsProtectedSurface(window.Application) && !InteractiveActionSafety.IsProtectedSurface(window.Title);
+
+    private static string AppIdentity(DesktopCandidate window) =>
+        window.AppUserModelId.Length == 0 ? window.Image : window.AppUserModelId;
+
+    private DesktopCandidate[] ResolveWindows(string name, bool allAppWindows, CancellationToken token)
+    {
+        if (Sensitive(name)) throw new RejectedRequest("The window reference contains protected information.");
+        var active = RequireDesktop();
+        var windows = Discover(token).Where(SafeWindow).ToArray();
+        DesktopCandidate[] matches;
+        if (listed.TryGetValue(name, out var listedWindow))
+            matches = windows.Where(window => SameInstance(window, listedWindow)).ToArray();
+        else if (active.Targets.FirstOrDefault(target => target.Id == name && !target.IsDisposed) is { } bound)
+            matches = windows.Where(window => SameInstance(window, bound.Identity)).ToArray();
+        else if (TryParseWindowHandle(name, out long handle))
+            matches = windows.Where(window => window.Handle.ToInt64() == handle).ToArray();
+        else
+        {
+            string query = NormalizeWindowName(name);
+            if (query.Length < 3) throw new RejectedRequest("Use a full application name or exact window reference.");
+            int best = 0;
+            var ranked = new List<DesktopCandidate>();
+            foreach (var window in windows)
+            {
+                var names = MatchingNames(window).ToArray();
+                int score = names.Any(text => text == query) ? 3 :
+                    names.Any(text => text.Contains(query, StringComparison.Ordinal)) ? 2 :
+                    !allAppWindows && NormalizeWindowName(window.Title).Contains(query, StringComparison.Ordinal) ? 1 : 0;
+                if (score == 0 || score < best) continue;
+                if (score > best) ranked.Clear();
+                best = score;
+                ranked.Add(window);
+            }
+            matches = ranked.ToArray();
+        }
+        if (matches.Length == 0) throw new RejectedRequest("No eligible open window matched that app or reference.");
+        if (matches.Select(AppIdentity).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any() ||
+            !allAppWindows && matches.Length != 1)
+            throw new RejectedRequest("More than one window matched. List windows and use an exact alias.");
+        if (allAppWindows)
+        {
+            var app = AppIdentity(matches[0]);
+            matches = windows.Where(window => AppIdentity(window).Equals(app, StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+        if (matches.Length > 12) throw new RejectedRequest("Use individual window aliases for an app with more than twelve open windows.");
+        return matches;
+    }
+
+    private IEnumerable<string> MatchingNames(DesktopCandidate window)
+    {
+        yield return NormalizeWindowName(window.Application);
+        yield return NormalizeWindowName(window.ProcessName);
+        var app = CatalogEntries.FirstOrDefault(entry => MatchesApplication(entry, window));
+        if (app != null) yield return NormalizeWindowName(app.DisplayName);
+    }
+
+    private static string NormalizeWindowName(string name) => string.Concat(name.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+
+    private static bool TryParseWindowHandle(string name, out long handle) => name.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+        ? long.TryParse(name.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out handle)
+        : long.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out handle);
+
+    private sealed class CloseWindowTool(DesktopWindowNavigation owner, ToolSchema schema) : ITool
+    {
+        private ActionDetails? accepted;
+        private DesktopCandidate[] reviewed = [];
+        public ToolSchema Schema => schema;
+        public Risk Risk => Risk.HighImpact;
+        public ActionDetails Validate(string arguments) => Validate(arguments, CancellationToken.None);
+
+        public ActionDetails Validate(string arguments, CancellationToken token)
+        {
+            accepted = null;
+            var active = owner.RequireDesktop();
+            if (arguments.Length > 512) throw new RejectedRequest("Window arguments exceed their limit.");
+            using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
+            string name = ReadWindowName(json.RootElement);
+            reviewed = owner.ReadWindowsAsync(ct => owner.ResolveWindows(name, schema == CloseAppSchema, ct), token).GetAwaiter().GetResult();
+            string target = reviewed[0].Application;
+            string preview = $"Close {target} normally. Windows may ask to save unsaved work.\n" +
+                string.Join("\n", reviewed.Select(window => $"{window.Title} · PID {window.Pid} · HWND 0x{window.Handle:X}"));
+            string payload = JsonSerializer.Serialize(reviewed.Select(window => new
+                { hwnd = window.Handle.ToInt64(), window.Pid, window.Started, window.Image, window.AppUserModelId, window.Title }));
+            return accepted = new(active.Scope, target, payload, preview);
+        }
+
+        public Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context)
+        {
+            if (details != accepted) throw new RejectedRequest("The reviewed window close changed.");
+            accepted = null;
+            return owner.RunAsync(token => CloseReviewed(details, token), context.Cancellation);
+        }
+
+        private ToolResult CloseReviewed(ActionDetails details, CancellationToken token)
+        {
+            var active = owner.RequireDesktop();
+            var current = owner.Discover(token);
+            var targets = new List<(DesktopTarget Target, DesktopTarget.Geometry Geometry)>();
+            foreach (var item in reviewed)
+            {
+                var match = current.FirstOrDefault(window => SameInstance(item, window) && item.Title == window.Title);
+                if (match == null || !owner.SafeWindow(match))
+                    return new(ExecutionStatus.Rejected, "The reviewed window changed before close. Find the window again.", Failure: FailureKind.DesktopFocusChanged);
+                var target = active.BindTarget(match, owner.CatalogEntries, token);
+                var geometry = target.Require();
+                if (!target.IsOrdinarySurface(geometry))
+                    return new(ExecutionStatus.Rejected, "This window requires attention before it can close.", Failure: FailureKind.ScopeOrPermission);
+                targets.Add((target, geometry));
+            }
+
+            int submitted = 0;
+            foreach (var (target, geometry) in targets)
+            {
+                token.ThrowIfCancellationRequested();
+                if (active.IsRevoked) break;
+                try
+                {
+                    if (target.Require() != geometry || !target.IsOrdinarySurface(geometry) ||
+                        !PostMessageW(target.Identity.Handle, 0x0010, 0, 0)) break; // WM_CLOSE
+                }
+                catch (RejectedRequest)
+                {
+                    break;
+                }
+                submitted++;
+            }
+            var wait = Stopwatch.StartNew();
+            int closed;
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                closed = reviewed.Take(submitted).Count(window => !IsWindow(window.Handle));
+                if (closed == submitted || wait.ElapsedMilliseconds >= 260) break;
+                if (token.WaitHandle.WaitOne(15)) token.ThrowIfCancellationRequested();
+            }
+            while (true);
+
+            string data = JsonSerializer.Serialize(new { application = details.Target, closed, requested = reviewed.Length });
+            return closed == reviewed.Length
+                ? new(ExecutionStatus.Verified, $"Closed {details.Target}.",
+                    new UiEvidence(details.Target, "Independent Win32 window destruction check", reviewed[0].Pid, Schema.Name, "Closed"), ModelData: data)
+                : new(ExecutionStatus.Unverified, $"Windows confirmed {closed} of {reviewed.Length} windows closed. Check for save or confirmation dialogs.",
+                    Failure: FailureKind.Verification, ModelData: data);
+        }
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern bool IsWindow(nint window);
+}

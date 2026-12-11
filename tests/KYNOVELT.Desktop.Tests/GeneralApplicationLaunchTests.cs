@@ -94,7 +94,7 @@ public sealed class GeneralApplicationLaunchTests
 
     [Theory]
     [InlineData("1 action(s) independently verified. Whole-objective verification is outstanding.")]
-    [InlineData("Listed 0 open Windows applications.")]
+    [InlineData("LaunchedBackground")]
     [InlineData("Re-observed 46 controls. Input may have reached the target. Window changed, closed, became protected or requires human attention.")]
     [InlineData("Cancelled. Earlier verified actions: 1.")]
     [InlineData("LaunchedAndFocused")]

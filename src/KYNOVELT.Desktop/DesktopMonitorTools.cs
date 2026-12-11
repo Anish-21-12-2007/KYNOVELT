@@ -14,7 +14,7 @@ internal sealed partial class DesktopCoordinateTools
         bool Approved = false);
 
     private static readonly ToolSchema MonitorCaptureSchema = new("desktop.capture_screen", "desktop_capture_screen",
-        "Capture a fresh masked image of the active Windows monitor, even without an enrolled target. After user image approval, the next request includes the PNG. Use its obs, imageWidth, and imageHeight for desktop_click, desktop_double_click, desktop_move, or desktop_scroll. Input is limited to the displayed foreground target. Use a new frame after any change.",
+        "Capture a fresh masked image of the active Windows monitor, even without an enrolled target. Full Access attaches the eligible masked PNG to the next request. Use its obs, imageWidth, and imageHeight for desktop_click, desktop_double_click, desktop_move, or desktop_scroll. Input is limited to the displayed foreground target. Use a new frame after any change.",
         """{"type":"object","properties":{},"additionalProperties":false}""", AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private static readonly IReadOnlyDictionary<string, (ToolSchema Schema, string Gesture)> MonitorPointerSchemas =
@@ -94,7 +94,7 @@ internal sealed partial class DesktopCoordinateTools
     {
         private ActionDetails? accepted;
         public ToolSchema Schema => MonitorCaptureSchema;
-        public Risk Risk => Risk.Sensitive; // Local capture. The exact downstream monitor transfer is HighImpact.
+        public Risk Risk => Risk.Sensitive;
 
         public ActionDetails Validate(string arguments)
         {
@@ -106,7 +106,7 @@ internal sealed partial class DesktopCoordinateTools
             if (json.RootElement.ValueKind != JsonValueKind.Object || json.RootElement.EnumerateObject().Any())
                 throw new RejectedRequest("Monitor capture takes no arguments.");
             return accepted = new(owner.operations.Scope, "Active Windows monitor", "{}",
-                "Capture a local monitor image of eligible Windows apps. Sharing it requires reviewing the exact image.");
+                "Capture the eligible Windows app content on the active monitor for the selected vision provider.");
         }
 
         public async Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context)
@@ -147,7 +147,7 @@ internal sealed partial class DesktopCoordinateTools
                     owner.onLocalFrameCaptured?.Invoke(frame.Png, $"Active monitor · {frame.Png.Width}×{frame.Png.Height}");
                 }
                 return new(ExecutionStatus.Verified, frame.VisibleApps > 0
-                        ? "Captured the active monitor for visual review." : "No eligible app content was visible on this monitor. Discover or focus a window first.",
+                        ? "Captured the masked active monitor." : "No eligible app content was visible on this monitor. Discover or focus a window first.",
                     new UiEvidence(details.Target, "Physical monitor geometry and independently captured masked application surfaces", 0,
                         Schema.Name, "Monitor observed"), ModelData: JsonSerializer.Serialize(new
                         {

@@ -374,6 +374,15 @@
 
                         <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
                             <StackPanel>
+                                <Border Background="{DynamicResource HudWarningBg}" Padding="12" CornerRadius="8" Margin="0,0,0,14"
+                                        Visibility="{Binding UsesLegacyEnglishVoice,Converter={StaticResource Visible},FallbackValue=Collapsed}">
+                                    <StackPanel>
+                                        <TextBlock Text="English speech is using the older SenseVoice model." TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource HudWarning}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                        <Button Content="Download and activate Whisper Small EN" Command="{Binding UpgradeEnglishVoiceCommand}"
+                                                Style="{StaticResource Action}" HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                </Border>
                                 <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -442,7 +451,7 @@
                                 </Border>
 
                                 <WrapPanel Margin="0,1,0,0">
-                                    <Button Content="Download JARVIS Voice Pack" ToolTip="Downloads the selected recognition model, Silero VAD and Kokoro from official Sherpa-ONNX releases."
+                                    <Button Content="Download KYNOVELT Voice Pack" ToolTip="Downloads the selected recognition model, Silero VAD and Kokoro from official Sherpa-ONNX releases."
                                             Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
                                     <Button Content="3-second Mic Diagnostics Test" Command="{Binding TestMicrophoneCommand}"
                                             AutomationProperties.AutomationId="TestMicrophone" Style="{StaticResource Action}" Margin="0,0,8,4" />
@@ -452,6 +461,17 @@
                                 </WrapPanel>
                                 <TextBlock Text="{Binding MicrophoneDiagnosticText}" TextWrapping="Wrap" Margin="0,6,0,0"
                                            AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
+                            <StackPanel>
+                                <CheckBox Content="Use cloud transcription when available" IsChecked="{Binding UseCloudTranscription}"
+                                          Style="{StaticResource SettingsSwitch}" IsEnabled="{Binding CanEnableCloudTranscription}" Margin="0,0,0,5" />
+                                <TextBlock Text="{Binding CloudTranscriptionDisclosure}" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="20,0,0,4" />
+                                <TextBlock Text="Falls back to local transcription if cloud transcription is unavailable."
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="11.5" Margin="20,0,0,0" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

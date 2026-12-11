@@ -459,10 +459,10 @@
                         <TextBlock Text="Control an app" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource Action}" Margin="3" Command="{Binding ToggleVoiceModeCommand}" AutomationProperties.Name="Start JARVIS voice">
+                <Button Style="{StaticResource Action}" Margin="3" Command="{Binding ToggleVoiceModeCommand}" AutomationProperties.Name="Start KYNOVELT voice">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE720;" FontSize="11" Margin="0,0,7,0" />
-                        <TextBlock Text="Start JARVIS voice" />
+                        <TextBlock Text="Start KYNOVELT voice" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource Action}" Margin="3" Command="{Binding Projects}" AutomationProperties.Name="Open a project">

@@ -292,7 +292,7 @@ public partial class MainWindow : Window
     internal void SelectMode(object sender, RoutedEventArgs e) =>
         vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
             () => MessageBox.Show(this,
-                "Allow routine work in KYNOVELT’s granted scope? Eligible window screenshots and enabled workspace reads can be sent to the selected AI provider without a separate prompt. Protected surfaces and high-impact actions still require safeguards.",
+                "Allow routine work in KYNOVELT’s granted scope? Masked monitor and window screenshots and enabled workspace reads can be sent to the selected AI provider without a separate prompt. Protected windows stay masked and high-impact actions require approval.",
                 "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void ShowVoiceModeWindow()

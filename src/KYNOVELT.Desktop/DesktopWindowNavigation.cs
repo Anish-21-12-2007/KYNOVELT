@@ -8,8 +8,8 @@ using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
 
-internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, GraphicalWorker worker,
-    ApplicationCatalog catalog, Func<string, bool> containsSecret) : IApplicationWindowHandoff
+internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop, GraphicalWorker worker,
+    ApplicationCatalog catalog, Func<string, bool> containsSecret, Task<ApplicationCatalog>? discovery = null) : IApplicationWindowHandoff
 {
     private static readonly ToolSchema ListSchema = new("desktop.list_windows", "desktop_list_windows",
         "List eligible visible Windows apps and their task-local aliases. Filter by app name or use nextOffset to page, then call desktop_focus_window.",
@@ -20,11 +20,17 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
         """{"type":"object","properties":{"window":{"type":"string"}},"required":["window"],"additionalProperties":false}""",
         AllowRepeatedExecution: true);
     private readonly Dictionary<string, DesktopCandidate> listed = new(StringComparer.Ordinal);
-    private IReadOnlyList<ApprovedApplicationEntry> CatalogEntries => catalog.Entries;
+    private IReadOnlyList<ApprovedApplicationEntry> CatalogEntries =>
+        (discovery is { IsCompletedSuccessfully: true } ? discovery.Result : catalog).Entries;
 
     internal IToolRegistry Register(bool allowFocus) => new RegisteredTools(
-        (allowFocus ? new[] { ListSchema, FocusSchema } : [ListSchema])
-        .Select(s => (s, (Func<ITool>)(() => new NavigationTool(this, s)))).ToArray());
+        (allowFocus
+            ? new[] { (ListSchema, Navigate(ListSchema)), (FocusSchema, Navigate(FocusSchema)), (SwitchSchema, Navigate(SwitchSchema)),
+                (CloseAppSchema, Close(CloseAppSchema)), (CloseWindowSchema, Close(CloseWindowSchema)) }
+            : [(ListSchema, Navigate(ListSchema))]));
+
+    private Func<ITool> Navigate(ToolSchema schema) => () => new NavigationTool(this, schema);
+    private Func<ITool> Close(ToolSchema schema) => () => new CloseWindowTool(this, schema);
 
     private DesktopOperations RequireDesktop() => desktop is { IsRevoked: false } active
         ? active : throw new RejectedRequest("Desktop actions require an active foreground desktop session.", FailureKind.ScopeOrPermission);
@@ -36,7 +42,7 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
     }
 
     private IReadOnlyList<DesktopCandidate> Discover(CancellationToken token) =>
-        DesktopTarget.DiscoverWindows(catalog.Entries, token);
+        DesktopTarget.DiscoverWindows(CatalogEntries, token);
 
     internal IReadOnlyList<DesktopCandidate> ListCaptureCandidates(CancellationToken token) => Discover(token);
 
@@ -253,7 +259,13 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
                 return accepted = new(active.Scope, "Open Windows applications", arguments,
                     "Share the app names and task aliases of eligible visible windows. Window titles and content stay local.");
             }
-            if (schema != FocusSchema || root.EnumerateObject().Count() != 1 ||
+            if (schema == SwitchSchema)
+            {
+                string name = ReadWindowName(root);
+                candidate = owner.ReadWindowsAsync(token => owner.ResolveWindows(name, allAppWindows: false, token).Single(), default)
+                    .GetAwaiter().GetResult();
+            }
+            else if (schema != FocusSchema || root.EnumerateObject().Count() != 1 ||
                 !root.TryGetProperty("window", out var alias) || alias.ValueKind != JsonValueKind.String ||
                 !owner.listed.TryGetValue(alias.GetString()!, out candidate))
                 throw new RejectedRequest("Use a window alias from the most recent desktop window list.");
@@ -325,4 +337,5 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
     }
 
     private Task<ToolResult> RunAsync(Func<CancellationToken, ToolResult> action, CancellationToken token) => worker.RunAsync(action, token);
+    private Task<T> ReadWindowsAsync<T>(Func<CancellationToken, T> action, CancellationToken token) => worker.RunAsync(action, token);
 }

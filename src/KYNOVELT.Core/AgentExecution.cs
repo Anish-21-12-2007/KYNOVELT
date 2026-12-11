@@ -387,7 +387,7 @@ public sealed partial class ExecutionTask
                     bool recoverDesktop = monitorRecovery &&
                         result.Status is (ExecutionStatus.Rejected or ExecutionStatus.Unverified or ExecutionStatus.ExecutionFailed) &&
                         (result.Failure is FailureKind.DesktopFocusUnavailable or FailureKind.DesktopFocusChanged ||
-                         IsDesktopInput(call.Name) && result.Failure == FailureKind.Verification);
+                         IsDesktopInput(call.Name) && !IsWindowClose(call.Name) && result.Failure == FailureKind.Verification);
                     if (recoverDesktop)
                     {
                         int retries = desktopRetries.GetValueOrDefault(call.Name) + 1;
@@ -417,13 +417,16 @@ public sealed partial class ExecutionTask
                         result.PointerEffect is { Delivery: PointerDelivery.Submitted, Outcome: PointerEffectOutcome.Boundary };
                     bool rediscoverAfterLaunch = call.Name == "application.launch" && names.ContainsKey("desktop.list_windows") &&
                         result is { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } };
-                    if (!scrollBoundary && !rediscoverAfterLaunch && result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
+                    bool closeNeedsAttention = IsWindowClose(call.Name) && result is
+                        { Status: ExecutionStatus.Unverified, Failure: FailureKind.Verification };
+                    if (!scrollBoundary && !rediscoverAfterLaunch && !closeNeedsAttention &&
+                        result.Status is not (ExecutionStatus.Verified or ExecutionStatus.Rejected or ExecutionStatus.FileFailed or ExecutionStatus.ExecutionFailed))
                         return End(result.Status, result.Message, result.Failure);
                     if (token.IsCancellationRequested) return Stopped();
                     if (result.Status != ExecutionStatus.Verified && ++failures >= limits.MaxFailures)
                         return Exhausted("Failure budget reached. KYNOVELT stopped further actions.");
-                    if (scrollBoundary || rediscoverAfterLaunch) reobserveDesktop = FailureKind.Validation;
-                    if (scrollBoundary || rediscoverAfterLaunch || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
+                    if (scrollBoundary || rediscoverAfterLaunch || closeNeedsAttention) reobserveDesktop = FailureKind.Validation;
+                    if (scrollBoundary || rediscoverAfterLaunch || closeNeedsAttention || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
                     names.TryGetValue(call.Name, out var callSchema);
                     feedback.Add(ToolFeedback.From(result, callSchema));
                 }
@@ -462,9 +465,11 @@ public sealed partial class ExecutionTask
 
     private const string SupersededObservationJson = """{"superseded":true}""";
 
+    private static bool IsWindowClose(string name) => name is "desktop.close_window" or "desktop.close_app";
+
     private static bool IsDesktopInput(string name) => name is "pointer.act" or "keyboard.act" or "window.invoke" or
         "window.click" or "window.enter_text" or "window.set_state" or "desktop.click" or "desktop.double_click" or
-        "desktop.move" or "desktop.scroll";
+        "desktop.move" or "desktop.scroll" or "desktop.switch_window" or "desktop.close_window" or "desktop.close_app";
 
     private static bool CompactSupersededObservations(List<AgentExchange> exchanges, Func<bool> withinBudget)
     {

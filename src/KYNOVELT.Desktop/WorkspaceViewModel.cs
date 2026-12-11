@@ -275,6 +275,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     private void Refresh()
     {
         ui.VerifyAccess();
+        if (cloudTranscriptionProfile != null && cloudTranscriptionProfile != profile)
+            Volatile.Write(ref cloudTranscriptionProfile, null);
         if (windowProfile != null && windowProfile != profile) { activeDesktopOperations?.Revoke(); RevokeDesktopWindows(); }
         SyncProjectState(); NotifyTerminalStateChanged(); SyncBackgroundState(); SyncHudState(); Changed(""); CommandManager.InvalidateRequerySuggested();
     }
@@ -484,7 +486,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets, allowRoutineFullAccess)
                 : null;
             DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
-                new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret);
+                new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret, applicationDiscovery);
             activeDesktopOperations = desktop;
             bool allowVisionTurn = selected.Config.Capabilities is { Vision: true, NativeFunctions: true } && desktop != null;
             generalDesktop |= allowDesktopWindows;
@@ -848,8 +850,11 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             }
             bool normalChat = imageReview == null && outcome.Status == ExecutionStatus.ConversationalReply;
             string modelReply = AssistantReply.Clean(outcome.ModelReply ?? "");
+            bool desktopReply = outcome.Actions.Any(action => action.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
+                action.Name.StartsWith("window.", StringComparison.Ordinal) ||
+                action.Name is "application.launch" or "application.list" or "screen.observe" or "keyboard.act" or "pointer.act");
             bool showModelReply = imageReview == null && modelReply.Length != 0 &&
-                (normalChat || !work || assessment.State == ObjectiveState.Completed);
+                (normalChat || !work || desktopReply || assessment.State == ObjectiveState.Completed);
             bool rememberTurn = !isVision && (normalChat || outcome.Actions.Count != 0);
             string? recap = rememberTurn && !normalChat ? DescribeOutcome(outcome, assessment) : null;
             if (rememberTurn)
@@ -1130,7 +1135,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             .Select(action => action.Result.Evidence switch
             {
                 ApplicationLaunchEvidence { WindowHandle: not null } launch => (Verb: "Opened", Name: launch.DisplayName ?? ""),
-                UiEvidence ui when action.Name == "desktop.focus_window" => (Verb: "Focused", Name: ui.Control),
+                UiEvidence ui when action.Name is "desktop.focus_window" or "desktop.switch_window" or "window.focus" => (Verb: "Focused", Name: ui.Target),
+                UiEvidence ui when action.Name is "desktop.close_app" or "desktop.close_window" => (Verb: "Closed", Name: ui.Target),
                 UiEvidence ui when action.Name == DesktopGlobalHotkey.Name => (Verb: "Sent", Name: ui.Target),
                 _ => (Verb: "", Name: "")
             })
@@ -1148,6 +1154,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         string summary = actions.Length == 0 ? "" : string.Join(" ", actions) + " ";
         if (assessment.State == ObjectiveState.Completed)
             return actions.Length == 0 ? "Done." : summary.TrimEnd();
+        if (outcome.Status == ExecutionStatus.Verified && actions.Length > 0) return summary.TrimEnd();
+        if (outcome.Status == ExecutionStatus.Verified && outcome.Actions.Any(action => action.Name == "desktop.capture_screen" &&
+            action.Result.ModelData?.Contains("\"imagePendingReview\":true", StringComparison.Ordinal) == true))
+            return "Captured the active monitor.";
+        if (outcome.Status == ExecutionStatus.Verified && outcome.Actions.Any(action => action.Name == "desktop.list_windows"))
+            return "Listed the open applications.";
         return summary + (outcome.Failure switch
         {
             FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable =>
@@ -1159,7 +1171,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             FailureKind.Provider or FailureKind.Network =>
                 "The AI connection ended before I could finish.",
             _ when outcome.Status == ExecutionStatus.ConversationalReply => "I didn't get a usable reply.",
-            _ => "I couldn't confirm that the task finished."
+            FailureKind.Verification => "The last action's effect could not be verified.",
+            _ => "See the activity timeline for what happened."
         });
     }
 
@@ -1409,7 +1422,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         {
             if (closing || stopped) return;
             visionObservationDetails = obs.Describe();
-            visionStatus = "Screenshot captured locally. Pending review before sharing.";
+            visionStatus = "Screenshot captured locally.";
             Changed(nameof(VisionObservationDetails));
             Changed(nameof(VisionStatus));
         });

@@ -4,7 +4,7 @@ KYNOVELT supports [active-monitor capture for general desktop tasks](#active-mon
 
 ## Active-monitor capture in Chat and Work
 
-Full Access with Computer Use and a model that supports vision and tools offers `desktop.capture_screen` from Chat and Work. It captures the active monitor even without an enrolled window. The PNG combines eligible app content in Windows stacking order, leaves protected or unavailable surfaces opaque, and omits KYNOVELT companion overlays. The result includes the image size (up to 1,280 pixels wide) and physical monitor bounds. Each transfer requires approval for the exact PNG and provider request.
+Full Access with Computer Use and a model that supports vision and tools offers `desktop.capture_screen` from Chat and Work. It captures the active monitor even without an enrolled window. The PNG combines eligible app content in Windows stacking order, leaves protected or unavailable surfaces opaque, and omits KYNOVELT companion overlays. The result includes the image size (up to 1,280 pixels wide) and physical monitor bounds. After the user enables Full Access, the host attaches the masked PNG automatically to the next request. Each transfer remains bound to the exact task, provider, request and image digest.
 
 Click, double-click, move and scroll accept pixel coordinates in that PNG. KYNOVELT maps them to physical virtual-desktop coordinates and rechecks the foreground window and its captured state before sending input. A stale target or uncertain effect can trigger a fresh capture and up to two recovery attempts. Recovery inspects the new state before proposing another action.
 

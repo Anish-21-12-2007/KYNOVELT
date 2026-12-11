@@ -113,6 +113,7 @@ internal sealed partial class WorkspaceViewModel
     public Command OpenVoiceAudioSettingsCommand { get; private set; } = null!;
     public Command InterruptVoiceCommand { get; private set; } = null!;
     public Command DownloadVoiceModelsCommand { get; private set; } = null!;
+    public Command UpgradeEnglishVoiceCommand { get; private set; } = null!;
     public Command DownloadMultilingualVoiceCommand { get; private set; } = null!;
     public Command SetLiteProfileCommand { get; private set; } = null!;
     public Command SetBalancedProfileCommand { get; private set; } = null!;
@@ -934,6 +935,30 @@ internal sealed partial class WorkspaceViewModel
     }
     public string VoiceModelStatus { get => voiceModelStatus; set => Set(ref voiceModelStatus, value ?? ""); }
     public string VoiceRecognitionEngine { get; private set; } = "Windows SAPI";
+    public bool UsesLegacyEnglishVoice => behavior.RecognitionLanguage == "en" &&
+        VoiceRecognitionEngine == "SenseVoiceSmall";
+    private SessionProfile? cloudTranscriptionProfile;
+    public bool CanEnableCloudTranscription => CanChangeVoiceModel && Editable && profile?.CanTranscribeAudio == true;
+    public bool UseCloudTranscription
+    {
+        get => profile != null && ReferenceEquals(profile, cloudTranscriptionProfile);
+        set
+        {
+            if (!CanEnableCloudTranscription || value == UseCloudTranscription) return;
+            Volatile.Write(ref cloudTranscriptionProfile, value ? profile : null);
+            Changed();
+        }
+    }
+    public string CloudTranscriptionDisclosure => profile?.CanTranscribeAudio == true
+        ? $"Sends detected microphone utterances to {OpenAiAudioTranscription.Destination} for this session, including in draft-only mode."
+        : "Available with a configured OpenAI API profile.";
+
+    private Task<string?> TranscribeVoiceIfAllowedAsync(EncodedAudio audio, CancellationToken token)
+    {
+        var selected = Volatile.Read(ref cloudTranscriptionProfile);
+        return selected != null && ReferenceEquals(selected, Volatile.Read(ref profile))
+            ? selected.TranscribeAudioAsync(audio, token) : Task.FromResult<string?>(null);
+    }
     private CancellationTokenSource? microphoneDiagnostic;
     private string microphoneDiagnosticText = "";
     public string MicrophoneDiagnosticText => microphoneDiagnosticText;
@@ -1085,6 +1110,8 @@ internal sealed partial class WorkspaceViewModel
         ToggleMicCommand = new(() => MicMuted = !MicMuted, () => CanUseVoiceControls && voiceListening);
         InterruptVoiceCommand = new(InterruptActiveVoice);
         DownloadVoiceModelsCommand = new(() => _ = DownloadVoiceModelsAsync(), () => VoicePackMissing && !downloadingVoiceModels && !closing);
+        UpgradeEnglishVoiceCommand = new(() => _ = DownloadVoiceModelsAsync(upgradeEnglish: true),
+            () => UsesLegacyEnglishVoice && CanChangeVoiceModel && !downloadingVoiceModels);
         DownloadMultilingualVoiceCommand = new(() => _ = DownloadVoiceModelsAsync(multilingualOnly: true),
             () => !downloadingVoiceModels && !closing && voiceModelManager?.GetStatus(VoiceModelManager.SenseVoiceModelId).IsInstalled == false);
         SetLiteProfileCommand = new(() => PerformanceProfile = HudPerformanceProfile.Lite);
@@ -1159,6 +1186,7 @@ internal sealed partial class WorkspaceViewModel
                 ? voiceCoordinator.ActiveRecognitionBackendName : recognizer.BackendName;
             UsesWindowsVoiceRecognition = VoiceRecognitionEngine.StartsWith("Windows SAPI", StringComparison.Ordinal);
             Changed(nameof(VoiceRecognitionEngine));
+            Changed(nameof(UsesLegacyEnglishVoice));
             VoicePackMissing = missing.Length != 0;
             Changed(nameof(VoicePackMissing));
             VoiceModelStatus = VoicePackMissing
@@ -1170,6 +1198,7 @@ internal sealed partial class WorkspaceViewModel
             UsesWindowsVoiceRecognition = true;
             VoiceRecognitionEngine = "Windows SAPI";
             Changed(nameof(VoiceRecognitionEngine));
+            Changed(nameof(UsesLegacyEnglishVoice));
             VoicePackMissing = true;
             Changed(nameof(VoicePackMissing));
             VoiceModelStatus = $"Windows SAPI Ready · Inventory check skipped ({ex.Message})";
@@ -1260,7 +1289,6 @@ internal sealed partial class WorkspaceViewModel
             Volume: (float)(VoiceVolume / 100.0),
             AllowBargeIn: true,
             VoiceId: voiceId,
-            VadSilenceTimeoutMs: 800,
             Speed: (float)VoiceSpeed,
             SpectrumBandCount: 30,
             RecognitionLanguage: behavior.RecognitionLanguage,
@@ -1275,6 +1303,7 @@ internal sealed partial class WorkspaceViewModel
         var config = BuildVoiceConfig();
         var coordinator = CompanionVoiceFactory?.Invoke(config, voiceModelManager) ??
             VoiceEngineFactory.CreateCoordinator(config, voiceModelManager);
+        coordinator.CloudTranscription = TranscribeVoiceIfAllowedAsync;
         coordinator.ActiveExecution = () => Volatile.Read(ref cancel);
         coordinator.DuringExecution = (executionId, transcript, stop, ct) =>
             ui.InvokeAsync<Task>(() => HandleSpeechDuringExecutionAsync(coordinator, executionId, transcript.Text, stop, ct),
@@ -1594,13 +1623,14 @@ internal sealed partial class WorkspaceViewModel
         NotifyFloatingVoiceCaption();
         Changed(nameof(IsVoiceListening));
         Changed(nameof(CanChangeVoiceModel));
+        Changed(nameof(CanEnableCloudTranscription));
         Changed(nameof(ShowVoiceDestinationCaption));
         Changed(nameof(VoiceListenButtonLabel));
         Changed(nameof(VoiceStatusSummary));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }
 
-    private async Task DownloadVoiceModelsAsync(bool multilingualOnly = false)
+    private async Task DownloadVoiceModelsAsync(bool multilingualOnly = false, bool upgradeEnglish = false)
     {
         if (voiceModelManager == null || downloadingVoiceModels || closing) return;
         downloadingVoiceModels = true;
@@ -1617,7 +1647,8 @@ internal sealed partial class WorkspaceViewModel
             });
 
             string asrModel = RecommendedRecognitionModel(voiceModelManager.GetInventory()).ModelId;
-            string[] models = multilingualOnly ? [VoiceModelManager.SenseVoiceModelId]
+            string[] models = upgradeEnglish ? [VoiceModelManager.WhisperSmallEnglishModelId]
+                : multilingualOnly ? [VoiceModelManager.SenseVoiceModelId]
                 : [asrModel, VoiceModelManager.SileroVadModelId, VoiceModelManager.KokoroModelId];
             foreach (string modelId in models)
                 if (!voiceModelManager.GetStatus(modelId).IsInstalled)
@@ -1630,6 +1661,13 @@ internal sealed partial class WorkspaceViewModel
             ProviderConfiguration? previousConfiguration = previousProfile?.Config;
             ThreadItem previousThread = thread;
             await StopVoiceCaptureAsync(clearDraft: false);
+            if (upgradeEnglish)
+            {
+                behavior = behavior with { RecognitionLanguage = "en", EnglishVoiceModel = nameof(EnglishSpeechModel.WhisperSmallEnglish) };
+                Changed(nameof(EnglishVoiceModelIndex));
+                Changed(nameof(VoiceRecognitionLanguageIndex));
+                if (hudInitialized) WriteLocal(Snapshot());
+            }
             RefreshVoiceInventory();
             RefreshVoiceSpeakers();
             RebuildVoiceCoordinatorIfIdle();

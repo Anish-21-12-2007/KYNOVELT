@@ -46,6 +46,53 @@ public sealed class SpeechBufferTests
     }
 
     [Fact]
+    public void SilenceUnderEightHundredMillisecondsDoesNotCutOffTheUtterance()
+    {
+        using var vad = new EnergyVoiceActivityDetector();
+        float[] opening = Enumerable.Repeat(0.12f, 400).ToArray();
+        float[] suffix = Enumerable.Repeat(0.30f, 400).ToArray();
+        float[] silence = new float[400];
+        for (int i = 0; i < 12; i++) vad.AcceptFrame(opening);
+        for (int i = 0; i < 31; i++)
+        {
+            Assert.True(vad.AcceptFrame(silence)); // 775 ms without clipping or emitting.
+            Assert.False(vad.TryPopSpeechSegment(out _));
+        }
+        for (int i = 0; i < 4; i++) vad.AcceptFrame(suffix);
+        for (int i = 0; i < 31; i++) Assert.True(vad.AcceptFrame(silence));
+        Assert.False(vad.TryPopSpeechSegment(out _));
+        Assert.False(vad.AcceptFrame(silence));
+        Assert.True(vad.TryPopSpeechSegment(out var utterance));
+        Assert.Equal(4 * suffix.Length, utterance.Count(sample => sample == 0.30f));
+        Assert.Equal(12 * opening.Length, utterance.Count(sample => sample == 0.12f));
+    }
+
+    [Fact]
+    public void NativeSpeechPaddingPreservesQuietSuffixWithoutRepeatingIt()
+    {
+        var history = new SpeechPreRoll(16000);
+        float[] speech = Enumerable.Repeat(0.12f, 6400).ToArray();
+        float[] quietEnding = Enumerable.Repeat(0.012f, 1000).ToArray();
+        history.Append(speech);
+        history.Append(quietEnding);
+        var padded = history.Prepend(0, speech, tailSamples: 3200);
+        Assert.Equal(quietEnding, padded[^quietEnding.Length..]);
+        Assert.Empty(history.Prepend(speech.Length, quietEnding));
+    }
+
+    [Theory]
+    [InlineData("Close Microsoft E.", "Close Microsoft Edge.")]
+    [InlineData("Open Copi.", "Open Copilot.")]
+    [InlineData("Focus Lenov van", "Focus Lenovo Vantage")]
+    [InlineData("and copied the text", "and copied the text")]
+    [InlineData("open copied files", "open copied files")]
+    public void VocabularyCorrectsKnownAppCommands(string recognized, string expected)
+    {
+        Assert.Equal(expected, DesktopSpeechVocabulary.Apply(recognized, english: true));
+        Assert.Equal(recognized, DesktopSpeechVocabulary.Apply(recognized, english: false));
+    }
+
+    [Fact]
     public void PlaybackQueueKeepsNativeRateAndSpansSentenceBoundaryWithoutPadding()
     {
         const int rate = 24000;

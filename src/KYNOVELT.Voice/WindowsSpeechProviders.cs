@@ -269,8 +269,8 @@ public sealed class WindowsFallbackSpeechRecognizer : IEmotionAwareSpeechRecogni
         engine.LoadGrammar(dictation);
         engine.InitialSilenceTimeout = TimeSpan.FromSeconds(4);
         engine.BabbleTimeout = TimeSpan.FromSeconds(8);
-        engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(250);
-        engine.EndSilenceTimeoutAmbiguous = TimeSpan.FromMilliseconds(450);
+        engine.EndSilenceTimeout = TimeSpan.FromMilliseconds(VoiceSessionConfig.DefaultEndSilenceMs);
+        engine.EndSilenceTimeoutAmbiguous = engine.EndSilenceTimeout;
 
         cachedEngine = engine;
         cachedLanguage = info.Culture.TwoLetterISOLanguageName;

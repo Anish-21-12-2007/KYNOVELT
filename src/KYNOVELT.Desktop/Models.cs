@@ -270,7 +270,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
         {
             "application.launch" => verified ? "Opened" : "Open",
             "application.focus" => verified ? "Focused" : "Focus",
-            "application.close" => verified ? "Closed" : "Close",
+            "application.close" or "desktop.close_app" or "desktop.close_window" => verified ? "Closed" : "Close",
             "file.create" => verified ? "Created" : "Create",
             "file.edit" or "project.patch" => verified ? "Edited" : "Edit",
             "file.read" or "project.read" => verified ? "Read" : "Read",
@@ -298,7 +298,7 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "project.overview" => "Inspect project",
             "project.search_text" => "Search project",
             "project.git_diff" => "Review changes",
-            "window.focus" or "desktop.focus_window" => shortTarget.Length == 0 ? "Focus window" : "Focus",
+            "window.focus" or "desktop.focus_window" or "desktop.switch_window" => shortTarget.Length == 0 ? "Focus window" : "Focus",
             "window.observe" => "Observe window",
             "screen.observe" => "Capture",
             "vision.authorize_image" => "Review screenshot",
@@ -314,7 +314,8 @@ internal sealed class ActionCard(Guid id, string name) : Observable
         {
             "application.launch" => "Opening app",
             "desktop.list_windows" or "window.list" => "Finding windows",
-            "desktop.focus_window" or "window.focus" => "Focusing window",
+            "desktop.focus_window" or "desktop.switch_window" or "window.focus" => "Focusing window",
+            "desktop.close_app" or "desktop.close_window" => "Closing window",
             "window.observe" or "ui.tree" => "Inspecting controls",
             "screen.observe" => "Capturing window",
             "keyboard.act" => "Using keyboard",
@@ -464,6 +465,10 @@ internal sealed class SessionProfile : IDisposable
     public string ConnectionCheckFeedback { get; set; } = "";
     public string CredentialStatus => sessionKey == null ? "No usable key" : Saved.Remember ? "Remembered on this PC" : "Session-only key";
     internal string? KeyForTrustedSettings => sessionKey;
+    internal bool CanTranscribeAudio => credential != null && Saved.Kind == ProviderKind.OpenAI &&
+        !IsChatGpt && OpenAiAudioTranscription.IsSupported(Config);
+    internal Task<string?> TranscribeAudioAsync(EncodedAudio audio, CancellationToken token) =>
+        CanTranscribeAudio ? OpenAiAudioTranscription.TranscribeAsync(Config, credential!, audio, token) : Task.FromResult<string?>(null);
     public bool ContainsCredential(string text) => credential?.MatchesContent(text) == true ||
         Connection is ChatGptConnection plan && plan.ContainsSecret(text);
     public void Dispose() { Connection?.Dispose(); credential?.Dispose(); sessionKey = null; }
