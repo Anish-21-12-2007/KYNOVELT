@@ -77,3 +77,4 @@ tokens.json
 
 # Owner-maintained research snapshots; never stage or ship these trees.
 /AI_REFERENCES/
+/AI_REFFERENCES/

@@ -48,9 +48,9 @@ try {
     }
     $cache = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages'
     $policy = Get-PackagePolicy $repo
-    $label = 'KYNOVELT-v2.0.1-win-x64'
+    $label = 'KYNOVELT-v2.7.0-win-x64'
     $destination = Get-PackageDestination $repo $label
-    $libraries = @{'KYNOVELT.Desktop/2.0.1' = @{type='project'}; 'Microsoft.CodeAnalysis.Common/5.9.0' = @{type='package'}; 'Microsoft.CodeAnalysis.CSharp/5.9.0' = @{type='package'}; 'AngleSharp/1.11.1' = @{type='package'}}
+    $libraries = @{'KYNOVELT.Desktop/2.7.0' = @{type='project'}; 'Microsoft.CodeAnalysis.Common/5.9.0' = @{type='package'}; 'Microsoft.CodeAnalysis.CSharp/5.9.0' = @{type='package'}; 'AngleSharp/1.11.1' = @{type='package'}}
     $target = @{}; foreach ($id in $libraries.Keys) { $target.Add($id, @{runtime=@{'fixture.dll'=@{}}}) }
     $rid = '.NETCoreApp,Version=v10.0/win-x64'
     $depsText = @{runtimeTarget=@{name=$rid}; targets=@{$rid=$target}; libraries=$libraries} | ConvertTo-Json -Depth 8 -Compress

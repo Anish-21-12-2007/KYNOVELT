@@ -6,12 +6,12 @@ namespace ProcessFixture;
 
 internal static class DesktopObjectiveWindow
 {
-    internal static int Run(bool browser)
+    internal static int Run(bool browser, bool checkbox = false)
     {
         var panel = new StackPanel { Margin = new Thickness(60) };
         var window = new Window
         {
-            Title = browser ? "Chrome profile picker fixture" : "Visual Studio Code fixture",
+            Title = checkbox ? "KYNOVELT scratch checkbox fixture" : browser ? "Chrome profile picker fixture" : "Visual Studio Code fixture",
             WindowState = browser ? WindowState.Maximized : WindowState.Normal,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Width = 590,
@@ -19,7 +19,11 @@ internal static class DesktopObjectiveWindow
             Background = Brushes.WhiteSmoke,
             Content = panel
         };
-        if (browser)
+        if (checkbox)
+        {
+            panel.Children.Add(new CheckBox { Content = "Show sample details", HorizontalAlignment = HorizontalAlignment.Left });
+        }
+        else if (browser)
         {
             AddButton("Perplexity profile", () =>
             {

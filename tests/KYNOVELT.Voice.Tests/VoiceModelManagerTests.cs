@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using KYNOVELT.Core;
 using KYNOVELT.Voice;
@@ -216,6 +217,45 @@ public sealed class VoiceModelManagerTests : IDisposable
         Assert.Equal(fakeOnnx.Length, status.TotalBytes);
         Assert.True(File.Exists(Path.Combine(tempDir, "silero_vad.onnx")));
         Assert.Contains(stages, s => s.Stage == "Completed" && s.Fraction == 1.0);
+    }
+
+    [Fact]
+    public async Task InterruptedDownloadResumesAtTheLastByteAndVerifiesTheWholeArtifact()
+    {
+        byte[] artifact = [1, 2, 3, 4, 5, 6];
+        using var handler = new ResumableModelHandler(artifact);
+        using var http = new HttpClient(handler);
+        using var manager = new VoiceModelManager(tempDir, http);
+        var installed = await manager.DownloadModelAsync(VoiceModelManager.SileroVadModelId,
+            Convert.ToHexStringLower(SHA256.HashData(artifact)));
+        Assert.True(installed.IsInstalled);
+        Assert.Equal(2, handler.Requests);
+        Assert.Equal(artifact, await File.ReadAllBytesAsync(Path.Combine(tempDir, "silero_vad.onnx")));
+        Assert.Single(Directory.GetFiles(tempDir));
+    }
+
+    private sealed class ResumableModelHandler(byte[] artifact) : HttpMessageHandler
+    {
+        private readonly EntityTagHeaderValue tag = new("\"fixture-v1\"");
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            if (Requests == 1)
+            {
+                var initial = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(artifact[..3]) };
+                initial.Content.Headers.ContentLength = artifact.Length;
+                initial.Headers.ETag = tag;
+                return Task.FromResult(initial);
+            }
+            Assert.Equal(3, Assert.Single(request.Headers.Range!.Ranges).From);
+            Assert.Equal(tag, request.Headers.IfRange?.EntityTag);
+            var resumed = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(artifact[3..]) };
+            resumed.Content.Headers.ContentRange = new ContentRangeHeaderValue(3, artifact.Length - 1, artifact.Length);
+            resumed.Headers.ETag = tag;
+            return Task.FromResult(resumed);
+        }
     }
 
     [Fact]

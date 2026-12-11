@@ -173,6 +173,7 @@ public partial class WorkspaceTests
             vm.ComputerUseEnabled = true;
             Assert.True(vm.GrantWorkspace(root.FullName, true));
             Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
+            vm.Work.Execute(null);
             vm.Input = "Check sample.txt and whether it renders.";
             var running = vm.SubmitComposerAsync();
             await WaitForReview(vm);
@@ -214,7 +215,8 @@ public partial class WorkspaceTests
             vm.BarInput = "What did we verify?";
             await vm.SubmitBarAsync();
             Assert.Equal("Create a marker.", histories[^1][0].Text);
-            Assert.Equal("PartiallyCompleted. Actions independently verified: 1 of 1.", histories[^1][1].Text);
+            Assert.Equal("See the activity timeline for what happened.", histories[^1][1].Text);
+            Assert.DoesNotContain("private-file.txt", histories[^1][1].Text);
             Assert.Equal(2, histories[^1].Length);
             Assert.Equal("Acknowledged.", vm.BarLastReply);
             vm.NewThread();

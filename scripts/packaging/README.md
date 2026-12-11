@@ -7,9 +7,9 @@ Check `Get-ExecutionPolicy -List` and `Get-ExecutionPolicy` first. If the host d
     .\scripts\Package-Kynovelt.ps1
     .\scripts\packaging\Test-Packaging.ps1
 
-**Only after the owner's explicit final-build signal:** run the entry script with `-FinalBuild`. The default pair is `dist/KYNOVELT-v2.0.1-win-x64.zip` and its extracted sibling `dist/KYNOVELT-v2.0.1-win-x64/`. The EXE and WebHud are at the ZIP root. Both outputs must be absent. To use another reviewed label, pass e.g. `-OutputDir KYNOVELT-v2.0.1-win-x64-rc.2`. Only a leaf, dist-relative path, or exact absolute path to the same direct child is accepted. Never remove or repurpose an old release.
+**Only after the owner's explicit final-build signal:** run the entry script with `-FinalBuild`. The default pair is `dist/KYNOVELT-v2.7.0-win-x64.zip` and its extracted sibling `dist/KYNOVELT-v2.7.0-win-x64/`. The EXE and WebHud are at the ZIP root. Both outputs must be absent. To use another reviewed label, pass e.g. `-OutputDir KYNOVELT-v2.7.0-win-x64-rc.2`. Only a leaf, dist-relative path, or exact absolute path to the same direct child is accepted. Never remove or repurpose an old release.
 
-After sealing, run `.\scripts\Package-Kynovelt.ps1 -VerifyOnly` against the matching source and both siblings. Compare its SHA-256 and the build result with `Get-FileHash .\dist\KYNOVELT-v2.0.1-win-x64.zip -Algorithm SHA256`. Retain the **original ZIP**, not a re-compression of the extracted folder. The writer records file timestamps: repeating the build and content checks does not guarantee byte-identical independent ZIPs. The [v2.0.0 verification](VERIFICATION-v2.0.0.md) and its digest apply only to the earlier sealed artifact.
+After sealing, run `.\scripts\Package-Kynovelt.ps1 -VerifyOnly` against the matching source and both siblings. Compare its SHA-256 and the build result with `Get-FileHash .\dist\KYNOVELT-v2.7.0-win-x64.zip -Algorithm SHA256`. Retain the **original ZIP**, not a re-compression of the extracted folder. The writer records file timestamps: repeating the build and content checks does not guarantee byte-identical independent ZIPs. The [v2.0.0 verification](VERIFICATION-v2.0.0.md) and its digest apply only to the earlier sealed artifact.
 
 ## Manual GitHub-hosted alternative
 
@@ -19,7 +19,7 @@ The [Windows package verification workflow](../../.github/workflows/windows-pack
 | --- | --- |
 | `policy-only` (default) | Prime the disposable runner's cache, run the plan and synthetic package-policy tests. No real publish or upload. |
 | `build-and-verify` | Also authorize the final offline desktop publish, verify the ZIP and extracted sibling, and report the ZIP size, entry count and SHA-256. The runner discards the files. |
-| `build-verify-and-upload` | Also authorize transfer to GitHub Actions for **one day**. The artifact `KYNOVELT-v2.0.1-win-x64-<run_id>-<run_attempt>` contains exactly `KYNOVELT-v2.0.1-win-x64.zip` and `KYNOVELT-v2.0.1-win-x64.zip.sha256` at its root. Compare the inner ZIP with the run's digest, not the Actions wrapper's digest. |
+| `build-verify-and-upload` | Also authorize transfer to GitHub Actions for **one day**. The artifact `KYNOVELT-v2.7.0-win-x64-<run_id>-<run_attempt>` contains exactly `KYNOVELT-v2.7.0-win-x64.zip` and `KYNOVELT-v2.7.0-win-x64.zip.sha256` at its root. Compare the inner ZIP with the run's digest, not the Actions wrapper's digest. |
 
 The online restore uses only `https://api.nuget.org/v3/index.json` to prime the standard cache for `Release/win-x64` packaging. The packaging transaction itself still publishes offline. No provider keys, desktop launch, full regression, signing or release publication are involved. A policy-only run is the first gate, not evidence of a sealed distribution.
 

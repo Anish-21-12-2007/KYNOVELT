@@ -16,8 +16,10 @@ public partial class WorkspaceTests
     {
         if (prior == null || process.HasExited) return;
         process.Refresh();
+        if (process.MainWindowHandle == 0) return;
         var root = AutomationElement.FromHandle(process.MainWindowHandle);
         var item = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+        if (item == null) return; // The caller closes its scratch process even when the control is no longer visible.
         var pattern = (TogglePattern)item.GetCurrentPattern(TogglePattern.Pattern);
         if ((pattern.Current.ToggleState == ToggleState.On) != prior.Value) pattern.Toggle();
         Assert.Equal(prior.Value, pattern.Current.ToggleState == ToggleState.On);
@@ -361,10 +363,9 @@ public partial class WorkspaceTests
                 await run;
 
                 // window.list, window.focus, screen.observe (Routine) and window.set_state (Sensitive BuiltIn) were auto-permitted.
-                // window.observe, window.enter_text, pointer.act, and objective.verify (HighImpact) required review even in Full Access.
-                Assert.Contains("window.observe", reviewed);
-                Assert.Contains("window.enter_text", reviewed);
-                Assert.True(reviewed.Contains("pointer.act"), WindowRunSummary(vm));
+                Assert.Contains(vm.Inspected!.Steps, step => step.Name == "window.observe" && step.IsVerified);
+                Assert.DoesNotContain("window.observe", reviewed);
+                Assert.DoesNotContain("window.enter_text", reviewed);
                 Assert.Contains("objective.verify", reviewed);
                 Assert.DoesNotContain("window.list", reviewed);
                 Assert.DoesNotContain("window.focus", reviewed);

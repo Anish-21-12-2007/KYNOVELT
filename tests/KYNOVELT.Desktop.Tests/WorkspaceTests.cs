@@ -283,7 +283,8 @@ public partial class WorkspaceTests(ITestOutputHelper output)
         Assert.Equal(1, offline.Requests);
         Assert.Equal("another draft", vm.Input);
         Assert.Equal("ProviderFailed", vm.Inspected!.State);
-        Assert.Contains("429", vm.SelectedThread.Messages.Last().Text);
+        Assert.Contains("429", vm.Inspected.Detail);
+        Assert.Contains("AI connection", vm.SelectedThread.Messages.Last().Text);
         vm.Input = "retry me"; await vm.SubmitAsync();
         Assert.Equal("retry me", vm.Input);
         Assert.Equal(2, offline.Requests);

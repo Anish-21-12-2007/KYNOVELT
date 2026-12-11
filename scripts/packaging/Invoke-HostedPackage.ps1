@@ -33,12 +33,12 @@ try {
     if ($Operation -cin 'build-and-verify','build-verify-and-upload') {
         $built = .\scripts\Package-Kynovelt.ps1 -FinalBuild
         $verified = .\scripts\Package-Kynovelt.ps1 -VerifyOnly
-        $archive = Get-Item -LiteralPath 'dist/KYNOVELT-v2.0.1-win-x64.zip'
+        $archive = Get-Item -LiteralPath 'dist/KYNOVELT-v2.7.0-win-x64.zip'
         $digest = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash
         if ($built.SHA256 -cne $digest -or $verified.SHA256 -cne $digest -or $built.Entries -ne $verified.Entries) { throw 'Package read-back mismatch.' }
         $bundle = Join-Path $archive.DirectoryName $archive.BaseName
         $image = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $bundle 'KYNOVELT.Desktop.exe'))
-        if ($image.ProductVersion -cne '2.0.1' -or $image.FileVersion -cne '2.0.1.0') { throw 'Packaged EXE version mismatch.' }
+        if ($image.ProductVersion -cne '2.7.0' -or $image.FileVersion -cne '2.7.0.0') { throw 'Packaged EXE version mismatch.' }
         $config = Get-Content -Raw -LiteralPath (Join-Path $bundle 'KYNOVELT.Desktop.runtimeconfig.json') | ConvertFrom-Json
         foreach ($framework in $config.runtimeOptions.includedFrameworks) {
             if ($framework.version -cne '10.0.15') { throw 'Packaged runtime version mismatch.' }

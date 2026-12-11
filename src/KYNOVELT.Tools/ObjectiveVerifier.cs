@@ -111,6 +111,7 @@ public sealed partial class FilesystemTool
         private readonly HashSet<string> baselineDirectories;
         private readonly bool baselineComplete;
         private string? acceptedChecks;
+        private readonly bool allowRoutineFullAccess;
         private sealed record Check(string Kind, string Path, string? Expected, string? Source, string? ControlLabel, string? Pointer);
 
         public ObjectiveVerifier(AuthorizedWorkspace workspace, string objective, Func<string, bool> containsSecret,
@@ -120,7 +121,7 @@ public sealed partial class FilesystemTool
             this.objective = objective ?? "";
             this.containsSecret = containsSecret ?? (_ => false);
             this.controls = controls;
-            Risk = allowRoutineFullAccess ? Risk.Sensitive : Risk.HighImpact;
+            this.allowRoutineFullAccess = allowRoutineFullAccess;
             (baselineFiles, baselineDirectories, baselineComplete) = CaptureBaseline(workspace);
 
             Schema = controls == null ? Definition : Definition with
@@ -143,7 +144,7 @@ public sealed partial class FilesystemTool
             FeedbackBytes: 2048, AllowRepeatedExecution: true);
 
         public ToolSchema Schema { get; }
-        public Risk Risk { get; }
+        public Risk Risk { get; private set; } = Risk.HighImpact;
 
         public ActionDetails Validate(string arguments)
         {
@@ -187,6 +188,7 @@ public sealed partial class FilesystemTool
             string payload = JsonSerializer.Serialize(checks);
             if (acceptedChecks != null && acceptedChecks != payload)
                 throw new RejectedRequest("The reviewed requirements are fixed for this objective.");
+            Risk = allowRoutineFullAccess && !checks.Any(check => check.Kind == "unsupported") ? Risk.Sensitive : Risk.HighImpact;
             string preview = $"Original request\n{objective}\n\nWorkspace\n{workspace.Root}\n\n" +
                 "Approve only if these checks cover the entire requested outcome and constraints. " +
                 "Their pass/fail results will return to the selected model.\n" +

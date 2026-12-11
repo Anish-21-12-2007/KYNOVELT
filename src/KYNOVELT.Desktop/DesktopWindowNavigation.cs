@@ -114,7 +114,8 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                 return null;
             TimeSpan remaining = timeout - watch.Elapsed;
             if (remaining <= TimeSpan.Zero) return null;
-            token.WaitHandle.WaitOne(remaining < TimeSpan.FromMilliseconds(150) ? remaining : TimeSpan.FromMilliseconds(150));
+            var poll = TimeSpan.FromMilliseconds(75);
+            token.WaitHandle.WaitOne(remaining < poll ? remaining : poll);
         }
     }
 
@@ -320,7 +321,8 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
 
                 var current = windows.FirstOrDefault(w => SameInstance(candidate!, w)) ??
                     throw new RejectedRequest("The reviewed window changed or closed. List windows again.");
-                if (!string.Equals(current.Title, candidate!.Title, StringComparison.Ordinal))
+                if (!owner.SafeWindow(current) || (!active.AllowsRoutineFullAccess || schema != SwitchSchema) &&
+                    !string.Equals(current.Title, candidate!.Title, StringComparison.Ordinal))
                     throw new RejectedRequest("The reviewed window title changed. List windows again.");
                 var target = active.BindTarget(current, owner.CatalogEntries, token);
                 // Authorizing a switch to the reviewed destination does not authorize observing the

@@ -1,2 +1,6 @@
 /AI_REFERENCES export-ignore
 /AI_REFERENCES/** export-ignore
+/AI_REFFERENCES export-ignore
+/AI_REFFERENCES/** export-ignore
+/scripts/packaging/notices/Markdig-BSD-2-Clause.txt -text whitespace=-blank-at-eol,-blank-at-eof
+/scripts/packaging/notices/NAudio-MIT.txt -text whitespace=-blank-at-eol,-blank-at-eof

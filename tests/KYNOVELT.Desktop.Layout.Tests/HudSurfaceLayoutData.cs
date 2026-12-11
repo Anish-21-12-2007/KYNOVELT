@@ -73,6 +73,7 @@ internal sealed class VoiceLayoutData
 {
     public string VoiceModelStatus => "Parakeet TDT English is ready in this offline layout fixture.";
     public string VoiceRecognitionEngine => "Parakeet TDT (English)";
+    public string MicrophoneDiagnosticText => "Sample diagnostic · peak −18 dBFS · Parakeet TDT (English) · Open Microsoft Edge.";
     public string FloatingVoiceState => ShowFloatingVoiceCaption ? "speaking" : "listening";
     public bool ShowFloatingVoiceCaption { get; set; }
     public string FloatingVoiceCaption => "Opening Microsoft Edge.";

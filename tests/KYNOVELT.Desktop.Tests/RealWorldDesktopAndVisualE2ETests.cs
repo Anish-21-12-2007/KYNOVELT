@@ -437,7 +437,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     voiceWin.UpdateLayout();
                     await Task.Delay(150);
                     var voiceRoot = (FrameworkElement)voiceWin.Content;
-                    Assert.InRange(voiceRoot.ActualWidth, 270, 274);
+                    Assert.InRange(voiceRoot.ActualWidth, 278, 282);
                     Assert.InRange(voiceRoot.ActualHeight, 99, 126);
                     string voicePath = SaveWpfCapture(voiceRoot, captureDir, "voice-mode-hud.png");
                     Console.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");

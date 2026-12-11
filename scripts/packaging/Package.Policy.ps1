@@ -131,10 +131,10 @@ function Get-PackageTree([string]$Root, $Allowed) {
             $name = $prefix + $item.Name
             if ($item.Attributes -band [IO.FileAttributes]'ReparsePoint, Hidden, System') { throw 'Unapproved filesystem attributes in package tree.' }
             if ($item -is [IO.DirectoryInfo]) {
-                if (!$directories.Contains($name)) { throw 'An unlisted directory is not distributable.' }
+                if (!$directories.Contains($name)) { throw "An unlisted directory is not distributable: $name" }
                 $pending.Push("$name/")
             } else {
-                if (!$Allowed.ContainsKey($name)) { throw 'An unlisted file is not distributable.' }
+                if (!$Allowed.ContainsKey($name)) { throw "An unlisted file is not distributable: $name" }
                 $found.Add($name, $item)
             }
         }

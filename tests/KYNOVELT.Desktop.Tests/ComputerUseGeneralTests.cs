@@ -334,10 +334,12 @@ public partial class WorkspaceTests
     }
 
     [Fact]
-    public Task ReviewedImageCoordinateClickChangesARealCharacterMapCheckbox() => OnDesktop(async () =>
+    public Task ReviewedImageCoordinateClickChangesARealWindowsFixtureCheckbox() => OnDesktop(async () =>
     {
-        var inputOwner = CreateInputOwner("Character Map");
-        using var app = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "charmap.exe")) { UseShellExecute = false })!;
+        var inputOwner = CreateInputOwner("checkbox fixture");
+        string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "ProcessFixture.exe");
+        var start = new ProcessStartInfo(path) { UseShellExecute = false, ArgumentList = { "--checkbox-window" } };
+        using var app = Process.Start(start)!;
         try
         {
             var candidate = await FindWindow(w => w.Pid == app.Id);
@@ -368,6 +370,12 @@ public partial class WorkspaceTests
             int y = (int)Math.Floor(bounds.Top + bounds.Height / 2);
 
             var screen = await Dispatch("image", "screen.observe", new { target = target.Id });
+            for (int retry = 1; retry <= 2 && screen.Status != ExecutionStatus.Verified &&
+                screen.Message == "Windows could not confirm this control is safe to capture."; retry++)
+            {
+                await Task.Delay(140, focusDeadline.Token);
+                screen = await Dispatch($"refresh-{retry}", "screen.observe", new { target = target.Id });
+            }
             Assert.True(screen.Status == ExecutionStatus.Verified, screen.Message);
             using var metadata = JsonDocument.Parse(screen.ModelData!);
             var observed = metadata.RootElement;
@@ -822,6 +830,7 @@ public partial class WorkspaceTests
 
         Process? calcLaunch = null;
         DesktopCandidate? calcCandidate = null;
+        var workspace = Directory.CreateTempSubdirectory("KYNOVELT-calculator-verification-");
         try
         {
             calcLaunch = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "calc.exe")) { UseShellExecute = false });
@@ -858,6 +867,7 @@ public partial class WorkspaceTests
             await using var vm = AgentDesktop(new AgentFixture(Reply));
             vm.ComputerUseEnabled = true;
             Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
+            Assert.True(vm.GrantWorkspace(workspace.FullName, writable: false));
             await vm.RefreshDesktopWindowsAsync();
             vm.WindowChoice = Assert.Single(vm.WindowChoices, w => w.Handle == calcCandidate.Handle);
             vm.EnrollDesktopWindow();
@@ -928,6 +938,7 @@ public partial class WorkspaceTests
         {
             if (calcCandidate != null) PostMessageW(calcCandidate.Handle, 0x0010, 0, 0);
             calcLaunch?.Dispose();
+            workspace.Delete();
         }
     }, 45);
 

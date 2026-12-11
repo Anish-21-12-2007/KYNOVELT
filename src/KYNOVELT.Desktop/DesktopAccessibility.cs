@@ -23,7 +23,7 @@ internal sealed partial class DesktopTarget
         string cause = (before.Left, before.Top, before.Right, before.Bottom) != (after.Left, after.Top, after.Right, after.Bottom)
             ? "window bounds" : (before.ActivePopupHandle, before.PopupClass, before.PopupTitleHash) != (after.ActivePopupHandle, after.PopupClass, after.PopupTitleHash)
             ? "popup identity" : before.Document != after.Document ? "document title" : "display or client geometry";
-        throw new RejectedRequest($"The {cause} changed during observation. Snapshot discarded. Re-observe.");
+        throw new RejectedRequest($"The {cause} changed during observation. Snapshot discarded. Re-observe.", FailureKind.DesktopFocusChanged);
     }
 
     internal Sample Inspect(Func<string, bool> sensitive, CancellationToken token)
@@ -358,7 +358,16 @@ internal sealed partial class DesktopTarget
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var current = Inspect(sensitive, token);
+            Sample current;
+            try { current = Inspect(sensitive, token); }
+            catch (RejectedRequest error) when (error.Failure == FailureKind.DesktopFocusChanged && watch.ElapsedMilliseconds < 650)
+            {
+                // UIA may read across a title or popup transition after a successful invoke.
+                // Retry observation only. The original operation has already been submitted.
+                previous = null;
+                if (token.WaitHandle.WaitOne(60)) token.ThrowIfCancellationRequested();
+                continue;
+            }
             if (watch.ElapsedMilliseconds >= 650 ||
                 (previous != null && previous.Geometry == current.Geometry && previous.Nodes.SequenceEqual(current.Nodes)))
                 return current;

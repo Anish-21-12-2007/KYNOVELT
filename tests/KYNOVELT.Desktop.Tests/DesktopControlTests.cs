@@ -386,13 +386,16 @@ public partial class WorkspaceTests
             Assert.Equal(RequirementState.Verified, evidence.Requirements[1].State);
             Assert.Equal(RequirementState.Failed, evidence.Requirements[2].State);
 
-            // window.invoke on an enabled Button (Search / Select / Copy) refreshes observation.
-            var invokeButton = finalControls.First(c =>
+            // Invoke the named in-app control. The raw tree also contains caption buttons.
+            string[] actionNames = ["Select", "Copy", "Search"];
+            var invokeButton = finalControls.FirstOrDefault(c =>
                 c.GetProperty("pattern").GetString() == "invoke" &&
                 c.GetProperty("role").GetString() == "Button" &&
                 c.GetProperty("enabled").GetBoolean() &&
-                !string.Equals(c.GetProperty("label").GetString(), "Help", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(c.GetProperty("label").GetString(), "Close", StringComparison.OrdinalIgnoreCase));
+                actionNames.Contains(c.GetProperty("label").GetString(), StringComparer.OrdinalIgnoreCase));
+            Assert.True(invokeButton.ValueKind == JsonValueKind.Object,
+                "Named Character Map actions: " + string.Join(", ", finalControls.Where(c => c.GetProperty("role").GetString() == "Button")
+                    .Select(c => c.GetProperty("label").GetString())));
             string buttonToken = invokeButton.GetProperty("element").GetString()!;
             var invokeRes = await task.DispatchAsync(new ToolRequest("invoke-1", "window.invoke",
                 JsonSerializer.Serialize(new { element = buttonToken })), default);

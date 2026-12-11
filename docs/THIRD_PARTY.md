@@ -7,11 +7,13 @@ KYNOVELT is distributed here as source. Restore obtains the NuGet packages liste
 | [Microsoft.IdentityModel.JsonWebTokens 8.23.0](https://www.nuget.org/packages/Microsoft.IdentityModel.JsonWebTokens/8.23.0) | Token validation and processing | MIT |
 | [System.Security.Cryptography.ProtectedData 10.0.0](https://www.nuget.org/packages/System.Security.Cryptography.ProtectedData/10.0.0) | Current-user Windows DPAPI | MIT |
 | [AvalonEdit 6.3.1.120](https://www.nuget.org/packages/AvalonEdit/6.3.1.120) | Native WPF source editor, syntax highlighting and search panel | MIT, AvalonEdit Contributors |
+| [Markdig 1.6.0](https://www.nuget.org/packages/Markdig/1.6.0) | Render assistant Markdown in native WPF | BSD 2-Clause |
+| [NAudio.Core and NAudio.Wasapi 2.2.1](https://github.com/naudio/NAudio/releases/tag/v2.2.1) | Windows microphone capture | MIT |
 | [AngleSharp 1.11.1](https://www.nuget.org/packages/AngleSharp/1.11.1) | Parse saved HTML before preparing the bounded local preview | MIT |
 | [Microsoft.CodeAnalysis.CSharp 5.9.0](https://www.nuget.org/packages/Microsoft.CodeAnalysis.CSharp/5.9.0) and Microsoft.CodeAnalysis.Common | Parse bounded C# source locally; no emit, execution, analyzers, project evaluation or reference resolution | MIT |
 | [Microsoft.Web.WebView2 1.0.4370.26](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) | Embedded Windows renderer for the saved page preview | Microsoft license in package `LICENSE.txt`, with third-party notices in `NOTICE.txt` |
 | [System.Speech 10.0.15](https://www.nuget.org/packages/System.Speech/10.0.15) | Optional Windows SAPI voice controls | MIT |
-| [org.k2fsa.sherpa.onnx 2.0.3](https://www.nuget.org/packages/org.k2fsa.sherpa.onnx/2.0.3) | Optional local voice runtime | Apache-2.0 |
+| [org.k2fsa.sherpa.onnx 1.13.8](https://www.nuget.org/packages/org.k2fsa.sherpa.onnx/1.13.8) | Optional local voice runtime | Apache-2.0 |
 | [Microsoft.NET.Test.Sdk 17.14.1](https://www.nuget.org/packages/Microsoft.NET.Test.Sdk/17.14.1) | Automated test execution | MIT |
 | [xUnit.net 2.9.3](https://www.nuget.org/packages/xunit/2.9.3) and [xUnit runner 3.1.5](https://www.nuget.org/packages/xunit.runner.visualstudio/3.1.5) | Test framework and runner | Apache-2.0. The transitive [xunit.abstractions 2.0.3 package](https://www.nuget.org/packages/xunit.abstractions/2.0.3) lists a separate legacy license reference. |
 

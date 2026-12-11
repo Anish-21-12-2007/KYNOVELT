@@ -1650,9 +1650,30 @@ internal sealed partial class WorkspaceViewModel
             string[] models = upgradeEnglish ? [VoiceModelManager.WhisperSmallEnglishModelId]
                 : multilingualOnly ? [VoiceModelManager.SenseVoiceModelId]
                 : [asrModel, VoiceModelManager.SileroVadModelId, VoiceModelManager.KokoroModelId];
+            string? englishDownload = null;
             foreach (string modelId in models)
+            {
+                if (modelId == VoiceModelManager.WhisperSmallEnglishModelId)
+                {
+                    try
+                    {
+                        if (!voiceModelManager.GetStatus(modelId).IsInstalled)
+                            await voiceModelManager.DownloadModelAsync(modelId, progress);
+                        englishDownload = nameof(EnglishSpeechModel.WhisperSmallEnglish);
+                    }
+                    catch (Exception ex) when (!closing &&
+                        ex is System.Net.Http.HttpRequestException or IOException or InvalidDataException or TimeoutException)
+                    {
+                        VoiceModelStatus = "Whisper Small EN could not be installed. Trying Parakeet TDT.";
+                        if (!voiceModelManager.GetStatus(VoiceModelManager.ParakeetModelId).IsInstalled)
+                            await voiceModelManager.DownloadModelAsync(VoiceModelManager.ParakeetModelId, progress);
+                        englishDownload = nameof(EnglishSpeechModel.Parakeet);
+                    }
+                    continue;
+                }
                 if (!voiceModelManager.GetStatus(modelId).IsInstalled)
                     await voiceModelManager.DownloadModelAsync(modelId, progress);
+            }
             if (closing) return;
             bool resume = voiceListening;
             bool wasAuthorized = VoiceConversationEnabled;
@@ -1661,9 +1682,10 @@ internal sealed partial class WorkspaceViewModel
             ProviderConfiguration? previousConfiguration = previousProfile?.Config;
             ThreadItem previousThread = thread;
             await StopVoiceCaptureAsync(clearDraft: false);
-            if (upgradeEnglish)
+            if (englishDownload != null && behavior.RecognitionLanguage == "en" &&
+                (upgradeEnglish || englishDownload == nameof(EnglishSpeechModel.Parakeet)))
             {
-                behavior = behavior with { RecognitionLanguage = "en", EnglishVoiceModel = nameof(EnglishSpeechModel.WhisperSmallEnglish) };
+                behavior = behavior with { EnglishVoiceModel = englishDownload };
                 Changed(nameof(EnglishVoiceModelIndex));
                 Changed(nameof(VoiceRecognitionLanguageIndex));
                 if (hudInitialized) WriteLocal(Snapshot());

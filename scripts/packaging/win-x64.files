@@ -16,6 +16,9 @@ KYNOVELT.Security.dll
 KYNOVELT.Storage.dll
 KYNOVELT.Tools.dll
 KYNOVELT.Voice.dll
+Markdig.dll
+NAudio.Core.dll
+NAudio.Wasapi.dll
 Microsoft.Bcl.Cryptography.dll
 Microsoft.Extensions.DependencyInjection.Abstractions.dll
 Microsoft.Extensions.Logging.Abstractions.dll

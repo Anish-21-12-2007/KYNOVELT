@@ -2,23 +2,6 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              IsHitTestVisible="False">
-    <UserControl.Resources>
-        <Storyboard x:Key="OrbitDrift" RepeatBehavior="Forever">
-            <DoubleAnimation Storyboard.TargetName="OuterRotation" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:18" />
-            <DoubleAnimation Storyboard.TargetName="InnerRotation" Storyboard.TargetProperty="Angle" From="360" To="0" Duration="0:0:18" />
-        </Storyboard>
-        <Storyboard x:Key="OrbitActive" RepeatBehavior="Forever">
-            <DoubleAnimation Storyboard.TargetName="OuterRotation" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:3.2" />
-            <DoubleAnimation Storyboard.TargetName="InnerRotation" Storyboard.TargetProperty="Angle" From="360" To="0" Duration="0:0:3.2" />
-        </Storyboard>
-        <Storyboard x:Key="OrbitSpeaking" RepeatBehavior="Forever">
-            <DoubleAnimation Storyboard.TargetName="OuterRotation" Storyboard.TargetProperty="Angle" From="0" To="360" Duration="0:0:7" />
-            <DoubleAnimation Storyboard.TargetName="InnerRotation" Storyboard.TargetProperty="Angle" From="360" To="0" Duration="0:0:7" />
-            <DoubleAnimation Storyboard.TargetName="SpeechCorona" Storyboard.TargetProperty="Opacity" From="0.17" To="0.62"
-                             Duration="0:0:0.7" AutoReverse="True" RepeatBehavior="Forever" />
-        </Storyboard>
-    </UserControl.Resources>
-
     <Viewbox Stretch="Uniform">
         <Grid x:Name="CoreLayers" Width="96" Height="96">
             <Ellipse x:Name="Halo" Margin="0" SnapsToDevicePixels="False">

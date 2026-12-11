@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7.0
+
+- Added masked monitor vision, direct window switching, and verified graceful close for eligible desktop apps.
+- Added resumable English voice downloads, Parakeet fallback, and an audio-reactive WPF voice core.
+- Updated the Windows x64 package inventory and refreshed the README with isolated WPF screenshots.
+
+[Release notes](docs/RELEASE_NOTES_v2.7.0.md)
+
 ## v2.0.1 — 9 December 2026 (Windows x64 prerelease)
 
 - Debug and Release built without warnings or errors. All 892 distinct tests passed across the default desktop and the separately authorized Administrator check. See the [verification record](docs/VERIFICATION_v2.0.1.md).

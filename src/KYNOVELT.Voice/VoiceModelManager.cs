@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
 namespace KYNOVELT.Voice;
@@ -507,48 +508,28 @@ public sealed class VoiceModelManager : IDisposable
         string tempPath = destinationPath + $".{Guid.NewGuid():N}.tmp";
         try
         {
-            progress?.Report(new VoiceModelDownloadProgress(modelId, 0, null, null, "Downloading"));
-            using HttpResponseMessage response = await httpClient
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellation)
-                .ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-
-            long? totalBytes = response.Content.Headers.ContentLength;
-            long received = 0;
-            long lastReported = 0;
-            using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-
-            await using Stream networkStream = await response.Content.ReadAsStreamAsync(cancellation).ConfigureAwait(false);
-            await using (var fileStream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            using var download = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            download.CancelAfter(TimeSpan.FromMinutes(15));
+            EntityTagHeaderValue? validator = null;
+            for (int attempt = 0; ; attempt++)
             {
-                var buffer = new byte[81920];
-                int read;
-                while ((read = await networkStream.ReadAsync(buffer, cancellation).ConfigureAwait(false)) > 0)
+                try
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellation).ConfigureAwait(false);
-                    sha256.AppendData(buffer, 0, read);
-                    received += read;
-                    if (received - lastReported >= 256 * 1024 || received == totalBytes)
-                    {
-                        double? fraction = totalBytes is > 0 ? (double)received / totalBytes.Value : null;
-                        progress?.Report(new VoiceModelDownloadProgress(modelId, received, totalBytes, fraction, "Downloading"));
-                        lastReported = received;
-                    }
+                    await DownloadAttemptAsync().ConfigureAwait(false);
+                    break;
                 }
-            }
-
-            if (received <= 0)
-                throw new InvalidDataException($"Downloaded artifact for '{modelId}' is empty (0 bytes).");
-
-            if (totalBytes is > 0 && received != totalBytes.Value)
-            {
-                throw new InvalidDataException(
-                    $"Downloaded artifact for '{modelId}' is incomplete: received {received} bytes, expected {totalBytes.Value} bytes.");
+                catch (Exception error) when (attempt < 2 && !download.IsCancellationRequested && Retryable(error))
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(350 * (attempt + 1)), download.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+                { throw new TimeoutException($"The download for '{modelId}' timed out."); }
             }
 
             if (!string.IsNullOrWhiteSpace(expectedSha256))
             {
-                string actualHash = Convert.ToHexStringLower(sha256.GetHashAndReset());
+                await using var file = File.OpenRead(tempPath);
+                string actualHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, cancellation).ConfigureAwait(false));
                 string normalizedExpected = expectedSha256.Trim().ToLowerInvariant();
                 if (!string.Equals(actualHash, normalizedExpected, StringComparison.Ordinal))
                 {
@@ -559,12 +540,69 @@ public sealed class VoiceModelManager : IDisposable
 
             cancellation.ThrowIfCancellationRequested();
             File.Move(tempPath, destinationPath, overwrite: true);
+
+            async Task DownloadAttemptAsync()
+            {
+                long offset = validator != null && File.Exists(tempPath) ? new FileInfo(tempPath).Length : 0;
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                if (offset > 0)
+                {
+                    request.Headers.Range = new RangeHeaderValue(offset, null);
+                    request.Headers.IfRange = new RangeConditionHeaderValue(validator!);
+                }
+                using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(download.Token);
+                readDeadline.CancelAfter(TimeSpan.FromSeconds(45));
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                    readDeadline.Token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                var range = response.Content.Headers.ContentRange;
+                bool partial = response.StatusCode == System.Net.HttpStatusCode.PartialContent;
+                if (partial && (offset == 0 || range?.From != offset || range?.Length is not long length ||
+                    range?.To != length - 1 || response.Headers.ETag != validator))
+                {
+                    validator = null;
+                    throw new IOException("The server returned a different or incomplete byte range.");
+                }
+                if (!partial) offset = 0;
+                validator = response.Headers.ETag is { IsWeak: false } tag ? tag : null;
+                long? total = partial ? range!.Length : response.Content.Headers.ContentLength;
+                const long maxBytes = 2L * 1024 * 1024 * 1024;
+                if (total > maxBytes) throw new InvalidDataException("The voice model download exceeds the size limit.");
+                progress?.Report(new(modelId, offset, total, null, partial ? "Resuming" : "Downloading"));
+                await using var network = await response.Content.ReadAsStreamAsync(readDeadline.Token).ConfigureAwait(false);
+                await using var file = new FileStream(tempPath, partial ? FileMode.Append : FileMode.Create, FileAccess.Write,
+                    FileShare.None, 81920, useAsync: true);
+                long received = offset, lastReported = offset;
+                var buffer = new byte[81920];
+                while (true)
+                {
+                    readDeadline.CancelAfter(TimeSpan.FromSeconds(45));
+                    int read = await network.ReadAsync(buffer, readDeadline.Token).ConfigureAwait(false);
+                    if (read == 0) break;
+                    received += read;
+                    if (received > maxBytes || received > total) throw new InvalidDataException("The voice model exceeded its declared size.");
+                    await file.WriteAsync(buffer.AsMemory(0, read), download.Token).ConfigureAwait(false);
+                    if (received - lastReported < 256 * 1024 && received != total) continue;
+                    progress?.Report(new(modelId, received, total, total > 0 ? (double)received / total : null, "Downloading"));
+                    lastReported = received;
+                }
+                if (received == 0) throw new InvalidDataException($"Downloaded artifact for '{modelId}' is empty (0 bytes).");
+                if (total.HasValue && received != total)
+                    throw new IOException($"The download for '{modelId}' ended before all bytes arrived.");
+            }
         }
         finally
         {
             TryDeleteFile(tempPath);
         }
     }
+
+    private static bool Retryable(Exception error) => error switch
+    {
+        HttpRequestException http => http.StatusCode == null || (int)http.StatusCode is 408 or 429 or >= 500,
+        OperationCanceledException or IOException => true,
+        _ => false
+    };
 
     private async Task DownloadAndExtractTarBz2Async(
         string modelId,

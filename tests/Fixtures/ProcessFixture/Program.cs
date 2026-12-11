@@ -49,6 +49,7 @@ internal static class Program
             "--codex-rpc" => CodexRpcFixture.Run(args.Skip(1).FirstOrDefault()),
             "--window" => RunWindow(args),
             "--gesture-window" => GestureWindow.Run(args),
+            "--checkbox-window" => DesktopObjectiveWindow.Run(browser: false, checkbox: true),
             _ => UnknownMode(args[0])
         };
     }
