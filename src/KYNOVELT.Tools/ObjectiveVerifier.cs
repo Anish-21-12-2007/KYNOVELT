@@ -11,6 +11,88 @@ public interface IObjectiveControlObserver
     RequirementState Check(string reference, string expected, CancellationToken token);
 }
 
+public interface IDesktopObjectiveObserver
+{
+    string DescribeCheck(string kind, string reference);
+    RequirementState CheckDesktop(string kind, string reference, string? expected, string? observation,
+        Guid task, CancellationToken token);
+}
+
+public sealed class DesktopObjectiveVerifier(string scope, string objective, IDesktopObjectiveObserver observer,
+    Func<string, bool> sensitive) : ITool
+{
+    public static ToolSchema Definition { get; } = new("desktop.verify", "desktop_verify",
+        "Independently check the whole requested desktop outcome. Include every sub-goal in order. " +
+        "Use windowOpen with a target from a launch or focus result, controlState with a fresh window_observe element and expected state (name=, contains=, text=), " +
+        "or titleContains with a target, an expected title substring, and the matching fresh observation from window_observe, screen_observe or the approved monitor frame. " +
+        "Use unsupported for a requirement Windows cannot read back. Never use your own written claim as evidence.",
+        """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["windowOpen","controlState","titleContains","unsupported"]},"reference":{"type":"string"},"expected":{"type":"string"},"observation":{"type":"string"}},"required":["kind","reference"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}""",
+        FeedbackBytes: 2048, AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
+
+    private sealed record Check(string Kind, string Reference, string? Expected, string? Observation, string Label);
+    private ActionDetails? accepted;
+    private Check[] checks = [];
+    public ToolSchema Schema => Definition;
+    public Risk Risk => Risk.HighImpact;
+
+    public ActionDetails Validate(string arguments)
+    {
+        accepted = null;
+        checks = [];
+        if (arguments.Length > 10000 || sensitive(arguments))
+            throw new RejectedRequest("Desktop completion checks exceed their limit or contain protected information.");
+        using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
+        var root = json.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 1 ||
+            !root.TryGetProperty("checks", out var items) || items.ValueKind != JsonValueKind.Array ||
+            items.GetArrayLength() is < 1 or > 12)
+            throw new RejectedRequest("Provide one to twelve desktop completion checks.");
+
+        var reviewed = new List<Check>();
+        foreach (var item in items.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object ||
+                item.EnumerateObject().Any(p => p.Name is not ("kind" or "reference" or "expected" or "observation") ||
+                    p.Value.ValueKind != JsonValueKind.String || p.Value.GetString() is not { Length: > 0 and <= 240 } value ||
+                    value.Any(char.IsControl) || sensitive(value)))
+                throw new RejectedRequest("Invalid desktop completion check.");
+            string? Get(string field) => item.TryGetProperty(field, out var value) ? value.GetString() : null;
+            string? kind = Get("kind"), reference = Get("reference"), expected = Get("expected"), observation = Get("observation");
+            if (reference is null || kind is not ("windowOpen" or "controlState" or "titleContains" or "unsupported") ||
+                (expected != null) != (kind is "controlState" or "titleContains") ||
+                (observation != null) != (kind == "titleContains") || observation != null && !Guid.TryParse(observation, out _))
+                throw new RejectedRequest("The desktop completion check does not match its schema.");
+            string label = kind == "unsupported" ? reference : observer.DescribeCheck(kind, reference);
+            if (sensitive(label))
+                throw new RejectedRequest("Desktop completion checks cannot reference protected text.");
+            reviewed.Add(new(kind, reference, expected, observation, label));
+        }
+        checks = reviewed.Distinct().ToArray();
+        string preview = $"Original request\n{objective}\n\nApprove only if the checks cover the whole request.\n" +
+            string.Join("\n", checks.Select((check, index) =>
+                $"{index + 1}. {check.Label}" + (check.Expected == null ? "" : $" · {check.Expected}")));
+        return accepted = new(scope, "Desktop completion checks", JsonSerializer.Serialize(checks), preview);
+    }
+
+    public Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context)
+    {
+        if (accepted != details || details.ResourceScope != scope)
+            throw new RejectedRequest("The reviewed desktop checks changed.", FailureKind.ScopeOrPermission);
+        accepted = null;
+        var rows = new List<RequirementResult>(checks.Length);
+        foreach (var check in checks)
+        {
+            context.Cancellation.ThrowIfCancellationRequested();
+            var state = check.Kind == "unsupported" ? RequirementState.Unsupported :
+                observer.CheckDesktop(check.Kind, check.Reference, check.Expected, check.Observation, context.Identity.TaskId, context.Cancellation);
+            rows.Add(new(check.Kind, check.Label, state));
+        }
+        return Task.FromResult(new ToolResult(ExecutionStatus.Verified, "Checked the requested desktop outcome.",
+            new ObjectiveEvidence(details.Target, rows.AsReadOnly()),
+            ModelData: JsonSerializer.Serialize(rows.Select((row, index) => new { index = index + 1, outcome = row.State.ToString() }))));
+    }
+}
+
 public sealed partial class FilesystemTool
 {
     // Shares handle-relative path resolution, content bounds and ZIP parsing with the action tools.

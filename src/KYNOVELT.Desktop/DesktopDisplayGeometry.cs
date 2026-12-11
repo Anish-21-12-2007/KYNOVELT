@@ -34,6 +34,29 @@ internal sealed record DesktopDisplayGeometry(
     private const int VirtualScreenWidth = 78;
     private const int VirtualScreenHeight = 79;
 
+    internal sealed record MonitorGeometry(nint Handle, DesktopPixelBounds Bounds, DesktopPixelBounds VirtualDesktop, int Dpi);
+
+    internal static MonitorGeometry ReadActiveMonitor()
+    {
+        if (!GraphicalWindows.NormalDesktop() || !AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), new nint(-4)))
+            throw new RejectedRequest("A normal interactive Windows desktop is required.", FailureKind.ScopeOrPermission);
+        nint monitor = MonitorFromWindow(GetForegroundWindow(), MonitorDefaultToNearest);
+        if (monitor == 0 && GetCursorPos(out var cursor))
+            monitor = MonitorFromPoint(cursor, MonitorDefaultToNearest);
+        return ReadMonitor(monitor);
+    }
+
+    internal static MonitorGeometry ReadMonitor(nint monitor)
+    {
+        if (!GraphicalWindows.NormalDesktop() || !AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(), new nint(-4)))
+            throw new RejectedRequest("A normal interactive Windows desktop is required.", FailureKind.ScopeOrPermission);
+        int left = GetSystemMetrics(VirtualScreenLeft), top = GetSystemMetrics(VirtualScreenTop);
+        var desktop = new DesktopPixelBounds(left, top, left + GetSystemMetrics(VirtualScreenWidth), top + GetSystemMetrics(VirtualScreenHeight));
+        if (!TryReadMonitor(monitor, out var bounds, out var scale) || !desktop.IsValid || !desktop.Contains(bounds))
+            throw new RejectedRequest("Windows could not confirm the active monitor. Capture again.");
+        return new(monitor, bounds, desktop, (scale ?? 100) * 96 / 100);
+    }
+
     internal static DesktopDisplayGeometry Read(nint surface)
     {
         var origin = new NativePoint();
@@ -153,6 +176,8 @@ internal sealed record DesktopDisplayGeometry(
     [DllImport("user32", ExactSpelling = true)] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32", ExactSpelling = true)] private static extern int GetSystemMetrics(int index);
     [DllImport("user32", ExactSpelling = true)] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32", ExactSpelling = true)] private static extern nint GetForegroundWindow();
+    [DllImport("user32", ExactSpelling = true)] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32", ExactSpelling = true)] private static extern nint MonitorFromPoint(NativePoint point, uint flags);
     [DllImport("user32", ExactSpelling = true)] private static extern bool GetMonitorInfoW(nint monitor, ref NativeMonitorInfo info);
     [DllImport("user32", ExactSpelling = true)] private static extern bool EnumDisplayMonitors(nint dc, ref NativeRect clip, MonitorCallback callback, nint data);

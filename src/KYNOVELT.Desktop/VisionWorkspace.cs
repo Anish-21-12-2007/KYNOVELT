@@ -210,13 +210,16 @@ internal static class VisionImageEncoder
         return decoded;
     }
 
-    private static AgentPng EncodePngScaled(UiPixels pixels, byte[] masked, CancellationToken token)
+    internal static AgentPng EncodeMaskedMonitor(UiPixels pixels, CancellationToken token) =>
+        EncodePngScaled(pixels, pixels.Bgr32, token, 1280);
+
+    private static AgentPng EncodePngScaled(UiPixels pixels, byte[] masked, CancellationToken token, int maxWidth = MaxAgentImageWidth)
     {
         token.ThrowIfCancellationRequested();
         double dpi = Math.Max(96, pixels.Dpi);
         BitmapSource source = BitmapSource.Create(pixels.Width, pixels.Height, dpi, dpi, PixelFormats.Bgr32,
             null, masked, pixels.Width * 4);
-        double scale = Math.Min(1.0, Math.Min((double)MaxAgentImageWidth / pixels.Width, (double)MaxAgentImageHeight / pixels.Height));
+        double scale = Math.Min(1.0, Math.Min((double)maxWidth / pixels.Width, (double)MaxAgentImageHeight / pixels.Height));
 
         for (int attempt = 0; attempt < 8; attempt++)
         {
@@ -224,9 +227,9 @@ internal static class VisionImageEncoder
             BitmapSource candidate = scale < 1.0
                 ? new TransformedBitmap(source, new ScaleTransform(scale, scale))
                 : source;
-            if (candidate.PixelWidth > MaxAgentImageWidth || candidate.PixelHeight > MaxAgentImageHeight)
+            if (candidate.PixelWidth > maxWidth || candidate.PixelHeight > MaxAgentImageHeight)
             {
-                double clampScale = Math.Min((double)MaxAgentImageWidth / Math.Max(1, candidate.PixelWidth),
+                double clampScale = Math.Min((double)maxWidth / Math.Max(1, candidate.PixelWidth),
                     (double)MaxAgentImageHeight / Math.Max(1, candidate.PixelHeight)) * scale;
                 candidate = new TransformedBitmap(source, new ScaleTransform(clampScale, clampScale));
                 scale = clampScale;
@@ -237,7 +240,7 @@ internal static class VisionImageEncoder
             encoder.Save(pngBytes);
             token.ThrowIfCancellationRequested();
             if (pngBytes.Length <= AgentPng.MaxBytes &&
-                candidate.PixelWidth is >= 1 and <= MaxAgentImageWidth &&
+                candidate.PixelWidth >= 1 && candidate.PixelWidth <= maxWidth &&
                 candidate.PixelHeight is >= 1 and <= MaxAgentImageHeight)
             {
                 return new AgentPng(pngBytes.GetBuffer().AsSpan(0, (int)pngBytes.Length));

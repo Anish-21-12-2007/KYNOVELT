@@ -38,6 +38,11 @@ internal sealed class DesktopWindowNavigation(DesktopOperations? desktop, Graphi
     private IReadOnlyList<DesktopCandidate> Discover(CancellationToken token) =>
         DesktopTarget.DiscoverWindows(catalog.Entries, token);
 
+    internal IReadOnlyList<DesktopCandidate> ListCaptureCandidates(CancellationToken token) => Discover(token);
+
+    internal DesktopTarget BindCaptureCandidate(DesktopCandidate candidate, CancellationToken token) =>
+        RequireDesktop().BindTarget(candidate, CatalogEntries, token);
+
     internal static bool MatchesApplication(ApprovedApplicationEntry app, DesktopCandidate candidate)
     {
         if (app.Kind != ApplicationKind.Packaged)

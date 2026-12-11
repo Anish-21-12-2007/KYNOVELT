@@ -4,7 +4,8 @@ using KYNOVELT.Core;
 
 namespace KYNOVELT.Tools;
 
-internal sealed record VisionObservation(Guid Id, UiVisualState State, AgentPng Png, DateTimeOffset ExpiresAt, FrameTransform? Transform = null)
+internal sealed record VisionObservation(Guid Id, UiVisualState State, AgentPng Png, DateTimeOffset ExpiresAt,
+    FrameTransform? Transform = null, bool IsMonitor = false)
 {
     internal FrameTransform? EffectiveTransform => Transform ?? State.Transform;
 
@@ -18,7 +19,7 @@ internal sealed record VisionObservation(Guid Id, UiVisualState State, AgentPng 
         string text = $"Observation {Id:D}\nCaptured {State.CapturedAt:O}\nExpires {ExpiresAt:O}\n" +
             $"{Png.Width} × {Png.Height} PNG · {Png.ByteCount:N0} bytes · {State.Geometry.Window.Dpi} DPI\nSHA-256 {Png.Sha256}";
         if (EffectiveTransform is { } t)
-            text += $"\nClient {t.ClientScreenX}, {t.ClientScreenY} · {t.ClientWidth} × {t.ClientHeight} · Gen {t.Generation}";
+            text += $"\n{(IsMonitor ? "Monitor" : "Client")} {t.ClientScreenX}, {t.ClientScreenY} · {t.ClientWidth} × {t.ClientHeight} · Gen {t.Generation}";
         return text;
     }
 
@@ -249,7 +250,10 @@ internal sealed class ContinuationVisionReviewTool(
     private PendingReview? pending;
 
     public ToolSchema Schema => VisionShareTool.Definition;
-    public Risk Risk => ordinaryDesktopCapture ? Risk.Sensitive : Risk.HighImpact;
+    public Risk Risk
+    {
+        get { lock (gate) return ordinaryDesktopCapture && pending?.Observation.IsMonitor != true ? Risk.Sensitive : Risk.HighImpact; }
+    }
 
     internal ToolRequest PrepareTurn(VisionObservation observation, AgentRequest request, ImageRoute route,
         Guid profileId, string profileLabel, string objective)
@@ -281,9 +285,11 @@ internal sealed class ContinuationVisionReviewTool(
         var frame = current.Observation.State.Geometry;
         var route = current.Binding.Route;
         string preview = $"Provider  {current.ProfileLabel}\nModel  {route.Model}\nDestination  {route.Destination}\n" +
-            $"Application  {frame.Window.Title} · PID {frame.Window.ProcessId}\n{current.Observation.Describe()}\n" +
-            $"Scope  {scope}\nClient  {frame.ClientX}, {frame.ClientY} · {frame.Width} × {frame.Height}\n" +
-            $"Objective\n{current.Objective}\nEditable regions are masked in the exact PNG shown above.";
+            (current.Observation.IsMonitor ? "Active Windows monitor\n" : $"Application  {frame.Window.Title} · PID {frame.Window.ProcessId}\n") +
+            $"{current.Observation.Describe()}\nScope  {scope}\nObjective\n{current.Objective}\n" +
+            (current.Observation.IsMonitor
+                ? "Review the exact monitor image above. Only eligible application content is shown."
+                : "Editable regions are masked in the exact PNG shown above.");
         return new ActionDetails(scope, route.Destination, JsonSerializer.Serialize(current.Binding), preview);
     }
 

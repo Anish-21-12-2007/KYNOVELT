@@ -199,6 +199,17 @@ internal sealed partial class DesktopTarget : IDisposable
     internal bool IsChromeProfilePicker =>
         IsChromePicker(Identity.Image, SanitizeWindowTitle(Identity.Handle));
 
+    internal string ReadTitle(Geometry geometry)
+    {
+        if (Require() != geometry) throw new RejectedRequest("Window changed before checking the title.");
+        string title = SanitizeWindowTitle(Identity.Handle);
+        if (Require() != geometry) throw new RejectedRequest("Window changed during the title check.");
+        return title;
+    }
+
+    internal static bool IsOwnCompanionOverlay(nint window) => SanitizeWindowTitle(window) is
+        "KYNOVELT Typing Capsule" or "KYNOVELT Computer Use" or "KYNOVELT Voice" or "KYNOVELT screen-edge aura";
+
     internal static bool IsChromePicker(string image, string title) =>
         Path.GetFileName(image).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
         title.Replace('’', '\'').Contains("Who's using Chrome", StringComparison.OrdinalIgnoreCase);

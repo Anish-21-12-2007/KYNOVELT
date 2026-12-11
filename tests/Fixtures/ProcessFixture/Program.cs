@@ -25,8 +25,14 @@ internal static class Program
     {
         if (args.Length == 0)
         {
-            if (File.Exists(Path.Combine(AppContext.BaseDirectory, "launch-window.fixture")))
-                return RunWindow(["--window", "KYNOVELT isolated provider launch fixture"]);
+            string marker = Path.Combine(AppContext.BaseDirectory, "launch-window.fixture");
+            if (File.Exists(marker))
+                return File.ReadAllText(marker) switch
+                {
+                    "desktop-code" => DesktopObjectiveWindow.Run(browser: false),
+                    "desktop-chrome" => DesktopObjectiveWindow.Run(browser: true),
+                    _ => RunWindow(["--window", "KYNOVELT isolated provider launch fixture"])
+                };
             Console.Error.WriteLine("ProcessFixture requires a mode argument.");
             return 2;
         }

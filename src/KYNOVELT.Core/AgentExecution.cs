@@ -162,6 +162,12 @@ public sealed partial class ExecutionTask
             string currentObjective = objective.Text;
             string? normalizedEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort.Trim();
             int failures = 0, attemptedCalls = 0;
+            int completionReminders = 0, monitorReviewRetries = 0;
+            bool monitorRecovery = names.ContainsKey("desktop.capture_screen");
+            bool compoundDesktop = names.ContainsKey("desktop.verify") &&
+                (objective.Text.Contains(" then ", StringComparison.OrdinalIgnoreCase) ||
+                 objective.Text.Contains(" followed by ", StringComparison.OrdinalIgnoreCase));
+            var desktopRetries = new Dictionary<string, int>(StringComparer.Ordinal);
             var ineffective = new HashSet<(string, string)>();
             for (int turn = 1; turn <= Math.Min(limits.MaxTurns, budget.MaxSteps); turn++)
             {
@@ -208,9 +214,18 @@ public sealed partial class ExecutionTask
                 }
                 else if (turnImageReview != null)
                 {
-                    var reviewedImage = await turnImageReview(request, token);
-                    if (reviewedImage != null)
-                        request = request with { Image = reviewedImage };
+                    try
+                    {
+                        var reviewedImage = await turnImageReview(request, token);
+                        if (reviewedImage != null)
+                            request = request with { Image = reviewedImage };
+                    }
+                    catch (RejectedRequest ex) when (monitorRecovery && ex.Failure == FailureKind.DesktopFocusChanged &&
+                        monitorReviewRetries++ < 2 && turn < limits.MaxTurns)
+                    {
+                        currentObjective = objective.Text + "\n\nExecution update: The monitor geometry changed during image review. Capture a fresh monitor image before using image coordinates.";
+                        request = Request();
+                    }
                 }
 
                 progress?.Report(new(turn, null));
@@ -252,6 +267,15 @@ public sealed partial class ExecutionTask
                 {
                     if (string.IsNullOrWhiteSpace(reply.Text))
                         return End(ExecutionStatus.ProviderFailed, "Provider returned no final text or action.", FailureKind.Provider);
+                    if (compoundDesktop && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && completionReminders < 2 &&
+                        results.Any(action => action.Result.Status == ExecutionStatus.Verified &&
+                            (action.Name == "application.launch" || IsDesktopInput(action.Name))) &&
+                        ObjectiveAssessment.From(Id, End(ExecutionStatus.Verified, "")).State != ObjectiveState.Completed)
+                    {
+                        completionReminders++;
+                        currentObjective = objective.Text + "\n\nExecution update: Continue the original ordered request. Check the tool results, finish any remaining sub-goals, and call desktop_verify with evidence for every requested outcome. Do not repeat an action whose effect is already verified.";
+                        continue;
+                    }
                     if (results.All(a => a.Result.Evidence is ClarificationEvidence))
                         return End(ExecutionStatus.ConversationalReply, "Text reply received.", reply: reply.Text);
                     if (failures > 0)
@@ -288,8 +312,11 @@ public sealed partial class ExecutionTask
                 if (reply.Calls.Count > 1 && reply.Calls.Any(call =>
                     names.TryGetValue(call.Name, out var schema) && schema.RequiresExclusiveTurn))
                 {
-                    var rejection = new ToolResult(ExecutionStatus.Rejected,
-                        "A clarification must be requested by itself. No tools from this batch ran.", Failure: FailureKind.Validation);
+                    bool clarification = reply.Calls.Any(call => call.Name == "work.ask_user");
+                    var rejection = new ToolResult(ExecutionStatus.Rejected, clarification
+                        ? "A clarification must be requested by itself. No tools from this batch ran."
+                        : "A capture, image-based action or completion check must be requested by itself. Nothing in this batch ran.",
+                        Failure: FailureKind.Validation);
                     foreach (var call in reply.Calls)
                     {
                         claims.Add(call.Id);
@@ -299,10 +326,11 @@ public sealed partial class ExecutionTask
                     }
                     attemptedCalls += reply.Calls.Count;
                     if (++failures >= limits.MaxFailures)
-                        return Exhausted("The model repeatedly combined clarification with other actions.");
+                        return Exhausted("The model repeatedly combined an exclusive tool with other actions.");
                     var retry = ToolFeedback.From(rejection) with
                     {
-                        Summary = rejection.Message, Recovery = "ask_user_alone: request the clarification in a separate turn"
+                        Summary = rejection.Message, Recovery = clarification ? "ask_user_alone: request the clarification in a separate turn" :
+                            "single_tool_required: request the exclusive tool by itself"
                     };
                     exchanges.Add(new(reply, Enumerable.Repeat(retry, reply.Calls.Count).ToArray()));
                     continue;
@@ -312,6 +340,7 @@ public sealed partial class ExecutionTask
                     progress?.Report(new(turn, reply.Text.Length > 800 ? reply.Text[..800] : reply.Text));
                 var feedback = new List<ToolFeedback>();
                 FailureKind? reobserveDesktop = null;
+                bool captureForRecovery = false;
                 foreach (var call in reply.Calls)
                 {
                     if (reobserveDesktop is { } reason)
@@ -353,6 +382,27 @@ public sealed partial class ExecutionTask
                         return End(result.Status, result.Message, result.Failure, reply.Text);
                     }
 
+                    if (result.Status == ExecutionStatus.Verified)
+                        desktopRetries.Remove(call.Name);
+                    bool recoverDesktop = monitorRecovery &&
+                        result.Status is (ExecutionStatus.Rejected or ExecutionStatus.Unverified or ExecutionStatus.ExecutionFailed) &&
+                        (result.Failure is FailureKind.DesktopFocusUnavailable or FailureKind.DesktopFocusChanged ||
+                         IsDesktopInput(call.Name) && result.Failure == FailureKind.Verification);
+                    if (recoverDesktop)
+                    {
+                        int retries = desktopRetries.GetValueOrDefault(call.Name) + 1;
+                        desktopRetries[call.Name] = retries;
+                        if (retries > 2) return End(result.Status, result.Message, result.Failure);
+                        reobserveDesktop = FailureKind.DesktopFocusChanged;
+                        if (IsDesktopInput(call.Name)) ineffective.Add((call.Name, call.Arguments));
+                        captureForRecovery = call.Name != "desktop.capture_screen";
+                        feedback.Add(ToolFeedback.From(result) with
+                        {
+                            Summary = result.Message,
+                            Recovery = "recapture_desktop: inspect the recovery monitor frame or call desktop_capture_screen alone if none is available. Check whether the action already took effect before retrying."
+                        });
+                        continue;
+                    }
                     if (result.Failure == FailureKind.DesktopFocusUnavailable)
                         return End(result.Status, result.Message, result.Failure);
                     if (result.Failure == FailureKind.DesktopFocusChanged)
@@ -378,6 +428,21 @@ public sealed partial class ExecutionTask
                     feedback.Add(ToolFeedback.From(result, callSchema));
                 }
                 if (imageReview == null) exchanges.Add(new(reply, feedback.AsReadOnly()));
+                if (captureForRecovery && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions &&
+                    claims.Count < budget.MaxSteps)
+                {
+                    if (waitToContinue != null) await waitToContinue(token);
+                    attemptedCalls++;
+                    const string capture = "desktop.capture_screen";
+                    progress?.Report(new(turn, null) { ActiveTool = capture });
+                    var recovered = await DispatchAsync(new($"host-monitor-recovery-{Guid.NewGuid():N}", capture, "{}"), token, fromAgent: true);
+                    var action = new AgentAction(capture, recovered);
+                    results.Add(action);
+                    progress?.Report(new(turn, null, action));
+                    currentObjective = recovered is { Status: ExecutionStatus.Verified, ModelData.Length: > 0 and <= 2048 }
+                        ? objective.Text + "\n\nExecution update: Inspect the fresh recovery monitor frame if available and verify the previous action before choosing the next step. Recovery monitor metadata: " + recovered.ModelData
+                        : objective.Text + "\n\nExecution update: The automatic recovery capture did not succeed. Rediscover or focus the target and capture again before retrying input.";
+                }
             }
             return Exhausted("Provider-turn budget reached.");
         }
@@ -397,6 +462,10 @@ public sealed partial class ExecutionTask
 
     private const string SupersededObservationJson = """{"superseded":true}""";
 
+    private static bool IsDesktopInput(string name) => name is "pointer.act" or "keyboard.act" or "window.invoke" or
+        "window.click" or "window.enter_text" or "window.set_state" or "desktop.click" or "desktop.double_click" or
+        "desktop.move" or "desktop.scroll";
+
     private static bool CompactSupersededObservations(List<AgentExchange> exchanges, Func<bool> withinBudget)
     {
         if (exchanges.Count == 0) return false;
@@ -411,7 +480,7 @@ public sealed partial class ExecutionTask
                 if (!exchange.Results[ci].Verified) continue;
                 string name = exchange.Reply.Calls[ci].Name;
                 if (name == "window.list") latestList = (ei, ci);
-                else if (name is "window.observe" or "ui.tree" or "screen.observe") latestUi = (ei, ci);
+                else if (name is "window.observe" or "ui.tree" or "screen.observe" or "desktop.capture_screen") latestUi = (ei, ci);
             }
         }
 
@@ -426,7 +495,7 @@ public sealed partial class ExecutionTask
                 if (!result.Verified || string.IsNullOrEmpty(result.Data) || result.Data == SupersededObservationJson) continue;
                 string name = exchange.Reply.Calls[ci].Name;
                 bool superseded = (name == "window.list" && latestList is { } l && (ei, ci) != l) ||
-                                  (name is "window.observe" or "ui.tree" or "screen.observe" && latestUi is { } u && (ei, ci) != u);
+                                  (name is "window.observe" or "ui.tree" or "screen.observe" or "desktop.capture_screen" && latestUi is { } u && (ei, ci) != u);
                 if (!superseded) continue;
                 if (System.Text.Encoding.UTF8.GetByteCount(result.Data) <= System.Text.Encoding.UTF8.GetByteCount(SupersededObservationJson))
                     continue;

@@ -9,7 +9,7 @@ using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
 
-internal sealed class DesktopCoordinateTools : IToolRegistry
+internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopObjectiveObserver
 {
     private const int ObservationLifetimeSeconds = 90;
 
@@ -32,7 +32,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private static readonly ToolSchema KeyboardActSchema = new(
         "keyboard.act",
         "keyboard_act",
-        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (including Ctrl+L and Ctrl+T). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
+        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (Ctrl+L and Ctrl+T in Chrome/Edge, Ctrl+Alt+I to open Chat in Visual Studio Code). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
         """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["type","key","shortcut"]},"element":{"type":"string"},"text":{"type":"string"},"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}}},"required":["target","obs","op"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -46,7 +46,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         FrameTransform Transform,
         string MaskedPixelHash,
         DateTimeOffset CapturedAt,
-        bool RequiresOrdinarySurface);
+        bool RequiresOrdinarySurface,
+        bool IsMonitor = false);
 
     private IReadOnlyList<DesktopTarget> windows => operations.Targets;
     private readonly bool automaticTargets;
@@ -74,7 +75,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         Action<AgentPng, string>? onLocalFrameCaptured = null,
         ComputerUseCapabilities? capabilities = null,
         bool automaticTargets = false,
-        Func<DesktopTarget, CancellationToken, DesktopTarget?>? followForeground = null)
+        Func<DesktopTarget, CancellationToken, DesktopTarget?>? followForeground = null,
+        DesktopWindowNavigation? monitorNavigation = null)
     {
         this.automaticTargets = automaticTargets;
         this.followForeground = followForeground;
@@ -86,7 +88,9 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         this.clock = clock ?? TimeProvider.System;
         this.onLocalFrameCaptured = onLocalFrameCaptured;
         this.capabilities = capabilities ?? operations.Capabilities;
-        Declarations = BuildDeclarations(automaticTargets ? 1 : windows.Count, this.capabilities);
+        this.monitorNavigation = monitorNavigation;
+        Declarations = [.. BuildDeclarations(automaticTargets ? 1 : windows.Count, this.capabilities),
+            .. BuildMonitorDeclarations(this.capabilities, monitorNavigation != null)];
     }
 
     public IReadOnlyList<ToolSchema> Declarations { get; }
@@ -109,6 +113,9 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
 
     public ITool Resolve(string name)
     {
+        if (monitorNavigation != null && name == MonitorCaptureSchema.Name) return new MonitorCaptureTool(this);
+        if (monitorNavigation != null && MonitorPointerSchemas.TryGetValue(name, out var pointer))
+            return new MonitorPointerTool(this, pointer.Schema, pointer.Gesture);
         if (!automaticTargets && windows.Count == 0) throw new RejectedRequest("Unsupported tool.");
         return name switch
         {
@@ -206,7 +213,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 if (approvalResult.Status == ExecutionStatus.Cancelled)
                     throw new OperationCanceledException(token);
                 if (approvalResult.Status != ExecutionStatus.Verified)
-                    throw new RejectedRequest(approvalResult.Message);
+                    throw new RejectedRequest(approvalResult.Message, approvalResult.Failure);
                 return await reviewTool.TakeTurnImageAsync(request, token).ConfigureAwait(false);
             }
             finally
@@ -224,6 +231,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             using var dpiScope = new ThreadDpiScope();
             if (operations.IsRevoked)
                 throw new RejectedRequest("Window access was revoked.", FailureKind.ScopeOrPermission);
+            if (observation.IsMonitor)
+            {
+                AuthorizeMonitorObservation(observation, ct);
+                return true;
+            }
             ScreenRecord? rec;
             lock (gate)
             {
@@ -237,6 +249,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
 
     private void VerifyScreenPixels(ScreenRecord rec, CancellationToken ct)
     {
+            if (rec.IsMonitor)
+            {
+                var monitor = RequireMonitorObservation(rec.ObsId, approved: true);
+                EnsureMonitorGeometry(monitor.Frame.Monitor);
+            }
             if (rec.Target.Require() != rec.Geometry || rec.Target.Generation != rec.Transform.Generation)
                 throw new RejectedRequest("The observed window geometry or generation changed. Capture a fresh image.");
             var fresh = rec.Target.CaptureMasked(ct, rec.RequiresOrdinarySurface ? Sensitive : null);
@@ -264,6 +281,40 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     }
 
     private bool Sensitive(string value) => containsSecret(value) || EntryContent.LooksSecret(value);
+
+    public string DescribeCheck(string kind, string reference) => kind == "controlState"
+        ? operations.Describe(reference) : ResolveTarget(reference).Identity.Application +
+            (kind == "titleContains" ? " · Window title" : " · Open window");
+
+    public RequirementState CheckDesktop(string kind, string reference, string? expected, string? observation,
+        Guid task, CancellationToken token)
+    {
+        if (kind == "controlState") return operations.Check(reference, expected!, token);
+        try
+        {
+            var target = ResolveTarget(reference);
+            return worker.RunAsync(ct =>
+            {
+                using var dpi = new ThreadDpiScope();
+                if (operations.IsRevoked) return RequirementState.Unverifiable;
+                var geometry = target.Require();
+                if (!target.IsOrdinarySurface(geometry)) return RequirementState.Unverifiable;
+                if (kind == "windowOpen") return RequirementState.Verified;
+                if (observation == null || !TryResolveObservation(observation, target, out var id, out var seen, out long generation, out _) ||
+                    seen != geometry || generation != target.Generation)
+                    return RequirementState.Unverifiable;
+                if (Volatile.Read(ref latestMonitor) is { } latest && id == latest.Observation.Id && latest.Task != task)
+                    return RequirementState.Unverifiable;
+                string title = target.ReadTitle(geometry);
+                if (Sensitive(title) || InteractiveActionSafety.IsProtectedSurface(title))
+                    return RequirementState.Unverifiable;
+                return title.Contains(expected!, StringComparison.OrdinalIgnoreCase) ? RequirementState.Verified : RequirementState.Failed;
+            }, token).GetAwaiter().GetResult();
+        }
+        catch (Exception error) when (error is RejectedRequest or TimeoutException or InvalidOperationException or
+            System.Runtime.InteropServices.COMException)
+        { return RequirementState.Unverifiable; }
+    }
 
     private DesktopTarget ResolveTarget(string targetId)
     {
@@ -318,7 +369,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             if (rec != null)
             {
                 if (rec.Target != target || rec.Target.IsDisposed ||
-                    clock.GetUtcNow() - rec.CapturedAt > TimeSpan.FromSeconds(ObservationLifetimeSeconds))
+                    clock.GetUtcNow() - rec.CapturedAt > TimeSpan.FromSeconds(ObservationLifetimeSeconds) ||
+                    rec.IsMonitor && !IsApprovedMonitorObservation(rec.ObsId))
                     return false;
                 obsId = rec.ObsId;
                 geometry = rec.Geometry;
@@ -717,7 +769,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     if (!owner.TryResolveObservation(plan.ObsId.ToString("D"), plan.Target, out _, out var curGeom, out long curGen, out _) ||
                         curGeom != plan.Geometry || curGen != plan.Generation ||
                         plan.Target.Require() != plan.Geometry || plan.Target.Generation != plan.Generation)
-                        throw new RejectedRequest("Observation expired or target changed before pointer action. Observe again.");
+                        throw new RejectedRequest("Observation expired or target changed before pointer action. Observe again.",
+                            owner.IsApprovedMonitorObservation(plan.ObsId) ? FailureKind.DesktopFocusChanged : FailureKind.Validation);
 
                     if (plan.Geometry.ActivePopupHandle != 0)
                         throw new RejectedRequest("Use the reviewed semantic file-dialog controls.", FailureKind.ScopeOrPermission);
@@ -1051,7 +1104,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                         throw new RejectedRequest("Modifiers must be strings.");
                     mods.Add(m.GetString()!);
                 }
-                if (!TryResolveAppLocalShortcut(mods, keyName, out modifierVks, out keyVk, out keyExtended))
+                if (!TryResolveVsCodeChatShortcut(target.Identity.Image, target.Identity.WindowClass, mods, keyName, out modifierVks, out keyVk) &&
+                    !TryResolveAppLocalShortcut(mods, keyName, out modifierVks, out keyVk, out keyExtended))
                     throw new RejectedRequest("Unsupported or blocked keyboard shortcut.");
                 if (DesktopCoordinateInput.IsSupportedBrowser(target) &&
                     (modifierVks.Length != 1 || modifierVks[0] != 0x11 || keyVk is not ('L' or 'T')))
@@ -1289,6 +1343,23 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             return false;
 
         modifierVks = vks.ToArray();
+        return true;
+    }
+
+    internal static bool TryResolveVsCodeChatShortcut(string executable, string windowClass, IReadOnlyList<string> modifiers,
+        string key, out ushort[] virtualModifiers, out ushort virtualKey)
+    {
+        virtualModifiers = [];
+        virtualKey = 0;
+        if (!string.Equals(Path.GetFileName(executable), "Code.exe", StringComparison.OrdinalIgnoreCase) ||
+            !windowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) || modifiers.Count != 2 ||
+            !modifiers.Contains("Alt", StringComparer.OrdinalIgnoreCase) ||
+            !modifiers.Any(modifier => modifier.Equals("Ctrl", StringComparison.OrdinalIgnoreCase) ||
+                modifier.Equals("Control", StringComparison.OrdinalIgnoreCase)) ||
+            !key.Equals("I", StringComparison.OrdinalIgnoreCase))
+            return false;
+        virtualModifiers = [0x11, 0x12];
+        virtualKey = 'I';
         return true;
     }
 

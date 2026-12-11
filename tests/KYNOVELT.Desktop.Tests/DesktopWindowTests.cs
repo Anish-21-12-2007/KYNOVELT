@@ -251,7 +251,7 @@ public partial class WorkspaceTests
     private static extern bool GetWindowRect(nint hwnd, out WindowBounds rect);
 
     [Fact]
-    public Task FullAccessPermitsRoutineFileOperationsWhileRequiringReviewForFileTrashAndObjectiveVerify() => OnDesktop(async () =>
+    public Task FullAccessPermitsReadOnlyObjectiveVerificationWhileRequiringReviewForFileTrash() => OnDesktop(async () =>
     {
         var root = Directory.CreateTempSubdirectory("KYNOVELT-fullaccess-mandatory-");
         using var store = new LocalStoreTests.Fixture();
@@ -298,7 +298,7 @@ public partial class WorkspaceTests
                 if (!running.IsCompleted) { vm.CancelCurrent(); await running; }
             }
 
-            Assert.Equal(["file.trash", "objective.verify"], reviewedTools);
+            Assert.Equal(["file.trash"], reviewedTools);
             Assert.Equal(ObjectiveState.Completed, vm.Inspected!.ObjectiveStatus);
             Assert.False(File.Exists(Path.Combine(root.FullName, "keep.txt")));
         }

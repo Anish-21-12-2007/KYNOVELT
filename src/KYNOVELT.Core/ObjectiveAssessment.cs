@@ -26,7 +26,7 @@ public sealed record ObjectiveAssessment(ObjectiveState State, string Summary, A
         for (int i = outcome.Actions.Count - 1; i >= 0; i--)
         {
             var candidate = outcome.Actions[i];
-            if (candidate is { Name: "objective.verify" } &&
+            if (candidate.Name is "objective.verify" or "desktop.verify" &&
                 candidate.Result is { Status: ExecutionStatus.Verified, Identity: { } idCheck, Evidence: ObjectiveEvidence proofCheck } &&
                 idCheck.TaskId == task &&
                 proofCheck.Requirements.Count > 0)
@@ -40,7 +40,7 @@ public sealed record ObjectiveAssessment(ObjectiveState State, string Summary, A
             outcome.Actions.Skip(verifyIndex + 1).All(IsVerifiedReadOnlyObservation);
 
         if (postVerifyClean &&
-            outcome.Actions[verifyIndex] is { Name: "objective.verify" } verifyAction &&
+            outcome.Actions[verifyIndex] is { } verifyAction &&
             verifyAction.Result is { Status: ExecutionStatus.Verified, Identity: { } id, Evidence: ObjectiveEvidence proof } &&
             id.TaskId == task && proof.Requirements.Count > 0)
         {
@@ -71,6 +71,6 @@ public sealed record ObjectiveAssessment(ObjectiveState State, string Summary, A
         action.Name is "file.metadata" or "file.read" or "directory.list" or "file.validate_manifest" or
             "project.overview" or "project.search_text" or "project.git_status" or "project.git_diff" or
             "project.check_website" or "project.check_source" or "process.status" or "process.output" or "application.list" or
-            "desktop.list_windows" or "window.list" or "window.observe" or "ui.tree" or "screen.observe" or "browser.inspect" or
+            "desktop.list_windows" or "window.list" or "window.observe" or "ui.tree" or "screen.observe" or "desktop.capture_screen" or "browser.inspect" or
             "browser.screenshot" or "work.ask_user";
 }

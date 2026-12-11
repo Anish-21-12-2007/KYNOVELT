@@ -1,8 +1,16 @@
 # Vision-assisted computer use
 
-KYNOVELT can send a reviewed PNG of its first-party graphical practice window to a configured BYOK model. The selected model can describe the observation or propose one of five known UI Automation actions. KYNOVELT evaluates proposals in the ordinary dispatcher and records independent Windows read-back. The default objective ends after one provider response and at most one action. Task 13A adds a trusted per-objective opt-in to a second independently reviewed image after a verified first action. Calculator and other windows cannot be used for vision.
+KYNOVELT supports [active-monitor capture for general desktop tasks](#active-monitor-capture-in-chat-and-work) and a separate first-party practice window. In the practice flow, a configured BYOK model can describe a reviewed PNG or propose one of five known UI Automation actions. KYNOVELT evaluates proposals in the ordinary dispatcher and records independent Windows read-back. A practice objective allows one provider response and at most one action by default. The optional second image requires separate review after a verified first action.
 
-## Use a vision objective
+## Active-monitor capture in Chat and Work
+
+Full Access with Computer Use and a model that supports vision and tools offers `desktop.capture_screen` from Chat and Work. It captures the active monitor even without an enrolled window. The PNG combines eligible app content in Windows stacking order, leaves protected or unavailable surfaces opaque, and omits KYNOVELT companion overlays. The result includes the image size (up to 1,280 pixels wide) and physical monitor bounds. Each transfer requires approval for the exact PNG and provider request.
+
+Click, double-click, move and scroll accept pixel coordinates in that PNG. KYNOVELT maps them to physical virtual-desktop coordinates and rechecks the foreground window and its captured state before sending input. A stale target or uncertain effect can trigger a fresh capture and up to two recovery attempts. Recovery inspects the new state before proposing another action.
+
+Compound tasks can launch and use eligible apps in order in a single run. Completion requires independently checking the reviewed requirements against current Windows observations, such as an open window, a matching title or a UI Automation control state.
+
+## Use a practice vision objective
 
 1. In **Settings**, select the exact BYOK route and model. Confirm documented support for both image input and native functions, then save the configuration. Selecting **Test connection** checks text access only. This step does not verify image access. The image-input checkbox resets when the model, endpoint or protocol changes.
 2. In **Computer use**, open and authorize the identified primary practice window. Optionally select **Allow a second reviewed image after a verified action**, then choose **Start vision objective** and submit text. The normal **Capture local preview** still has no transport path.
@@ -42,6 +50,6 @@ The offline test runs the production WPF host, Windows `PrintWindow`, PNG masker
 Task 13A added cases that verify two fresh image digests and two real effects (checkbox and counter), deny the second transfer, reject reuse of the first observation and stop the second round on minimize. Successful first evidence remains in the task timeline. These cases also use a mock provider over the production adapter.
 
 
-## Remaining boundaries
+## Practice window boundaries
 
 Third-party applications stay outside the scope. Executable and HWND identity do not establish the effects of arbitrary application controls, credential safety or a reliable verification contract. Physical input stays disabled. DPI conversion, multi-monitor hit tests, focus checks and overlay detection cannot bind a later `SendInput` event atomically to the verified target or guarantee that existing key state will not affect it. UI Automation uses the bound practice control and verifies its state separately. No new package, third-party binary, cloud image processing or license obligation is introduced. Live provider verification, general desktop automation and any background operation are separate milestones. [Windows input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [Vision boundary ADR](decisions/0017-reviewed-vision-observations.md)

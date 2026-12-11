@@ -503,9 +503,15 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                         () => ReferenceEquals(activeDesktopOperations, desktop) && !desktop.IsRevoked),
                     capabilities: capabilities,
                     automaticTargets: automaticTargets,
-                    followForeground: automaticTargets ? windowNavigation!.TryFollowForeground : null);
+                    followForeground: automaticTargets ? windowNavigation!.TryFollowForeground : null,
+                    monitorNavigation: allowVisionTurn && allowRoutineFullAccess && automaticTargets ? windowNavigation : null);
                 registries.Add(coordinateTools);
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
+                if (automaticTargets && allowRoutineFullAccess && capabilities.CanMutate)
+                {
+                    var verifier = new DesktopObjectiveVerifier(desktop.Scope, requestText, coordinateTools, ContainsSessionSecret);
+                    registries.Add(new RegisteredTools((verifier.Schema, () => verifier)));
+                }
                 if (allowVisionTurn)
                     turnVisionReviewTool = coordinateTools.CreateImageReviewTool();
             }
@@ -1395,7 +1401,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
 
     private static readonly ExecutionBudget DesktopExecutionBudget = new(40, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(2));
-    private static readonly AgentLimits DesktopAgentLimits = new(MaxTurns: 24, MaxActions: 32, MaxFailures: 4);
+    private static readonly AgentLimits DesktopAgentLimits = new(MaxTurns: 28, MaxActions: 36, MaxFailures: 4);
 
     private void StageDesktopVisionObservation(VisionObservation obs)
     {
