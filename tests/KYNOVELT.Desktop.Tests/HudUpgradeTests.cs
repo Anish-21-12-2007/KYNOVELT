@@ -277,7 +277,9 @@ public sealed class HudUpgradeTests
                 Assert.Equal(declared ? ["memory.delete", "memory.save", "memory.search", "skill.save", "skill.search"] : Array.Empty<string>(), tools);
                 Assert.DoesNotContain("Obsidian Cyan HUD", request.Objective);
                 Assert.DoesNotContain("SiteVerify", request.Objective);
-                Assert.Empty(request.History);
+                Assert.DoesNotContain(request.History, message =>
+                    message.Text.Contains("Obsidian Cyan HUD", StringComparison.Ordinal) ||
+                    message.Text.Contains("SiteVerify", StringComparison.Ordinal));
                 Assert.Empty(request.Exchanges);
             }
 

@@ -15,7 +15,7 @@ public sealed record SavedProfile(Guid Id, string DisplayName, ProviderKind Kind
     public SavedProfile WithoutCredential() =>
         this with { Remember = false, Config = Config with { Credential = new(Guid.NewGuid()) } };
 }
-public sealed record SavedMessage(string Author, string Text, string Time, KYNOVELT.Core.ConversationRole? ContextRole = null, string? ContextSummary = null);
+public sealed record SavedMessage(string Author, string Text, string Time, KYNOVELT.Core.ConversationRole? ContextRole = null, string? ContextSummary = null, Guid? RunId = null);
 public sealed record SavedAction(Guid Id, string Name, string State, string Target, string Detail, string Evidence, DateTimeOffset At);
 public sealed record SavedRun(Guid Id, string Title, string Model, string State, string Time, string? Summary = null,
     DateTimeOffset? Started = null, DateTimeOffset? Finished = null, SavedAction[]? Actions = null, KYNOVELT.Core.ObjectiveState? ObjectiveStatus = null);

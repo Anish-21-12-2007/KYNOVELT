@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:KYNOVELT.Desktop"
         Title="KYNOVELT Voice" Icon="Assets/Kynovelt.ico"
-        Width="280" MinWidth="260" SizeToContent="Height"
+        Width="300" MinWidth="280" MinHeight="76" MaxHeight="150" SizeToContent="Height"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
-        Foreground="{DynamicResource Ink}"
+        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <local:VoiceModePanel x:Name="VoicePanel" />
 </Window>

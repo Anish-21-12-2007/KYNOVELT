@@ -10,7 +10,7 @@ namespace KYNOVELT.Desktop.Tests;
 [CollectionDefinition(nameof(DesktopWindowCollection), DisableParallelization = true)]
 public sealed class DesktopWindowCollection;
 
-internal enum WpfScenario { VisualInterfaces, WorkspaceControls, PrivatePreview }
+internal enum WpfScenario { IdleStartup, VisualInterfaces, WorkspaceControls, PrivatePreview }
 
 internal static class WpfTestProcess
 {
@@ -37,6 +37,7 @@ internal static class WpfTestProcess
                 {
                     await (scenario switch
                     {
+                        WpfScenario.IdleStartup => RealWorldDesktopAndVisualE2ETests.VerifyIdleStartupAsync(app),
                         WpfScenario.VisualInterfaces => RealWorldDesktopAndVisualE2ETests.VerifyVisualInterfacesAsync(app),
                         WpfScenario.WorkspaceControls => WorkspaceTests.VerifyWorkspaceControlsAsync(app),
                         WpfScenario.PrivatePreview => ProjectWorkspaceTests.VerifyPrivatePreviewAsync(),

@@ -161,6 +161,37 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             return string.IsNullOrWhiteSpace(target) ? $"Pending review: {tool}" : $"Pending review: {tool} · {target}";
         }
     }
+
+    public string PendingReviewTitle
+    {
+        get
+        {
+            if (!CanReview || pending is not { } request) return "";
+            if (AwaitingClarification) return "Waiting for your answer in the workspace.";
+            var action = request.Action;
+            if (action.Tool == "vision.authorize_image") return "Share screenshot";
+            if (action.Tool == "application.launch" &&
+                action.Details.ReviewPreview?.Split('\n')[0] is { } heading &&
+                heading.StartsWith("Application: ", StringComparison.Ordinal) &&
+                !ContainsSessionSecret(heading) && !EntryContent.LooksSecret(heading))
+            {
+                const int prefixLength = 13;
+                int open = heading.IndexOf(" (", prefixLength, StringComparison.Ordinal);
+                string name = open >= 0 && heading.EndsWith(')') ? heading[(open + 2)..^1] : heading[prefixLength..];
+                if (name.Length is > 0 and <= 90) return $"Open {name}";
+            }
+            return new ActionCard(action.ActionId, action.Tool) { Target = PendingReviewTarget }.CompactSummary;
+        }
+    }
+
+    public string PendingReviewTarget
+    {
+        get
+        {
+            var target = pending?.Action.Details.Target;
+            return target == null || ContainsSessionSecret(target) || EntryContent.LooksSecret(target) ? "" : target;
+        }
+    }
     public string ForegroundAttention => foregroundAttention;
     public bool HasForegroundAttention => foregroundAttention.Length != 0 && !stopped;
     public string Activity => HasForegroundAttention ? "Waiting for window focus" : activity;
@@ -175,12 +206,43 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     public string ConnectionState => profile?.Connection is ChatGptConnection plan ? plan.StateLabel : profile?.Status ?? "Not configured";
     public string ModeLabel => Label(mode);
     public bool ShowConnectBanner => NeedsProvider && !InWorkMode;
+    public bool ShowChatConnect => ShowConnectBanner && !IsSigningInChatGpt;
+    public bool ShowSendButton => !Busy;
+    public bool ShowComposerStop => Busy && !IsSigningInChatGpt;
+    public bool ShowHeaderStop => Busy && !InChat;
+    public bool CanMinimizeToWorkBar => WorkBarAvailable && Editable;
+    public bool HasActiveChatRun => Busy && inspected != null && ReferenceEquals(thread.Session.Active, inspected);
+    public bool CanShowComposerRevision => CanSteer && !string.IsNullOrWhiteSpace(Input);
+    public bool ChatApprovalPending => pending != null;
+    private string? liveChatTool;
+    public string ChatActivityLabel => ChatApprovalPending ? "Waiting for approval" :
+        liveChatTool != null ? ActionCard.ToolTitle(liveChatTool) + "…" :
+        inspected?.Steps.LastOrDefault() is { } step && !step.IsVerified && !step.IsFailed
+            ? step.CompactSummary + "…" : HasForegroundAttention ? "Waiting for window focus" : "Working…";
+    public string ComposerPermissionLabel => mode switch
+    {
+        PermissionMode.ApproveForMe => "Auto",
+        PermissionMode.FullAccess => "Full",
+        _ => "Ask"
+    };
+    public string HeaderWorkspaceName => ActiveWorkspace is { } workspace
+        ? Path.GetFileName(Path.TrimEndingDirectorySeparator(workspace.Root)) : "";
     public bool HasFeedback => !string.IsNullOrWhiteSpace(Feedback);
     public bool HasStorageNotice => !string.IsNullOrWhiteSpace(StorageStatus);
     public string Feedback { get => feedback; private set { if (Set(ref feedback, value)) Changed(nameof(HasFeedback)); } }
     public RunItem? Inspected => inspected;
     public ApprovalRequest? Pending => pending;
-    public string Input { get => input; set { if (Set(ref input, value)) { Changed(nameof(CanSend)); CommandManager.InvalidateRequerySuggested(); } } }
+    public string Input
+    {
+        get => input;
+        set
+        {
+            if (!Set(ref input, value)) return;
+            Changed(nameof(CanSend));
+            Changed(nameof(CanShowComposerRevision));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
     public static string Label(PermissionMode value) => value switch
     {
         PermissionMode.AskMe => "Ask Me",
@@ -642,10 +704,19 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     objectiveHub?.ReportTaskProgress(run.Id, run.Title, p, AgentRoleKind.Orchestrator, effectiveLimits.MaxTurns);
                     if (p.Action is { } action)
                     {
+                        liveChatTool = null;
                         ReadEvents();
                         ApplyAction(run, action);
+                        Changed(nameof(ChatActivityLabel));
+                        Changed(nameof(WorkBarStatus));
                         if (scope != null) RecordSessionProjectAction(scope.Root, action);
                         return;
+                    }
+                    if (p.ActiveTool is { } tool)
+                    {
+                        liveChatTool = tool;
+                        Changed(nameof(ChatActivityLabel));
+                        Changed(nameof(WorkBarStatus));
                     }
                     if (p.ActiveTool != null || p.StreamDelta != null)
                         return;
@@ -753,6 +824,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             {
                 thread.Messages.Add(new("Execution · " + run.DisplayState, run.Detail)
                 {
+                    Run = run,
                     ContextRole = rememberTurn && !showModelReply ? ConversationRole.Assistant : null,
                     ContextSummary = !showModelReply ? recap : null
                 });
@@ -794,7 +866,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.ObjectiveStatus = ObjectiveState.Cancelled;
             run.State = "Cancelled";
             run.Detail = "Task cancelled before completion.";
-            thread.Messages.Add(new("Execution · Cancelled", run.Detail));
+            thread.Messages.Add(new("Execution · Cancelled", run.Detail) { Run = run });
             if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         catch (ProviderFailure ex)
@@ -803,14 +875,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             run.State = "ProviderFailed";
             run.Detail = ex.Message;
             Feedback = ex.Message;
-            thread.Messages.Add(new("Execution · Provider failed", run.Detail));
+            thread.Messages.Add(new("Execution · Provider failed", run.Detail) { Run = run });
             if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         catch (Exception)
         {
             run.ObjectiveStatus = ObjectiveState.Unverified;
             run.State = "Unverified"; run.Detail = "The operation ended unexpectedly. Inspect the task before retrying.";
-            thread.Messages.Add(new("Execution", run.Detail));
+            thread.Messages.Add(new("Execution", run.Detail) { Run = run });
             if (run.Steps.Count != 0) thread.Messages.Add(new("KYNOVELT", run.Detail));
         }
         finally
@@ -1078,6 +1150,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
     private void End()
     {
+        liveChatTool = null;
         cancel?.Dispose(); cancel = null; busy = false; activeTaskFromBar = false; foregroundAttention = "";
         if (activeRunThread != null) { activeRunThread.IsActive = false; activeRunThread = null; }
         activity = stopped ? "Emergency stopped" : paused ? "Paused for new objectives" : "Idle"; Refresh();
@@ -1088,6 +1161,11 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
     private void ReadEvents()
     {
+        if (HasActiveChatRun)
+        {
+            Changed(nameof(ChatActivityLabel));
+            Changed(nameof(WorkBarStatus));
+        }
         if (execution == null || inspected == null) return;
         var events = execution.Events;
         foreach (var e in events.Skip(inspected.Events.Count))

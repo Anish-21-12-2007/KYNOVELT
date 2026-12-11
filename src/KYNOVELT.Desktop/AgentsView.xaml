@@ -8,7 +8,7 @@
                     <TextBlock Text="{Binding PerformanceProfileLabel,StringFormat='PROFILE: {0}'}" FontFamily="Consolas" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource Accent}" />
                 </Border>
                 <StackPanel>
-                    <TextBlock Text="AGENTS &amp; BACKGROUND SCHEDULER" Style="{StaticResource HudHeaderTag}" />
+                    <TextBlock Text="Agents &amp; background scheduler" Style="{StaticResource HudHeaderTag}" />
                     <TextBlock Text="Multi-Agent Orchestrator" Style="{StaticResource Heading}" Margin="0,2,0,0" />
                     <TextBlock Text="Monitor active specialist agents, pause or cancel objectives, and review work that is due."
                                Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -16,7 +16,7 @@
             </DockPanel>
 
             <!-- Active Agents Roster -->
-            <TextBlock Text="ACTIVE SPECIALIST AGENTS" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
+            <TextBlock Text="Active specialist agents" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
             <ItemsControl ItemsSource="{Binding ActiveAgents}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -78,7 +78,7 @@
             </ItemsControl>
 
             <!-- Idle-Free Background Scheduler -->
-            <TextBlock Text="SCHEDULED WORK" Style="{StaticResource HudHeaderTag}" Margin="0,12,0,8" />
+            <TextBlock Text="Scheduled work" Style="{StaticResource HudHeaderTag}" Margin="0,12,0,8" />
             <Border Style="{StaticResource HudCard}" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock Text="Schedules are reminders. Missed intervals collect into one pickup per schedule. Review it here, then choose Run task in Work to start."

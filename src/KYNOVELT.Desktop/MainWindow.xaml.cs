@@ -58,13 +58,23 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) => ApplyResponsiveLayout();
     }
 
+    private double sidebarWidth = 240;
+
     private void ApplyResponsiveLayout()
     {
-        RailWidth.Width = vm.IsSidebarOpen
-            ? new GridLength(ActualWidth < 960 ? 196 : 220)
-            : new GridLength(0);
+        double target = vm.IsSidebarOpen ? (ActualWidth < 960 ? 196 : 240) : 0;
+        if (sidebarWidth != target)
+        {
+            double previous = LeftSidebar.ActualWidth;
+            sidebarWidth = target;
+            LeftSidebar.Width = target;
+            LeftSidebar.BeginAnimation(WidthProperty, IsLoaded && SystemParameters.ClientAreaAnimation
+                ? new System.Windows.Media.Animation.DoubleAnimation(previous, target, TimeSpan.FromMilliseconds(160))
+                    { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop }
+                : null);
+        }
         if (vm.IsWorkbenchOpen)
-            WorkbenchDock.Width = Math.Clamp(ActualWidth * 0.36, 320, 560);
+            WorkbenchDock.Width = Math.Max(ActualWidth * 0.42, 320);
     }
 
     internal static WorkspaceViewModel OpenWorkspace(BackgroundServices? background = null)
@@ -244,6 +254,11 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private void MinimizeToWorkBar(object sender, RoutedEventArgs e)
+    {
+        if (vm.CanMinimizeToWorkBar) WindowState = WindowState.Minimized;
+    }
+
     private void OpenModeMenu(object sender, RoutedEventArgs e)
     {
         var b = (Button)sender;
@@ -252,7 +267,7 @@ public partial class MainWindow : Window
         b.ContextMenu.IsOpen = true;
     }
 
-    private void SelectMode(object sender, RoutedEventArgs e) =>
+    internal void SelectMode(object sender, RoutedEventArgs e) =>
         vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
             () => MessageBox.Show(this,
                 "Allow routine and sensitive operations in KYNOVELT’s granted scope without repeated review? High-impact actions still require approval. Windows permissions still apply.",
@@ -261,6 +276,7 @@ public partial class MainWindow : Window
     private void ShowVoiceModeWindow()
     {
         if (disposed || exiting) return;
+        if (WindowState == WindowState.Minimized || !IsVisible) RestoreFromBackground();
         if (voiceWindow == null)
         {
             voiceWindow = new VoiceModeWindow { DataContext = vm, Owner = this };
@@ -303,13 +319,13 @@ public partial class MainWindow : Window
         if (!IsLoaded || disposed || exiting) return;
         if (workWindow != null)
         {
-            workWindow.Topmost = vm.PresentationState != WindowPresentationState.Foreground;
+            workWindow.Topmost = true;
             if (workWindow.IsVisible) workWindow.ClampToActiveMonitor();
         }
         if (barAvailable == vm.WorkBarAvailable) return;
         barAvailable = vm.WorkBarAvailable;
-        if (barAvailable) ShowFloatingWork();
-        else workWindow?.Hide();
+        if (!barAvailable) workWindow?.Hide();
+        else if (WindowState == WindowState.Minimized) ShowFloatingWork();
     }
 
     private void ShowFloatingWork()
@@ -325,7 +341,7 @@ public partial class MainWindow : Window
                 if (!exiting && !disposed) vm.OnWorkBarHidden();
             };
         }
-        workWindow.Topmost = vm.PresentationState != WindowPresentationState.Foreground;
+        workWindow.Topmost = true;
         if (!workWindow.IsVisible) workWindow.Show();
         if (workWindow.WindowState == WindowState.Minimized) workWindow.WindowState = WindowState.Normal;
         workWindow.ClampToActiveMonitor();
@@ -356,9 +372,18 @@ public partial class MainWindow : Window
             ? WindowPresentationState.Minimized
             : WindowPresentationState.Foreground);
         if (WindowState == WindowState.Minimized && vm.WorkBarAvailable) ShowFloatingWork();
+        else if (WindowState == WindowState.Normal || WindowState == WindowState.Maximized) workWindow?.Hide();
     }
 
     private void ReturnToChat(object sender, MouseButtonEventArgs e) { if (vm.Editable) vm.Chat.Execute(null); }
+
+    private void ShowCurrentConversation(object sender, RoutedEventArgs e)
+    {
+        if (!vm.IsSidebarOpen) vm.ToggleSidebarCommand.Execute(null);
+        ThreadList.ScrollIntoView(vm.SelectedThread);
+        if (ThreadList.IsEnabled) ThreadList.Focus();
+    }
+
     private void ThreadKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && vm.Editable) { vm.Chat.Execute(null); e.Handled = true; }

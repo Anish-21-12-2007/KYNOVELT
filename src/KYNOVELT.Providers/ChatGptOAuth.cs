@@ -142,24 +142,42 @@ public sealed class ChatGptOAuth : IDisposable
         Action<Uri> openBrowser, CancellationToken token) =>
         SignInAsync(host, account, promptConsent, openBrowser, null, token);
 
+    public Task<ChatGptAccount> SignInAsync(Guid host, ChatGptAccount? account, bool promptConsent,
+        Action<Uri> openBrowser, Action<string>? progress, CancellationToken token) =>
+        SignInAsync(host, account, promptConsent, openBrowser, progress, null, token);
+
     public async Task<ChatGptAccount> SignInAsync(Guid host, ChatGptAccount? account, bool promptConsent,
-        Action<Uri> openBrowser, Action<string>? progress, CancellationToken token)
+        Action<Uri> openBrowser, Action<string>? progress, Action<Uri?>? pendingLink, CancellationToken token)
     {
         if (host == Guid.Empty || account != null && !ChatGptAttempt.IsIssuedClient(account.ClientId))
             throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "The local ChatGPT registration is invalid.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         lifetime.CancelAfter(TimeSpan.FromMinutes(5));
         progress?.Invoke("Starting local callback listener and opening auth.openai.com…");
-        using var loopback = Diagnostics.Run(ChatGptStage.LoopbackListener, () => new ChatGptLoopback());
-        var attempt = new ChatGptAttempt(loopback.Redirect, host, account?.ClientId);
-        Diagnostics.Run(ChatGptStage.BrowserLaunch, () =>
+        ChatGptAttempt attempt;
+        (string Code, string Client) callback;
+        using (var loopback = Diagnostics.Run(ChatGptStage.LoopbackListener, () => new ChatGptLoopback()))
         {
-            openBrowser(attempt.Authorize(promptConsent, account?.Tokens?.IdToken));
-            return true;
-        });
-        progress?.Invoke("Waiting for browser authorization callback from auth.openai.com…");
-        var callback = await Diagnostics.RunAsync(ChatGptStage.BrowserCallback,
-            () => loopback.ReceiveAsync(attempt, lifetime.Token, Diagnostics));
+            attempt = new ChatGptAttempt(loopback.Redirect, host, account?.ClientId);
+            try
+            {
+                lifetime.Token.ThrowIfCancellationRequested();
+                Uri url = attempt.Authorize(promptConsent, account?.Tokens?.IdToken);
+                pendingLink?.Invoke(url);
+                Diagnostics.Run(ChatGptStage.BrowserLaunch, () =>
+                {
+                    openBrowser(url);
+                    return true;
+                });
+                progress?.Invoke("Waiting for browser authorization callback from auth.openai.com…");
+                callback = await Diagnostics.RunAsync(ChatGptStage.BrowserCallback,
+                    () => loopback.ReceiveAsync(attempt, lifetime.Token, Diagnostics));
+            }
+            finally
+            {
+                pendingLink?.Invoke(null);
+            }
+        }
         progress?.Invoke("Authorization callback received. Exchanging code for tokens…");
         return await ExchangeAsync(attempt, callback, account, progress, lifetime.Token);
     }

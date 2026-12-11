@@ -4,6 +4,82 @@
              xmlns:local="clr-namespace:KYNOVELT.Desktop">
     <UserControl.Resources>
         <local:SettingsTabMatchConverter x:Key="TabMatch" />
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <DockPanel Background="Transparent">
+                            <Border x:Name="Indicator" DockPanel.Dock="Left" Width="16" Height="16"
+                                    Margin="0,0,8,0" VerticalAlignment="Center" CornerRadius="4"
+                                    BorderBrush="{DynamicResource MutedSubtle}" BorderThickness="1">
+                                <Path x:Name="Check" Data="M 0,4 L 3,7 L 8,0" Stroke="{DynamicResource PrimaryText}"
+                                      StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True" />
+                        </DockPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource PrimaryFill}" />
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource Ink}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Indicator" Property="Opacity" Value="0.42" />
+                                <Setter Property="Foreground" Value="{DynamicResource MutedSubtle}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider">
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Border Height="3" Background="{DynamicResource HudProgressTrack}" CornerRadius="2" VerticalAlignment="Center" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Grid Background="Transparent">
+                                                    <Border Height="3" Background="{DynamicResource Accent}" CornerRadius="2" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template>
+                                            <ControlTemplate TargetType="RepeatButton">
+                                                <Border Background="Transparent" />
+                                            </ControlTemplate>
+                                        </RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="15" Height="15">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Ellipse Fill="{DynamicResource PrimaryFill}" Stroke="{DynamicResource Line}" StrokeThickness="1" />
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <Grid Background="{DynamicResource Canvas}">
         <Grid.ColumnDefinitions>
@@ -28,7 +104,7 @@
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="Providers &amp; Auth" FontSize="12.5" />
+                    <TextBlock Text="Providers" FontSize="12.5" />
                 </Button>
 
                 <Button Click="SelectSettingsTab" Tag="1" AutomationProperties.Name="Permissions and Apps tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
@@ -88,7 +164,7 @@
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="System &amp; Shortcuts" FontSize="12.5" />
+                    <TextBlock Text="General" FontSize="12.5" />
                 </Button>
             </StackPanel>
         </Border>
@@ -118,7 +194,7 @@
                         <DockPanel Margin="0,0,0,14">
                             <CheckBox DockPanel.Dock="Right" Content="Dark theme" IsChecked="{Binding Dark,Mode=OneWay}" Click="ChangeTheme" VerticalAlignment="Center" />
                             <StackPanel>
-                                <TextBlock Text="Providers &amp; Auth" Style="{StaticResource Heading}" />
+                                <TextBlock Text="Providers" Style="{StaticResource Heading}" />
                                 <TextBlock Text="Connect a ChatGPT plan or configure API-key providers." Foreground="{DynamicResource Muted}" Margin="0,4,0,0" />
                             </StackPanel>
                         </DockPanel>
@@ -149,6 +225,7 @@
                                 </WrapPanel>
                                 <TextBlock Text="Sign-in opens auth.openai.com in your browser. Models and inference use api.openai.com."
                                            Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="11.5" />
+                                <local:ChatGptSignInPanel Margin="0,8,0,0" />
                                 <StackPanel Visibility="{Binding HasChatGptAccount,Converter={StaticResource Visible}}" Margin="0,10,0,0">
                                     <WrapPanel>
                                         <Button Content="Sign in again" IsEnabled="{Binding CanReconnectChatGpt}" Click="ReconnectChatGpt"
@@ -381,6 +458,9 @@
                                         <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
                                         <TextBlock Text="{Binding SelectedVoiceEngine}" TextWrapping="Wrap"
                                                    AutomationProperties.Name="Active synthesis engine" />
+                                        <TextBlock Text="Using basic Windows SAPI for speech recognition" FontSize="11.5"
+                                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                                                   Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}" />
                                         <TextBlock Text="Speech recognition language" Style="{StaticResource Label}" Margin="0,8,0,5" />
                                         <ComboBox ItemsSource="{Binding VoiceRecognitionLanguages}" SelectedIndex="{Binding VoiceRecognitionLanguageIndex}"
                                                   IsEnabled="{Binding Editable}" AutomationProperties.Name="Speech recognition language"
@@ -464,7 +544,7 @@
 
                     <!-- TAB 4: System & Shortcuts -->
                     <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=4}">
-                        <TextBlock Text="System &amp; Shortcuts" Style="{StaticResource Heading}" />
+                        <TextBlock Text="General" Style="{StaticResource Heading}" />
                         <TextBlock Text="Manage background tray operation, startup behavior, and global keyboard shortcuts."
                                    Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,16" />
 

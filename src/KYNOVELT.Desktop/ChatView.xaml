@@ -1,20 +1,46 @@
-<UserControl x:Class="KYNOVELT.Desktop.ChatView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Grid Margin="20,12,20,16">
+<UserControl x:Class="KYNOVELT.Desktop.ChatView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:KYNOVELT.Desktop">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ActivitySteps">
+            <ItemsControl ItemsSource="{Binding Steps}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Expander Foreground="{DynamicResource Muted}" Margin="0,1">
+                            <Expander.Header>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding CompactIcon}" Margin="0,0,7,0" />
+                                    <TextBlock Text="{Binding CompactSummary}" FontSize="12.5" Foreground="{DynamicResource Ink}" />
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Margin="19,4,0,6">
+                                <TextBlock Text="{Binding State}" FontSize="12" Foreground="{DynamicResource Muted}" />
+                                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12.5" />
+                                <TextBox Text="{Binding Evidence,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110"
+                                         VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource Muted}" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" />
+                            </StackPanel>
+                        </Expander>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid Margin="24,12,24,18">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Centered Conversation & Action Stream (MaxWidth 760) -->
+        <!-- Centered Conversation & Action Stream (MaxWidth 740) -->
         <Grid Grid.Row="0">
             <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnScroll">
-                <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Margin="0,8,0,12">
+                <StackPanel MaxWidth="740" HorizontalAlignment="Stretch" Margin="0,8,0,12">
                     <ItemsControl ItemsSource="{Binding SelectedThread.Messages}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="0,0,0,10">
                                     <!-- User Message -->
-                                    <Border CornerRadius="12" Padding="14,10" BorderThickness="1" HorizontalAlignment="Right" MaxWidth="620"
+                                    <Border CornerRadius="14" Padding="16,11" BorderThickness="1" HorizontalAlignment="Right" MaxWidth="620"
                                             Background="{DynamicResource HudUserBubbleBg}" BorderBrush="{DynamicResource HudUserBubbleBorder}">
                                         <Border.Style>
                                             <Style TargetType="Border">
@@ -27,13 +53,12 @@
                                             </Style>
                                         </Border.Style>
                                         <TextBox Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
-                                                 Background="Transparent" Foreground="{DynamicResource Ink}" Padding="0" FontSize="13.5"
+                                                 Background="Transparent" Foreground="{DynamicResource Ink}" Padding="0" FontSize="14.5" TextBlock.LineHeight="23"
                                                  AutomationProperties.Name="Message text" />
                                     </Border>
 
                                     <!-- Model Reply -->
-                                    <Border CornerRadius="12" Padding="16,12" BorderThickness="1"
-                                            Background="{DynamicResource HudModelBubbleBg}" BorderBrush="{DynamicResource Line}">
+                                    <Border Padding="0,8,0,12" Background="Transparent">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -53,17 +78,42 @@
                                                             Margin="0,0,6,0" ToolTip="Copy message text" />
                                                     <TextBlock Text="{Binding Time}" FontSize="11" Foreground="{DynamicResource MutedSubtle}" VerticalAlignment="Center" />
                                                 </StackPanel>
-                                                <TextBlock Text="KYNOVELT" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
+                                                <TextBlock Text="Kynovelt" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
                                             </DockPanel>
-                                            <TextBox Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
-                                                     Background="Transparent" Foreground="{DynamicResource Ink}" Padding="0" FontSize="13.5"
-                                                     AutomationProperties.Name="Message text" />
+                                            <ItemsControl ItemsSource="{Binding ReplyParts}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid>
+                                                            <TextBox Visibility="{Binding IsProse,Converter={StaticResource Visible}}"
+                                                                     Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                                                     Background="Transparent" BorderThickness="0" Padding="0,2,0,7"
+                                                                     Foreground="{DynamicResource Ink}" FontSize="14.5" TextBlock.LineHeight="23"
+                                                                     AutomationProperties.Name="Message text" />
+                                                            <Border Visibility="{Binding IsCode,Converter={StaticResource Visible}}"
+                                                                    Background="{DynamicResource HudTerminalBg}" CornerRadius="10" Padding="12"
+                                                                    Margin="0,4,0,10">
+                                                                <StackPanel>
+                                                                    <DockPanel Margin="0,0,0,6">
+                                                                        <Button DockPanel.Dock="Right" Content="Copy" Style="{StaticResource HudMiniButton}"
+                                                                                Click="CopyCode" AutomationProperties.Name="Copy code" />
+                                                                        <TextBlock Text="{Binding Language}" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
+                                                                    </DockPanel>
+                                                                    <TextBox Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap"
+                                                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                                                             FontFamily="Cascadia Mono, Consolas" FontSize="13"
+                                                                             HorizontalScrollBarVisibility="Auto" Foreground="{DynamicResource Ink}"
+                                                                             AutomationProperties.Name="Assistant code" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                     </Border>
 
                                     <!-- Execution Outcome Summary (Compact Collapsible Pill) -->
-                                    <Border CornerRadius="8" Padding="10,6" BorderThickness="1" HorizontalAlignment="Left"
-                                            Background="{DynamicResource HudExecBubbleBg}" BorderBrush="{DynamicResource Line}">
+                                    <Border CornerRadius="8" Padding="0,5" Background="Transparent">
                                         <Border.Style>
                                             <Style TargetType="Border">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -78,13 +128,16 @@
                                             <Expander.Header>
                                                 <StackPanel Orientation="Horizontal">
                                                     <Ellipse Width="6" Height="6" Fill="{DynamicResource HudOnline}" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{Binding Author}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Ink}" />
+                                                    <TextBlock Text="{Binding ActivityLabel}" FontSize="12.5" FontWeight="Medium" Foreground="{DynamicResource Ink}" />
                                                     <TextBlock Text="{Binding Time}" FontSize="11" Foreground="{DynamicResource MutedSubtle}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Expander.Header>
-                                            <TextBox Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
-                                                     Background="Transparent" Foreground="{DynamicResource Muted}" Padding="0" Margin="0,6,0,0" FontSize="12"
-                                                     AutomationProperties.Name="Message text" />
+                                            <StackPanel Margin="18,6,0,0">
+                                                <ContentControl Content="{Binding Run}" ContentTemplate="{StaticResource ActivitySteps}" />
+                                                <TextBox Text="{Binding Text,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                                                         Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Muted}"
+                                                         Padding="0,4" FontSize="12" AutomationProperties.Name="Task outcome details" />
+                                            </StackPanel>
                                         </Expander>
                                     </Border>
                                 </Grid>
@@ -92,64 +145,29 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- Compact Collapsible Step Pills for Active / Recent Task -->
-                    <ItemsControl ItemsSource="{Binding Inspected.Steps}" Visibility="{Binding HasRun,Converter={StaticResource Visible}}" Margin="0,0,0,10">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                                        CornerRadius="8" Padding="9,5" Margin="0,0,6,6">
-                                    <Expander IsExpanded="False" Foreground="{DynamicResource Ink}">
-                                        <Expander.Header>
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding CompactIcon}" FontWeight="Bold" FontSize="11.5" Margin="0,0,6,0" VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource Accent}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsVerified}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource HudOnline}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding IsFailed}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource HudDanger}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding IsAwaitingApproval}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource HudWarning}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                                <TextBlock Text="{Binding CompactSummary}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Expander.Header>
-                                        <StackPanel Margin="0,6,0,2" MaxWidth="460">
-                                            <TextBlock Text="{Binding State}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
-                                            <TextBlock Text="{Binding Target}" FontFamily="Cascadia Code, Consolas" FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0" />
-                                            <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="{DynamicResource Ink}" TextWrapping="Wrap" Margin="0,3,0,0" />
-                                            <TextBox Text="{Binding Evidence,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110" VerticalScrollBarVisibility="Auto"
-                                                     Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Muted}" FontFamily="Cascadia Code, Consolas" FontSize="10.5" Margin="0,4,0,0" />
-                                        </StackPanel>
-                                    </Expander>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <Expander Visibility="{Binding HasActiveChatRun,Converter={StaticResource Visible}}" Margin="0,3,0,12"
+                              Foreground="{DynamicResource Muted}" AutomationProperties.Name="Current task activity">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Style="{StaticResource ActivityDot}" Margin="0,0,7,0" />
+                                <TextBlock Text="{Binding ChatActivityLabel}" FontSize="12.5" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <ContentControl Content="{Binding Inspected}" ContentTemplate="{StaticResource ActivitySteps}" />
+                    </Expander>
 
                     <!-- Live Streaming Assistant Reply Card -->
                     <Border Visibility="{Binding IsStreamingReply,Converter={StaticResource Visible}}"
-                            Style="{StaticResource HudStreamingCard}" CornerRadius="12" Padding="16,12" Margin="0,0,0,10"
+                            Background="Transparent" Padding="0,6" Margin="0,0,0,10"
                             AutomationProperties.Name="Streaming assistant response">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                 <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,0,7,0" VerticalAlignment="Center" />
-                                <TextBlock Text="KYNOVELT" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" />
+                                <TextBlock Text="Kynovelt" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" />
                             </StackPanel>
                             <TextBox Text="{Binding StreamingReplyText,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
                                      BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}"
-                                     Padding="0" FontSize="13.5" AutomationProperties.Name="Streaming reply text" />
+                                     Padding="0" FontSize="14.5" TextBlock.LineHeight="23" AutomationProperties.Name="Streaming reply text" />
                         </StackPanel>
                     </Border>
 
@@ -178,20 +196,47 @@
                         </StackPanel>
                     </Border>
 
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Minimal Centered Empty State -->
+            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" MaxWidth="480"
+                        Visibility="{Binding Empty,Converter={StaticResource Visible}}">
+                <TextBlock Text="What should we build or do?" HorizontalAlignment="Center" TextAlignment="Center"
+                           TextWrapping="Wrap" FontSize="28" FontWeight="SemiBold" Margin="0,0,0,16" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                            Visibility="{Binding ShowChatConnect,Converter={StaticResource Visible}}">
+                    <Button Style="{StaticResource Primary}" Content="Continue with ChatGPT"
+                            Command="{Binding QuickContinueChatGptCommand}" AutomationProperties.Name="Continue with ChatGPT" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource GhostButton}" Content="Use API key" Click="OpenProviderSettings" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Clean Centered Bottom Composer (MaxWidth 740) -->
+        <StackPanel Grid.Row="1" MaxWidth="740" HorizontalAlignment="Stretch">
+            <TextBlock Visibility="{Binding HasStorageNotice,Converter={StaticResource Visible}}" Text="{Binding StorageStatus}"
+                       Foreground="{DynamicResource Alert}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6" />
+            <TextBlock Visibility="{Binding HasFeedback,Converter={StaticResource Visible}}" Text="{Binding Feedback}"
+                       Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <TextBlock Text="{Binding ForegroundAttention}" Visibility="{Binding HasForegroundAttention,Converter={StaticResource Visible}}"
+                       Foreground="{DynamicResource HudWarning}" FontSize="12" FontWeight="Medium" TextWrapping="Wrap" Margin="0,0,0,6" />
+
                     <!-- Inline Approval Card (Ask Me / Approve for Me) -->
                     <Border x:Name="InlineApprovalCard" Visibility="{Binding ShowActionReview,Converter={StaticResource Visible}}"
-                            Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource HudWarning}" BorderThickness="1.5"
+                            Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
                             CornerRadius="12" Padding="16" Margin="0,4,0,10" AutomationProperties.Name="Pending action review">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <Border DockPanel.Dock="Right" Background="{DynamicResource HudWarningBg}" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
-                                    <TextBlock Text="Approval required" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource HudWarning}" />
-                                </Border>
-                                <TextBlock Text="{Binding PendingReviewSummary}" FontSize="13.5" FontWeight="SemiBold"
+                                <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{DynamicResource HudWarning}"
+                                         Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding PendingReviewTitle}" FontSize="13.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource Ink}" TextWrapping="Wrap" VerticalAlignment="Center"
                                            AutomationProperties.Name="Pending approval summary" />
                             </DockPanel>
 
+                            <TextBlock Text="{Binding PendingReviewTarget}" FontSize="12" Foreground="{DynamicResource Muted}"
+                                       TextTrimming="CharacterEllipsis" Margin="15,0,0,4" AutomationProperties.Name="Pending action target" />
                             <StackPanel Visibility="{Binding IsReviewingVisionImage,Converter={StaticResource Visible}}" Margin="0,0,0,8">
                                 <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" />
                                 <Image Source="{Binding VisionImagePreview}" MaxHeight="160" Stretch="Uniform" HorizontalAlignment="Left"
@@ -202,71 +247,60 @@
 
                             <Border Background="{DynamicResource HudTerminalBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Padding="10,8">
                                 <TextBox Text="{Binding Inspected.Proposal,Mode=OneWay}" AutomationProperties.Name="Exact action details"
-                                         IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                                         IsReadOnly="True" TextWrapping="Wrap" MaxHeight="100" VerticalScrollBarVisibility="Auto"
                                          Padding="0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Muted}"
                                          FontFamily="Cascadia Code, Consolas" FontSize="11.5" />
                             </Border>
 
                             <WrapPanel Margin="0,12,0,0">
-                                <Button x:Name="ApproveButton" Content="{Binding ReviewApprovalLabel}" Tag="{Binding Pending}"
+                                <Button x:Name="ApproveButton" Content="Allow once" Tag="{Binding Pending}"
                                         Click="Approve" IsEnabled="{Binding CanApproveInline}" Style="{StaticResource Primary}"
                                         AutomationProperties.Name="Approve pending action" Margin="0,0,8,0" />
-                                <Button Content="Always Allow" Command="{Binding AlwaysAllowApplication}"
+                                <Button Content="Always allow" Command="{Binding AlwaysAllowApplication}"
                                         Visibility="{Binding CanAlwaysAllowApplication,Converter={StaticResource Visible}}"
                                         Style="{StaticResource Action}" AutomationProperties.Name="Always allow application" Margin="0,0,8,0" />
                                 <Button x:Name="DenyButton" Content="Deny" Tag="{Binding Pending}"
-                                        Click="Deny" IsEnabled="{Binding CanApproveInline}" Style="{StaticResource HudDangerButton}"
+                                        Click="Deny" IsEnabled="{Binding CanApproveInline}" Style="{StaticResource GhostButton}"
                                         AutomationProperties.Name="Deny pending action" />
                             </WrapPanel>
                         </StackPanel>
                     </Border>
-                </StackPanel>
-            </ScrollViewer>
+            <local:ChatGptSignInPanel Margin="0,0,0,8" />
 
-            <!-- Minimal Centered Empty State -->
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24" MaxWidth="480"
-                        Visibility="{Binding Empty,Converter={StaticResource Visible}}">
-                <Image Source="{StaticResource BrandMark}" Width="40" Height="40" Margin="0,0,0,14" />
-                <TextBlock Text="What would you like to do?" HorizontalAlignment="Center" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,6" />
-                <TextBlock Text="Ask a question, edit files in a project, or run desktop actions with exact approvals."
-                           Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" FontSize="13" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,0,0,8">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Empty}" Value="False" />
+                                    <Condition Binding="{Binding ShowChatConnect}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <Button Style="{StaticResource Primary}" Content="Continue with ChatGPT"
+                        Command="{Binding QuickContinueChatGptCommand}" AutomationProperties.Name="Continue with ChatGPT" Margin="0,0,8,0" />
+                <Button Style="{StaticResource GhostButton}" Content="Use API key" Click="OpenProviderSettings" />
             </StackPanel>
-        </Grid>
-
-        <!-- Clean Centered Bottom Composer (MaxWidth 760) -->
-        <StackPanel Grid.Row="1" MaxWidth="760" HorizontalAlignment="Stretch">
-            <TextBlock Visibility="{Binding HasStorageNotice,Converter={StaticResource Visible}}" Text="{Binding StorageStatus}"
-                       Foreground="{DynamicResource Alert}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6" />
-            <TextBlock Visibility="{Binding HasFeedback,Converter={StaticResource Visible}}" Text="{Binding Feedback}"
-                       Foreground="{DynamicResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
-            <TextBlock Text="{Binding ForegroundAttention}" Visibility="{Binding HasForegroundAttention,Converter={StaticResource Visible}}"
-                       Foreground="{DynamicResource HudWarning}" FontSize="12" FontWeight="Medium" TextWrapping="Wrap" Margin="0,0,0,6" />
-
-            <!-- Understated Connect AI Banner (Only when no provider is configured) -->
-            <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="10" Padding="12,8" Margin="0,0,0,8" Visibility="{Binding ShowConnectBanner,Converter={StaticResource Visible}}">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource Primary}" Padding="10,5" Content="Continue with ChatGPT"
-                                Command="{Binding QuickContinueChatGptCommand}" AutomationProperties.Name="Continue with ChatGPT" Margin="0,0,6,0" />
-                        <Button Style="{StaticResource Action}" Padding="10,5" Content="Provider settings" Command="{Binding Settings}" />
-                    </StackPanel>
-                    <TextBlock Text="Connect an AI provider to get started." TextWrapping="Wrap" VerticalAlignment="Center"
-                               Foreground="{DynamicResource Muted}" FontSize="12.5" Margin="0,0,10,0" />
-                </DockPanel>
-            </Border>
 
             <!-- Composer Card (Rounded 14px) -->
-            <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="14,10">
+            <Border Background="{DynamicResource HudInputBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="18" Padding="16,12">
+                <Border.Effect>
+                    <DropShadowEffect Color="#101114" BlurRadius="18" ShadowDepth="3" Opacity="0.22" />
+                </Border.Effect>
                 <StackPanel>
                     <Grid>
                         <TextBox x:Name="Editor" PreviewKeyDown="EditorKeyDown" AutomationProperties.Name="Message"
                                  Text="{Binding Input,UpdateSourceTrigger=PropertyChanged}"
-                                 MinHeight="32" MaxHeight="160" MaxLength="16000" Padding="2,4" FontSize="13.5"
+                                 MinHeight="32" MaxHeight="160" MaxLength="16000" Padding="2,4" FontSize="14.5" TextBlock.LineHeight="23"
                                  VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
                                  BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
                                  TextWrapping="Wrap" />
-                        <TextBlock Text="Ask KYNOVELT to do anything..." Foreground="{DynamicResource MutedSubtle}" Margin="4,5"
+                        <TextBlock Text="Ask KYNOVELT anything..." Foreground="{DynamicResource MutedSubtle}" Margin="4,5"
                                    FontSize="13.5" IsHitTestVisible="False">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
@@ -281,32 +315,50 @@
                         </TextBlock>
                     </Grid>
 
-                    <!-- Subtle Bottom Row Inside Composer -->
-                    <DockPanel Margin="0,8,0,0">
+                    <DockPanel Margin="0,9,0,0">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Style="{StaticResource Action}" Content="Stop" Command="{Binding Cancel}"
-                                    Visibility="{Binding Busy,Converter={StaticResource Visible}}" Padding="10,5" Margin="0,0,6,0" />
-                            <Button Style="{StaticResource Primary}" Command="{Binding Send}" AutomationProperties.Name="Send message"
-                                    ToolTip="Send (Ctrl+Enter)" Padding="14,6">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding ComposerAction}" FontSize="12.5" />
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Style="{StaticResource GhostButton}" Command="{Binding Workspaces}" Padding="7,5" Margin="0,0,4,0"
-                                    ToolTip="Attach authorized folder" AutomationProperties.Name="Attach folder">
-                                <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE8B7;" Foreground="{DynamicResource Muted}" />
-                            </Button>
-                            <Button Style="{StaticResource GhostButton}" Command="{Binding ToggleVoiceModeCommand}" Padding="7,5" Margin="0,0,6,0"
+                            <Button Style="{StaticResource CircleButton}" Command="{Binding ToggleVoiceModeCommand}" Margin="0,0,8,0"
                                     ToolTip="Voice mode" AutomationProperties.Name="Voice mode">
-                                <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE720;" Foreground="{DynamicResource Muted}" />
+                                <Path Data="M0,5 V9 M3,2 V12 M6,0 V14 M9,3 V11 M12,5 V9"
+                                      Stroke="{DynamicResource Ink}" StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Button>
-                            <Border Background="{DynamicResource Subtle}" CornerRadius="6" Padding="7,3" VerticalAlignment="Center"
-                                    Visibility="{Binding HasWorkspaceCapability,Converter={StaticResource Visible}}">
-                                <TextBlock Text="{Binding WorkspaceCapabilityLabel}" FontSize="11" Foreground="{DynamicResource Muted}" />
-                            </Border>
+                            <Button Command="{Binding Send}" AutomationProperties.Name="Send message" ToolTip="Send (Ctrl+Enter)"
+                                    Background="{DynamicResource PrimaryFill}" BorderBrush="{DynamicResource PrimaryFill}"
+                                    Visibility="{Binding ShowSendButton,Converter={StaticResource Visible}}" Style="{StaticResource CircleButton}">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE74A;" Foreground="{DynamicResource PrimaryText}" />
+                            </Button>
+                            <Button Style="{StaticResource CircleButton}" Command="{Binding Cancel}" ToolTip="Stop current task"
+                                    AutomationProperties.Name="Stop current task"
+                                    Visibility="{Binding ShowComposerStop,Converter={StaticResource Visible}}">
+                                <Border Width="9" Height="9" CornerRadius="2" Background="{DynamicResource HudDanger}" />
+                            </Button>
+                            <Button Style="{StaticResource Primary}" Command="{Binding Send}" Content="Steer"
+                                    ToolTip="Send task revision (Ctrl+Enter)" AutomationProperties.Name="Send task revision"
+                                    Visibility="{Binding CanShowComposerRevision,Converter={StaticResource Visible}}" Margin="6,0,0,0" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource GhostButton}" Click="OpenFolderMenu" IsEnabled="{Binding Editable}" Padding="8,5" Margin="0,0,4,0"
+                                    ToolTip="Open a project or authorize a folder" AutomationProperties.Name="Attach folder">
+                                <Button.ContextMenu>
+                                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                        <MenuItem Header="Open project folder" Command="{Binding Projects}" />
+                                        <MenuItem Header="Authorize a folder" Command="{Binding Workspaces}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE710;" Foreground="{DynamicResource Muted}" />
+                            </Button>
+                            <Button Style="{StaticResource Action}" Click="OpenPermissionMenu" IsEnabled="{Binding Editable}"
+                                    Content="{Binding ComposerPermissionLabel}" AutomationProperties.Name="Permission mode"
+                                    ToolTip="Ask Me reviews each proposal. Approve for Me runs routine work. Full Access grants broader in-scope actions with required safety reviews.">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Ask Me" Tag="AskMe" Click="SelectPermissionMode" />
+                                        <MenuItem Header="Approve for Me" Tag="ApproveForMe" Click="SelectPermissionMode" />
+                                        <MenuItem Header="Full Access" Tag="FullAccess" Click="SelectPermissionMode" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                         </StackPanel>
                     </DockPanel>
                 </StackPanel>

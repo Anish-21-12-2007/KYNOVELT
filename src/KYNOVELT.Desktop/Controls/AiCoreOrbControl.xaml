@@ -99,7 +99,7 @@
             <!-- Listening expanding ripple ring -->
             <Ellipse x:Name="PulseRing" Margin="20" StrokeThickness="1.5" Opacity="0" RenderTransformOrigin="0.5,0.5">
                 <Ellipse.Stroke>
-                    <SolidColorBrush x:Name="PulseRingBrush" Color="#22C55E" />
+                    <SolidColorBrush x:Name="PulseRingBrush" Color="#A3A5FA" />
                 </Ellipse.Stroke>
                 <Ellipse.RenderTransform>
                     <ScaleTransform x:Name="PulseRingScale" ScaleX="1" ScaleY="1" />
@@ -169,6 +169,23 @@
                     </Ellipse.Stroke>
                 </Ellipse>
             </Grid>
+            <UniformGrid x:Name="AudioBars" Columns="5" Rows="1" Width="78" Height="43"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+                <UniformGrid.Resources>
+                    <Style TargetType="Border">
+                        <Setter Property="Width" Value="7" />
+                        <Setter Property="Height" Value="38" />
+                        <Setter Property="CornerRadius" Value="4" />
+                        <Setter Property="Background" Value="#E6E7FF" />
+                        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+                    </Style>
+                </UniformGrid.Resources>
+                <Border><Border.RenderTransform><ScaleTransform x:Name="AudioBar1" ScaleY="0.16" /></Border.RenderTransform></Border>
+                <Border><Border.RenderTransform><ScaleTransform x:Name="AudioBar2" ScaleY="0.20" /></Border.RenderTransform></Border>
+                <Border><Border.RenderTransform><ScaleTransform x:Name="AudioBar3" ScaleY="0.27" /></Border.RenderTransform></Border>
+                <Border><Border.RenderTransform><ScaleTransform x:Name="AudioBar4" ScaleY="0.20" /></Border.RenderTransform></Border>
+                <Border><Border.RenderTransform><ScaleTransform x:Name="AudioBar5" ScaleY="0.16" /></Border.RenderTransform></Border>
+            </UniformGrid>
         </Grid>
     </Viewbox>
 </UserControl>

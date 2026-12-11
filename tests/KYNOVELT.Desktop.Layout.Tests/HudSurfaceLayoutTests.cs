@@ -110,19 +110,21 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             var panel = Assert.IsType<VoiceModePanel>(window.Content);
             window.Content = null;
             panel.DataContext = data;
-            int targetHeight = showTranscript ? 330 : 195;
-            var root = Page(panel, 280, targetHeight, shell: false);
-            Assert.InRange(panel.ActualWidth, 260, 280);
+            int targetHeight = showTranscript ? 150 : 76;
+            var root = Page(panel, 300, targetHeight, shell: false);
+            Assert.Equal(300, panel.ActualWidth);
+            Assert.InRange(panel.ActualHeight, 75, 151);
             Assert.False(panel.IsLoaded);
             Fits(Named<TextBlock>(root, "Voice state"), root, root);
-            Fits(Named<Button>(root, "Toggle voice listening"), root, root);
             Fits(Named<Button>(root, "Mute mic"), root, root);
             Fits(Named<Button>(root, "Interrupt voice"), root, root);
             Fits(Named<Button>(root, "Switch to text"), root, root);
-            Fits(ButtonWith(panel, "Download JARVIS Voice Pack"), root, root);
+            Fits(Named<Button>(root, "Offline voice pack settings"), root, root);
             if (showTranscript)
             {
                 Fits(Named<TextBox>(root, "Local dictation transcript"), root, root);
+                panel.DataContext = new VoiceLayoutData { HasVoiceTranscript = false };
+                Settle(root);
                 Fits(Named<TextBox>(root, "Spoken text"), root, root);
             }
             Save(root, showTranscript ? "voice-transcript" : "voice-compact");
@@ -148,6 +150,33 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         var download = ButtonWith(view, "Download JARVIS Voice Pack");
         Fits(download, scroll, root);
         Save(root, $"settings-voice-{width}x{height}");
+    });
+
+    [Theory]
+    [InlineData(420)]
+    [InlineData(740)]
+    public void PendingSignInPanelShowsSelectableUrlAndBothActions(int width) => host.Run(() =>
+    {
+        const string link = "https://auth.example.test/authorize?state=layout-fixture&code_challenge=mock-value";
+        var panel = new ChatGptSignInPanel
+        {
+            DataContext = new
+            {
+                HasPendingChatGptSignInUrl = true,
+                PendingChatGptSignInUrl = link,
+                CopyChatGptSignInLinkLabel = "Copy sign-in link",
+                CopyChatGptSignInLinkCommand = LayoutCommand.Enabled,
+                Cancel = LayoutCommand.Enabled
+            }
+        };
+        var root = Page(panel, width, 125);
+        var url = Named<TextBox>(root, "ChatGPT sign-in link");
+        Assert.Equal(link, url.Text);
+        Assert.True(url.IsReadOnly);
+        Fits(url, root, root);
+        Fits(Named<Button>(root, "Copy sign-in link"), root, root);
+        Fits(Named<Button>(root, "Cancel ChatGPT sign-in"), root, root);
+        Save(root, "chatgpt-sign-in-layout");
     });
 
     private static Border Page(FrameworkElement view, int width, int height, bool shell = true)

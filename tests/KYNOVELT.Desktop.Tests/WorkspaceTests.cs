@@ -494,8 +494,7 @@ public partial class WorkspaceTests(ITestOutputHelper output)
         Assert.Empty(Bars());
         vm.ComputerUseEnabled = true;
         var window = Assert.Single(Bars());
-        Assert.False(window.Topmost);
-        window.Width = 390;
+        Assert.True(window.Topmost);
         host.Window.WindowState = WindowState.Minimized;
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         Assert.Same(window, Assert.Single(Bars()));
@@ -520,8 +519,7 @@ public partial class WorkspaceTests(ITestOutputHelper output)
             Assert.Equal("Independent main-window draft", vm.Input);
             host.Window.WindowState = WindowState.Normal;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Assert.Same(window, Assert.Single(Bars()));
-            Assert.False(window.Topmost);
+            Assert.Empty(Bars());
             vm.Chat.Execute(null);
             vm.OpenFloatingWork.Execute(null);
             Assert.Same(window, Assert.Single(Bars()));
@@ -543,23 +541,23 @@ public partial class WorkspaceTests(ITestOutputHelper output)
                 Assert.True(reviewVm.GrantWorkspace(barRoot.FullName, true));
                 using var reviewHost = new SettingsCaptureWindow(new MainWindow(reviewVm) { ShowInTaskbar = false, ShowActivated = false });
                 reviewHost.Window.Show();
+                reviewHost.Window.WindowState = WindowState.Minimized;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 var reviewBar = Assert.Single(Application.Current.Windows.OfType<WorkWindow>(), w => w.DataContext == reviewVm && w.IsVisible);
                 try
                 {
-                    reviewHost.Window.WindowState = WindowState.Minimized;
-                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     reviewVm.BarInput = "Create bar-reviewed.txt";
                     var running = reviewVm.SubmitBarAsync();
                     await WaitForReview(reviewVm);
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
 
                     var barSummary = Assert.IsType<TextBlock>(reviewBar.FindName("PendingReviewText"));
+                    var target = Assert.IsType<TextBlock>(reviewBar.FindName("PendingReviewTargetText"));
                     var barButton = Assert.IsType<Button>(reviewBar.FindName("ReviewPendingButton"));
                     Assert.True(barSummary.IsVisible);
                     Assert.True(barButton.IsVisible);
-                    Assert.Contains("file.create", barSummary.Text);
-                    Assert.Contains("bar-reviewed.txt", barSummary.Text);
+                    Assert.Equal("Create bar-reviewed.txt", barSummary.Text);
+                    Assert.Contains("bar-reviewed.txt", target.Text);
 
                     barButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

@@ -19,6 +19,25 @@ public partial class VoiceModePanel : UserControl
             win.DragWindow(e);
     }
 
+    private void ToggleMicrophone(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel vm) return;
+        if (vm.IsVoiceListening) vm.ToggleMicCommand.Execute(null);
+        else vm.ToggleVoiceListeningCommand.Execute(null);
+    }
+
+    private void OpenOfflineVoiceSettings(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel vm || !vm.OpenVoiceAudioSettingsCommand.CanExecute(null)) return;
+        vm.OpenVoiceAudioSettingsCommand.Execute(null);
+        if (Window.GetWindow(this) is VoiceModeWindow window)
+        {
+            var owner = window.Owner;
+            window.Close();
+            owner?.Activate();
+        }
+    }
+
     private void SwitchToText(object sender, RoutedEventArgs e)
     {
         if (DataContext is WorkspaceViewModel vm)

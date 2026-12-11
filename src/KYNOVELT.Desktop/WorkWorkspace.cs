@@ -22,7 +22,9 @@ internal sealed partial class WorkspaceViewModel
         get => barInput;
         set
         {
-            if (Set(ref barInput, value)) System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+            if (!Set(ref barInput, value)) return;
+            Changed(nameof(HasBarSubmission));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -53,6 +55,18 @@ internal sealed partial class WorkspaceViewModel
     public string BarLastReply => thread.Messages.LastOrDefault(m => m.Author.EndsWith(" · model", StringComparison.Ordinal))?.Text ?? "";
     public bool HasBarReply => IsStreamingReply || !string.IsNullOrWhiteSpace(BarLastReply);
     public string BarDisplayReply => IsStreamingReply ? StreamingReplyText : BarLastReply;
+    public string WorkBarResult
+    {
+        get
+        {
+            if (Busy) return "";
+            var reply = thread.Messages.LastOrDefault(message => message.IsAssistant);
+            if (reply == null) return "";
+            return reply.ReplyParts.FirstOrDefault(part => part.IsProse && !string.IsNullOrWhiteSpace(part.Text))?.Text.Trim()
+                ?? "Open the workspace to see the reply.";
+        }
+    }
+    public bool HasWorkBarResult => !string.IsNullOrEmpty(WorkBarResult);
     public string BarReplyHeaderLabel => IsStreamingReply ? "STREAMING RESPONSE" : "ASSISTANT REPLY";
     public bool WorkProviderReady => profile?.Config.Capabilities.NativeFunctions == true && profile.Connection is IAgentProvider;
     public string WorkModel => profile?.Label ?? "Local commands · no model selected";
@@ -60,6 +74,8 @@ internal sealed partial class WorkspaceViewModel
     public string ComposerHint => InWorkMode ? "Describe the job for your model or run a local command in your workspace." : "Ask a question or continue an earlier conversation.";
     public string ComposerAction => CanSteer ? "Revise task" : InWorkMode ? "Run task" : "Send";
     public string ComposerPlaceholder => InWorkMode ? "Describe a task for KYNOVELT…" : "Message KYNOVELT…";
+    public bool HasBarSubmission => !string.IsNullOrWhiteSpace(BarInput);
+    public string WorkBarStatus => IsPaused ? "Paused" : HasForegroundAttention ? "Waiting for window focus" : ChatActivityLabel;
     public string WorkActivity => IsPaused && !stopped ? "Paused" : Activity;
     public string WorkPauseLabel => paused ? "Resume" : "Pause";
     public bool AwaitingClarification => CanReview && pending?.Action.Tool == WorkClarification.Definition.Name;

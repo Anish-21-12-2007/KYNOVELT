@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Threading;
 using KYNOVELT.Core;
 using KYNOVELT.Providers;
 using KYNOVELT.Storage;
@@ -20,6 +23,12 @@ internal sealed partial class WorkspaceViewModel
     private bool rememberChatGpt;
     private bool enableChatGptTools = true;
     private bool isSigningInChatGpt;
+    private string? pendingChatGptSignInUrl;
+    private string copyChatGptSignInLinkLabel = "Copy sign-in link";
+    private DataObject? copiedChatGptSignInLink;
+    private DispatcherTimer? copyChatGptSignInLinkTimer;
+    private Command? copyChatGptSignInLinkCommand;
+
     private string chatGptNotice = "";
     private SessionProfile? chatGptProfile;
     private Command? quickContinueChatGptCommand;
@@ -77,9 +86,79 @@ internal sealed partial class WorkspaceViewModel
         private set
         {
             if (Set(ref isSigningInChatGpt, value))
+            {
                 Changed(nameof(ChatGptState));
+                Changed(nameof(ShowChatConnect));
+            }
         }
     }
+    public string? PendingChatGptSignInUrl => pendingChatGptSignInUrl;
+    public bool HasPendingChatGptSignInUrl => pendingChatGptSignInUrl != null;
+    public string CopyChatGptSignInLinkLabel
+    {
+        get => copyChatGptSignInLinkLabel;
+        private set => Set(ref copyChatGptSignInLinkLabel, value);
+    }
+    public Command CopyChatGptSignInLinkCommand => copyChatGptSignInLinkCommand ??=
+        new(CopyChatGptSignInLink, () => HasPendingChatGptSignInUrl);
+
+    private void SetPendingChatGptSignInLink(Uri? url)
+    {
+        if (!Set(ref pendingChatGptSignInUrl, url?.AbsoluteUri, nameof(PendingChatGptSignInUrl))) return;
+        if (url == null)
+        {
+            ResetChatGptCopyLabel();
+            if (copiedChatGptSignInLink is { } data)
+            {
+                copiedChatGptSignInLink = null;
+                try
+                {
+                    if (Clipboard.IsCurrent(data)) Clipboard.Clear();
+                }
+                catch (ExternalException) { /* The clipboard can be locked by another process. */ }
+                finally { data.SetData(DataFormats.UnicodeText, "", autoConvert: false); }
+            }
+        }
+        Changed(nameof(HasPendingChatGptSignInUrl));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void CopyChatGptSignInLink()
+    {
+        if (pendingChatGptSignInUrl is not { } url) return;
+        try
+        {
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, url, autoConvert: false);
+            data.SetData("ExcludeClipboardContentFromMonitorProcessing", new MemoryStream(new byte[1]), autoConvert: false);
+            Clipboard.SetDataObject(data, copy: false);
+            copiedChatGptSignInLink = data;
+            CopyChatGptSignInLinkLabel = "Copied";
+        }
+        catch (ExternalException)
+        {
+            CopyChatGptSignInLinkLabel = "Clipboard busy";
+        }
+        if (copyChatGptSignInLinkTimer == null)
+        {
+            copyChatGptSignInLinkTimer = new DispatcherTimer(DispatcherPriority.Normal, ui)
+            {
+                Interval = TimeSpan.FromSeconds(2)
+            };
+            copyChatGptSignInLinkTimer.Tick += OnChatGptCopyLabelTimeout;
+        }
+        copyChatGptSignInLinkTimer.Stop();
+        copyChatGptSignInLinkTimer.Start();
+    }
+
+    private void OnChatGptCopyLabelTimeout(object? sender, EventArgs args) => ResetChatGptCopyLabel();
+
+    private void ResetChatGptCopyLabel()
+    {
+        copyChatGptSignInLinkTimer?.Stop();
+        CopyChatGptSignInLinkLabel = "Copy sign-in link";
+    }
+
     public string ChatGptNotice { get => chatGptNotice; private set => Set(ref chatGptNotice, value); }
     public string ChatGptState => IsSigningInChatGpt ? "Signing in" : chatGptSelected?.StateFor(chatGptModel?.Slug) ?? "Not connected";
     public string ChatGptModelLabel => chatGptModel?.DisplayName ?? chatGptModel?.Slug ?? "Select model";
@@ -167,7 +246,13 @@ internal sealed partial class WorkspaceViewModel
                     if (ui.CheckAccess()) ChatGptNotice = message;
                     else ui.Invoke(() => ChatGptNotice = message);
                 }
-                var opened = await chatGptOAuth.SignInAsync(chatGptHost, selected?.Account, promptConsent, browser, ReportProgress, token);
+                void ReportLink(Uri? url)
+                {
+                    if (ui.CheckAccess()) SetPendingChatGptSignInLink(url);
+                    else ui.Invoke(() => SetPendingChatGptSignInLink(url));
+                }
+                var opened = await chatGptOAuth.SignInAsync(chatGptHost, selected?.Account, promptConsent, browser,
+                    ReportProgress, ReportLink, token);
                 token.ThrowIfCancellationRequested();
                 if (selected == null && ChatGptAccounts.Any(x => x.Account.ClientId == opened.ClientId))
                     throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "This registration already exists. Choose it in the account list.");
@@ -194,6 +279,7 @@ internal sealed partial class WorkspaceViewModel
             {
                 if (selected != null && priorStatus is { } prior && selected.Status == ChatGptStatus.SigningIn)
                     selected.Status = prior;
+                SetPendingChatGptSignInLink(null);
                 IsSigningInChatGpt = false;
             }
         });

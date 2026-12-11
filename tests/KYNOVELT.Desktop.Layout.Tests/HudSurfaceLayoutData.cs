@@ -56,6 +56,7 @@ internal sealed class GraphicalLayoutData
     public string ComputerUseCommandInput { get; set; } = "";
     public string ComputerUsePlanText => "";
     public string VoiceStateLabel => "Idle";
+    public bool ShowVoiceDestinationCaption => false;
     public string MicButtonLabel => "Mute mic";
     public double AudioLevel => 0;
     public ICommand PreviewComputerUsePlanCommand => LayoutCommand.Disabled;
@@ -81,6 +82,8 @@ internal sealed class VoiceLayoutData
     public bool HasVoiceTranscript { get; set; } = true;
     public bool HasVoiceReply { get; set; } = true;
     public bool HasVoiceContent { get; set; } = true;
+    public bool ShowVoiceTranscriptCaption => HasVoiceTranscript;
+    public bool ShowVoiceReplyCaption => HasVoiceReply && !HasVoiceTranscript;
     public object[] VoiceWaveformLeft { get; } = Enumerable.Range(0, 15).Select(index => (object)new { Height = 8 + index * 2, Opacity = .65 }).ToArray();
     public IEnumerable<object> VoiceWaveformRight => VoiceWaveformLeft.Reverse();
     public string LiveTranscription => "Synthetic text for layout verification. No microphone was opened.";
@@ -113,6 +116,7 @@ internal sealed class VoiceLayoutData
     public ICommand ToggleVoiceListeningCommand => LayoutCommand.Enabled;
     public ICommand ToggleMicCommand => LayoutCommand.Enabled;
     public ICommand UseVoiceDraftCommand => LayoutCommand.Enabled;
+    public ICommand OpenVoiceAudioSettingsCommand => LayoutCommand.Enabled;
     public ICommand DownloadVoiceModelsCommand => LayoutCommand.Enabled;
     public ICommand ReadLastReplyCommand => LayoutCommand.Disabled;
     public ICommand TestVoiceSpeechCommand => LayoutCommand.Enabled;

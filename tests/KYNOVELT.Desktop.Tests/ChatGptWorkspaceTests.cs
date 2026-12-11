@@ -17,6 +17,17 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace KYNOVELT.Desktop.Tests;
 
+[Collection(nameof(DesktopWindowCollection))]
+public sealed class ChatGptWorkspaceTests
+{
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("deny")]
+    [InlineData("cancel")]
+    [InlineData("browser-error")]
+    public Task LiveSignInLinkFollowsLoopbackLifetime(string outcome) => WorkspaceTests.VerifyPendingChatGptSignInLink(outcome);
+}
+
 public partial class WorkspaceTests
 {
     private const string ModelList = """
@@ -50,6 +61,90 @@ public partial class WorkspaceTests
         return new(HttpStatusCode.OK) { Content = content };
     }
     private static HttpResponseMessage ModelResponse() => new(HttpStatusCode.OK) { Content = new StringContent(ModelList) };
+
+    internal static Task VerifyPendingChatGptSignInLink(string outcome) => OnDesktop(async () =>
+    {
+        using var fixture = new LocalStoreTests.Fixture();
+        using var signer = new ChatGptSigningFixture();
+        using var browserHttp = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+        var exchangeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowExchange = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string nonce = "";
+        int exchanges = 0;
+        var auth = new ChatGptOAuth(new ChatGptTransport(async (request, token) =>
+        {
+            if (request.Method == HttpMethod.Get)
+                return new(HttpStatusCode.OK) { Content = new StringContent(signer.Keys) };
+            exchanges++;
+            exchangeStarted.TrySetResult();
+            await allowExchange.Task.WaitAsync(token);
+            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                id_token = signer.SignIdToken(nonce), scope = "openid"
+            })) };
+        }));
+        await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: fixture.Open(), chatGptOAuth: auth);
+        bool linkWasVisibleBeforeLaunch = false;
+        Uri? authorization = null;
+        Assert.Null(vm.PendingChatGptSignInUrl);
+        var signIn = vm.SignInChatGptAsync(false, false, url =>
+        {
+            authorization = url;
+            linkWasVisibleBeforeLaunch = vm.PendingChatGptSignInUrl == url.AbsoluteUri;
+            if (outcome == "browser-error") throw new System.ComponentModel.Win32Exception();
+        }, () => { });
+        try
+        {
+            Assert.True(linkWasVisibleBeforeLaunch);
+            Assert.NotNull(authorization);
+            var query = ParseFormOrQuery(authorization.Query);
+            nonce = query["nonce"];
+            if (outcome is "complete" or "deny")
+            {
+                string result = outcome == "complete" ? "code=fixture-code&client_id=oaiapp_fixture06a" : "error=access_denied";
+                using var callback = await browserHttp.GetAsync(new Uri(query["redirect_uri"]) + $"?{result}&state={query["state"]}");
+                Assert.Equal(outcome == "complete" ? HttpStatusCode.OK : HttpStatusCode.BadRequest, callback.StatusCode);
+                if (outcome == "complete")
+                {
+                    await exchangeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Null(vm.PendingChatGptSignInUrl);
+                    Assert.True(vm.IsSigningInChatGpt);
+                    allowExchange.TrySetResult();
+                }
+            }
+            else if (outcome == "cancel")
+            {
+                Assert.True(vm.HasPendingChatGptSignInUrl);
+                vm.Cancel.Execute(null);
+            }
+
+            await signIn.WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.False(vm.IsSigningInChatGpt);
+            Assert.False(vm.HasPendingChatGptSignInUrl);
+            Assert.Null(vm.PendingChatGptSignInUrl);
+            Assert.False(vm.CopyChatGptSignInLinkCommand.CanExecute(null));
+            Assert.Equal(outcome == "complete" ? 1 : 0, exchanges);
+            Assert.Equal(outcome == "complete" ? 1 : 0, vm.ChatGptAccounts.Count);
+            Assert.False(vm.ChatGptDiagnosticReport.Contains(query["state"], StringComparison.Ordinal));
+            Assert.Empty(vm.SelectedThread.Messages);
+            using var archive = ZipFile.OpenRead(fixture.Snapshot);
+            foreach (var entry in archive.Entries)
+            {
+                using var stream = entry.Open();
+                using var bytes = new MemoryStream();
+                await stream.CopyToAsync(bytes);
+                Assert.False(Encoding.UTF8.GetString(bytes.ToArray()).Contains(query["state"], StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            if (!signIn.IsCompleted)
+            {
+                vm.CancelCurrent();
+                await signIn;
+            }
+        }
+    });
 
     [Fact]
     public void ChatGptVaultIsAnEncryptedEntrySeparateFromMetadataAndApiKeys()
@@ -839,7 +934,8 @@ public partial class WorkspaceTests
             Assert.True(FindNamedElement<Button>(window, "Continue with ChatGPT")?.IsVisible);
             Assert.True(FindNamedElement<Button>(window, "Active provider and model")?.IsVisible);
             Assert.True(FindNamedElement<Button>(window, "Permission mode")?.IsVisible);
-            Assert.True(FindNamedElement<Button>(window, "Emergency stop")?.IsVisible);
+            Assert.Contains(window.InputBindings.OfType<System.Windows.Input.KeyBinding>(),
+                binding => binding.Key == System.Windows.Input.Key.F12 && ReferenceEquals(binding.Command, vm.Emergency));
             SaveWindowPng(window, "task13c2-offline-chat-light.png");
 
             // 2. Dark narrow Chat view (800x560): active ChatGPT plan profile + model selector + Permission mode + Emergency stop
@@ -856,7 +952,8 @@ public partial class WorkspaceTests
             Assert.True(permissionBtn?.IsVisible);
             var permBottom = permissionBtn!.TranslatePoint(new Point(0, permissionBtn.ActualHeight), (UIElement)window.Content).Y;
             Assert.True(permBottom <= window.Height, $"Permission mode clipped vertically: bottom={permBottom}, height={window.Height}");
-            Assert.True(FindNamedElement<Button>(window, "Emergency stop")?.IsVisible);
+            Assert.Contains(window.InputBindings.OfType<System.Windows.Input.KeyBinding>(),
+                binding => binding.Key == System.Windows.Input.Key.F12 && ReferenceEquals(binding.Command, vm.Emergency));
             SaveWindowPng(window, "task13c2-offline-chat-dark-narrow.png");
 
             // 3. Light Settings view: ChatGPT plan card, Continue with ChatGPT, model selector, Computer Use toggle, Active scopes, Emergency stop

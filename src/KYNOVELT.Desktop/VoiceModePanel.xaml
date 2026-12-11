@@ -2,96 +2,84 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls"
-             Width="280" MinWidth="260">
-    <Border Margin="8" Background="#F2111317" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="22" Padding="12,10">
+             Width="300" MinHeight="76" MaxHeight="150">
+    <Border Margin="4" Background="{DynamicResource HudGlass}" BorderBrush="{DynamicResource Line}"
+            BorderThickness="1" CornerRadius="18" Padding="10,4">
         <Border.InputBindings>
             <KeyBinding Key="Escape" Command="{Binding InterruptVoiceCommand}" />
         </Border.InputBindings>
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="16" ShadowDepth="3" Opacity="0.45" />
+            <DropShadowEffect Color="#101114" BlurRadius="14" ShadowDepth="2" Opacity="0.36" />
         </Border.Effect>
-        <StackPanel>
-            <!-- Compact Floating Pill Row (260x84 equivalent) -->
-            <Grid Background="Transparent" MouseLeftButtonDown="OnDragSurface" Cursor="SizeAll">
+        <DockPanel>
+            <Grid DockPanel.Dock="Top" Height="39" Background="Transparent" MouseLeftButtonDown="OnDragSurface" Cursor="SizeAll">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="50" />
+                    <ColumnDefinition Width="44" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Native WPF Animated Vector Orb (Zero WebView2 / Zero Three.js) -->
-                <controls:AiCoreOrbControl x:Name="VoiceOrb" Grid.Column="0" Width="48" Height="48"
-                                           OrbState="{Binding AiCoreState}"
-                                           AudioLevel="{Binding AudioLevel}"
+                <controls:AiCoreOrbControl x:Name="VoiceOrb" Width="42" Height="38"
+                                           OrbState="{Binding AiCoreState}" AudioLevel="{Binding AudioLevel}"
                                            Quality="{Binding PerformanceQualityKey}" />
+                <TextBlock Grid.Column="1" Margin="6,0" VerticalAlignment="Center" Text="{Binding VoiceStateLabel}"
+                           FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.Name="Voice state" ToolTip="{Binding VoiceConversationDestination}" />
 
-                <!-- 1-Line Live Status + Listen Trigger -->
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,6,0">
-                    <TextBlock Text="{Binding VoiceStateLabel}" FontSize="13" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"
-                               AutomationProperties.Name="Voice state" />
-                    <Button Command="{Binding ToggleVoiceListeningCommand}" Style="{StaticResource HudMiniButton}"
-                            HorizontalAlignment="Left" Padding="0,2" Margin="0,1,0,0"
-                            AutomationProperties.Name="Toggle voice listening">
-                        <TextBlock Text="{Binding VoiceListenButtonLabel}" FontSize="11" Foreground="{DynamicResource Accent}" />
-                    </Button>
-                </StackPanel>
-
-                <!-- Minimal Icon Controls: Mute Mic, Interrupt / Stop, Switch to Text -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Command="{Binding ToggleMicCommand}" Style="{StaticResource GhostButton}" Padding="6,6"
-                            ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="Mute mic">
-                        <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE720;" Foreground="{DynamicResource Ink}" />
+                    <Button Click="ToggleMicrophone" Style="{StaticResource CircleButton}" Width="32" Height="32" Margin="0,0,4,0"
+                            ToolTip="{Binding VoiceConversationDestination}" AutomationProperties.Name="Mute mic" AutomationProperties.HelpText="{Binding VoiceConversationDestination}">
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+                                    <Setter Property="Text" Value="&#xE720;" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding MicMuted}" Value="True">
+                                            <Setter Property="Text" Value="&#xEC54;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Button>
-                    <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource GhostButton}" Padding="6,6"
-                            ToolTip="Interrupt (Esc)" AutomationProperties.Name="Interrupt voice">
-                        <Border Width="9" Height="9" CornerRadius="2" Background="{DynamicResource HudDanger}" />
+                    <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource CircleButton}" Width="32" Height="32"
+                            Margin="0,0,4,0" ToolTip="Interrupt (Esc)" AutomationProperties.Name="Interrupt voice">
+                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource HudDanger}" />
                     </Button>
-                    <Button Click="SwitchToText" Style="{StaticResource GhostButton}" Padding="6,6"
+                    <Button Click="SwitchToText" Style="{StaticResource CircleButton}" Width="32" Height="32"
                             ToolTip="Switch to text" AutomationProperties.Name="Switch to text">
-                        <TextBlock Style="{StaticResource Glyph}" FontSize="12.5" Text="&#xE8BD;" Foreground="{DynamicResource Muted}" />
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="12.5" Text="&#xE8BD;" />
                     </Button>
                 </StackPanel>
             </Grid>
 
-            <TextBlock Text="{Binding VoiceConversationDestination}" TextWrapping="Wrap" FontSize="10"
-                       Foreground="{DynamicResource Muted}" Margin="0,5,0,0" />
-            <StackPanel Visibility="{Binding VoicePackMissing,Converter={StaticResource Visible}}" Margin="0,5,0,0">
-                <TextBlock Text="Using basic Windows SAPI" Foreground="{DynamicResource HudWarning}"
-                           FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"
-                           Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}"
-                           AutomationProperties.LiveSetting="Polite" />
-                <Button Content="Download JARVIS Voice Pack" Command="{Binding DownloadVoiceModelsCommand}"
-                        ToolTip="Improve speech recognition with the offline voice pack. Downloads from github.com and release-assets.githubusercontent.com."
-                        Style="{StaticResource HudMiniButton}" HorizontalAlignment="Left" Padding="5,2" Margin="0,2,0,0" />
-            </StackPanel>
+            <TextBlock DockPanel.Dock="Top" Text="{Binding VoiceConversationDestination}" Foreground="{DynamicResource Muted}" FontSize="11"
+                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="30" Margin="5,0,1,2"
+                       Visibility="{Binding ShowVoiceDestinationCaption,Converter={StaticResource Visible},FallbackValue=Collapsed}"
+                       ToolTip="{Binding VoiceConversationDestination}" />
+            <Button DockPanel.Dock="Top" Content="Download offline voice pack for better accuracy" Click="OpenOfflineVoiceSettings"
+                    Visibility="{Binding VoicePackMissing,Converter={StaticResource Visible}}"
+                    Style="{StaticResource HudMiniButton}" HorizontalAlignment="Left" Padding="5,2" FontSize="11"
+                    AutomationProperties.Name="Offline voice pack settings" />
 
-            <!-- Compact Live Transcript / Reply Drawer (Expands widget to ~220px height when active) -->
-            <Border Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}" BorderThickness="1"
-                    CornerRadius="12" Padding="10,8" Margin="0,10,0,0"
-                    Visibility="{Binding HasVoiceContent,Converter={StaticResource Visible}}">
-                <StackPanel>
-                    <StackPanel Visibility="{Binding HasVoiceTranscript,Converter={StaticResource Visible}}" Margin="0,0,0,6">
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Use draft" Command="{Binding UseVoiceDraftCommand}"
-                                    Style="{StaticResource HudMiniButton}" Padding="5,1" />
-                            <TextBlock Text="Transcript" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" />
-                        </DockPanel>
+            <ScrollViewer Style="{StaticResource FloatingDetails}" MaxHeight="42" VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding HasVoiceContent,Converter={StaticResource Visible}}">
+                <StackPanel Margin="4,3,2,0">
+                    <DockPanel Visibility="{Binding ShowVoiceTranscriptCaption,Converter={StaticResource Visible}}">
+                        <Button DockPanel.Dock="Right" Content="Use draft" Command="{Binding UseVoiceDraftCommand}"
+                                FontSize="10.5" Style="{StaticResource HudMiniButton}" Padding="4,1" Margin="4,0,0,0" />
                         <TextBox Text="{Binding LiveTranscription,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                 MaxHeight="48" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
-                                 Foreground="{DynamicResource Ink}" FontSize="12" Padding="0" Margin="0,2,0,0"
+                                 MaxHeight="32" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
+                                 Foreground="{DynamicResource Ink}" FontSize="12" Padding="0"
                                  AutomationProperties.Name="Local dictation transcript" />
-                    </StackPanel>
-
-                    <StackPanel Visibility="{Binding HasVoiceReply,Converter={StaticResource Visible}}">
-                        <TextBlock Text="KYNOVELT" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" />
-                        <TextBox Text="{Binding VoiceDisplayReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
-                                 MaxHeight="60" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
-                                 Foreground="{DynamicResource Muted}" FontSize="12" Padding="0" Margin="0,2,0,0"
-                                 AutomationProperties.Name="Spoken text" />
-                    </StackPanel>
+                    </DockPanel>
+                    <TextBox Text="{Binding VoiceDisplayReply,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             Visibility="{Binding ShowVoiceReplyCaption,Converter={StaticResource Visible}}"
+                             MaxHeight="32" VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
+                             Foreground="{DynamicResource Muted}" FontSize="12" Padding="0"
+                             AutomationProperties.Name="Spoken text" />
                 </StackPanel>
-            </Border>
-        </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
     </Border>
 </UserControl>

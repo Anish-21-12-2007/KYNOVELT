@@ -42,7 +42,39 @@ internal sealed record Message(string Author, string Text)
     public bool IsAssistantSummary => string.Equals(Author, "KYNOVELT", StringComparison.Ordinal);
     public bool IsAssistant => IsModel || IsAssistantSummary;
     public bool IsExecution => !IsUser && !IsAssistant;
+    public RunItem? Run { get; init; }
+    public string ActivityLabel => Run?.ActivityLabel ??
+        (Author.StartsWith("Execution", StringComparison.Ordinal) ? "Task update" : Author);
+    public IReadOnlyList<ReplyPart> ReplyParts => ReplyPart.Parse(Text);
 }
+internal sealed record ReplyPart(string Text, bool IsCode, string Language = "")
+{
+    public bool IsProse => !IsCode;
+
+    public static IReadOnlyList<ReplyPart> Parse(string text)
+    {
+        var parts = new List<ReplyPart>();
+        string[] lines = text.ReplaceLineEndings("\n").Split('\n');
+        int start = 0;
+        for (int line = 0; line < lines.Length; line++)
+        {
+            string marker = lines[line].Trim();
+            if (!marker.StartsWith("```", StringComparison.Ordinal)) continue;
+            int end = Array.FindIndex(lines, line + 1, value => value.Trim() == "```");
+            if (end < 0) break;
+            if (line > start)
+                parts.Add(new(string.Join("\n", lines[start..line]).TrimEnd(), false));
+            string language = marker[3..].Trim();
+            parts.Add(new(string.Join("\n", lines[(line + 1)..end]), true,
+                language.Length is > 0 and <= 24 && language.All(c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '-') ? language : "Code"));
+            start = end + 1;
+            line = end;
+        }
+        if (start < lines.Length) parts.Add(new(string.Join("\n", lines[start..]).TrimStart('\n'), false));
+        return parts;
+    }
+}
+
 internal sealed class ThreadItem : Observable
 {
     private string title = "New conversation";
@@ -94,6 +126,22 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
         ObjectiveState.Unverified => "Objective unverified",
         _ => Describe(State)
     };
+    public string ActivityLabel
+    {
+        get
+        {
+            var verified = Steps.Where(step => step.IsVerified).ToArray();
+            if (Steps.Count == 1 && verified.Length == 1) return verified[0].CompactSummary;
+            if (Steps.Count > 0 && verified.Length == Steps.Count) return $"Completed {Steps.Count} actions";
+            if (verified.Length > 0) return $"{verified.Length} of {Steps.Count} actions verified";
+            return DisplayState switch
+            {
+                "Partially completed" => "Task needs attention",
+                "Text reply" => "Reply received",
+                _ => DisplayState
+            };
+        }
+    }
     public static string Describe(string value) => value switch
     {
         "AwaitingApproval" => "Awaiting approval",
@@ -178,6 +226,9 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             if (shortTarget.Length > 36)
                 shortTarget = shortTarget[..33] + "…";
         }
+        if (shortTarget.StartsWith("catalog:", StringComparison.OrdinalIgnoreCase) ||
+            shortTarget.StartsWith("desktop://", StringComparison.OrdinalIgnoreCase))
+            shortTarget = "";
         string verb = tool switch
         {
             "application.launch" => verified ? "Opened" : "Open",
@@ -193,17 +244,45 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "browser.inspect" => verified ? "Inspected" : "Inspect",
             "browser.act" => verified ? "Interacted" : "Interact",
             "ui.click" or "pointer.act" => verified ? "Clicked" : "Click",
-            "ui.type" or "keyboard.act" => verified ? "Typed in" : "Type in",
+            "ui.type" or "window.enter_text" => verified ? "Entered text in" : "Enter text in",
+            "keyboard.act" => verified ? "Used keyboard in" : "Use keyboard in",
+            "window.invoke" => verified ? "Activated control in" : "Activate control in",
+            "window.set_state" => verified ? "Updated control in" : "Update control in",
+            "ui.tree" => "Inspect controls",
+            "terminal.status" or "process.status" => "Check process",
+            "directory.list" => "List folder",
+            "file.metadata" => "Check file",
+            "project.overview" => "Inspect project",
+            "project.search_text" => "Search project",
+            "project.git_diff" => "Review changes",
             "window.focus" or "desktop.focus_window" => shortTarget.Length == 0 ? "Focus window" : "Focus",
             "window.observe" => "Observe window",
             "screen.observe" => "Capture",
             "vision.authorize_image" => "Review screenshot",
             "objective.verify" => verified ? "Verified" : "Verify",
             "work.ask_user" => "Clarification",
-            _ => tool
+            _ => ToolTitle(tool)
         };
         return string.IsNullOrWhiteSpace(shortTarget) ? verb : $"{verb} {shortTarget}";
     }
+    internal static string ToolTitle(string tool)
+    {
+        string title = tool switch
+        {
+            "application.launch" => "Opening app",
+            "desktop.list_windows" or "window.list" => "Finding windows",
+            "desktop.focus_window" or "window.focus" => "Focusing window",
+            "window.observe" or "ui.tree" => "Inspecting controls",
+            "screen.observe" => "Capturing window",
+            "keyboard.act" => "Using keyboard",
+            "pointer.act" => "Using pointer",
+            "file.read" => "Reading file",
+            "project.search_text" => "Searching project",
+            _ => tool.Replace('.', ' ').Replace('_', ' ').Trim()
+        };
+        return title.Length == 0 ? "Action" : char.ToUpperInvariant(title[0]) + title[1..];
+    }
+
 }
 internal sealed record MenuChoice(string Label, bool Available = true)
 {

@@ -131,6 +131,42 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
     public Task CaptureAndVerifyAllThreeInterfaces_MainWindow_WorkWindow_VoiceModeWindow() =>
         WpfTestProcess.RunAsync(WpfScenario.VisualInterfaces, 45, output);
 
+    internal static async Task VerifyIdleStartupAsync(App app)
+    {
+        using var fixture = new LocalStoreTests.Fixture();
+        app.SetDark(true);
+        await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: fixture.Open());
+        var window = new MainWindow(vm) { Width = 1280, Height = 820, ShowInTaskbar = false, ShowActivated = false };
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Closed += (_, _) => closed.TrySetResult();
+        window.Show();
+        try
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            await Task.Delay(2500);
+            Assert.True(vm.Empty);
+            Assert.False(vm.IsWorkbenchOpen);
+            Assert.False(vm.HasConnectedModel);
+            Assert.False(Directory.Exists(Path.Combine(Path.GetTempPath(), "KYNOVELT", "WebHud", Environment.ProcessId.ToString())));
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            process.Refresh();
+            Console.WriteLine($"Empty WPF workspace at 2.5 s (PID {process.Id}): {process.WorkingSet64 / 1048576.0:F1} MiB working set, " +
+                $"{process.PrivateMemorySize64 / 1048576.0:F1} MiB private bytes. WebView2 cache uninitialized.");
+            if (Environment.GetEnvironmentVariable("KYNOVELT_E2E_CAPTURE_DIR") is { Length: > 0 } captureDir)
+            {
+                Directory.CreateDirectory(captureDir);
+                SaveWpfCapture((FrameworkElement)window.Content, captureDir, "main-empty.png");
+            }
+        }
+        finally
+        {
+            window.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            app.SetDark(false);
+        }
+
+    }
+
     internal static async Task VerifyVisualInterfacesAsync(App app)
     {
         string? envDir = Environment.GetEnvironmentVariable("KYNOVELT_E2E_CAPTURE_DIR");
@@ -146,7 +182,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
 
         try
         {
-            var conn = new ScriptedAgentConnection((_, _) => new AgentReply("All local systems nominal. Preview server and Edge CDP verified.", []));
+            var conn = new ScriptedAgentConnection((_, _) => new AgentReply("The workspace is ready. Use this command to build the Debug solution.\n\n```powershell\ndotnet build KYNOVELT.slnx -c Debug\n```", []));
             await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => conn,
                 store: new LocalStore(Path.Combine(tempStoreRoot, "workspace")));
             vm.Form.Kind = ProviderKind.OpenAI;
@@ -199,7 +235,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
             {
                 var pages = new (string FileName, Action Navigate)[]
                 {
-                    ("main-command-center.png", () => vm.CommandCenter.Execute(null)),
+                    ("main-conversation.png", () => vm.Chat.Execute(null)),
                     ("main-agents.png", () => vm.AgentsPage.Execute(null)),
                     ("main-memory.png", () => vm.MemoryPage.Execute(null)),
                     ("main-graphical.png", () => vm.ComputerUse.Execute(null)),
@@ -230,13 +266,12 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 var workWin = Application.Current.Windows.OfType<WorkWindow>().FirstOrDefault(w => w.DataContext == vm && w.IsVisible)
                     ?? new WorkWindow { DataContext = vm, ShowInTaskbar = false, ShowActivated = false };
                 if (!workWin.IsVisible) workWin.Show();
-                workWin.Width = 560;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 workWin.UpdateLayout();
                 await Task.Delay(100);
                 var workRoot = (FrameworkElement)workWin.Content;
-                Assert.True(workRoot.ActualWidth >= 400);
-                Assert.True(workRoot.ActualHeight >= 60);
+                Assert.InRange(workWin.ActualWidth, 519, 521);
+                Assert.True(workRoot.ActualHeight >= 55);
                 string workPath = SaveWpfCapture(workRoot, captureDir, "work-bar.png");
                 Console.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");
                 workWin.Close();
@@ -251,7 +286,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     await Task.Delay(150);
                     var voiceRoot = (FrameworkElement)voiceWin.Content;
                     Assert.InRange(voiceRoot.ActualWidth, 250, 310);
-                    Assert.InRange(voiceRoot.ActualHeight, 80, 260);
+                    Assert.InRange(voiceRoot.ActualHeight, 75, 151);
                     string voicePath = SaveWpfCapture(voiceRoot, captureDir, "voice-mode-hud.png");
                     Console.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");
                 }

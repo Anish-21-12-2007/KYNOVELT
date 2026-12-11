@@ -32,6 +32,14 @@ Graphical launch keeps the activation PID as a hint and checks visible windows a
 
 Debug built with zero warnings and errors. The requested filter passed 28 tests. Supplemental desktop runs passed seven tests each, including the context opt-out, Voice follow-up, and reviewed capture checks. ExecutionProof passed 529 with the privilege-dependent symbolic-link test skipped. The Debug WPF Memory & Skills page rendered with history sharing enabled. Offline Plan and BYOK fixtures exercised Edge follow-up routing through the focus review, and a synthetic hosted-package fixture covered a PID mismatch. Live signed-in Chrome, Edge and WhatsApp tasks remain pending.
 
+### WPF workspace and ChatGPT sign-in
+
+Chat and Settings show the live loopback authorization URL while ChatGPT sign-in is pending. The default browser still opens. The copy action uses a transient clipboard entry and excludes it from Windows clipboard history and sync. The desktop clears the pending URL when the callback arrives or after cancellation or failure.
+
+The matte workspace brings task activity and approvals into Chat, keeps the Workbench closed at startup, and presents Computer Use and Voice in compact floating windows. Voice engine configuration remains in Voice & Audio. Saved action summaries include the completed run identifier so Chat can rebuild the activity row after reopening a conversation.
+
+The Debug solution build reported zero warnings and errors. Layout passed 11 tests, the requested desktop filter passed 42, Voice passed 46, and ExecutionProof passed 529 with the existing symbolic-link test skipped. Both WPF interface and control fixtures passed. At 2.5 seconds the isolated empty WPF fixture used 221.9 MiB working set and 155.9 MiB private bytes. Ten process snapshots found zero WebView2 descendants and the private WebView2 cache remained uninitialized. OAuth lifecycle tests used a real loopback listener with synthetic callbacks and mocked token exchange. Live account sign-in and physical voice quality remain unverified.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

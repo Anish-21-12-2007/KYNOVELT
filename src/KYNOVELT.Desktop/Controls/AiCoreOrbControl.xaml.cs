@@ -24,10 +24,13 @@ public partial class AiCoreOrbControl : UserControl
 
     private string? activeStoryboardKey;
     private bool disposed;
+    private ScaleTransform[]? audioBars;
+    private static readonly double[] BarWeights = [0.48, 0.76, 1.0, 0.82, 0.53];
 
     public AiCoreOrbControl()
     {
         InitializeComponent();
+        audioBars = [AudioBar1, AudioBar2, AudioBar3, AudioBar4, AudioBar5];
         Loaded += (_, _) => SyncOrbState();
         Unloaded += (_, _) => StopActiveStoryboard();
         IsVisibleChanged += (_, _) =>
@@ -82,6 +85,23 @@ public partial class AiCoreOrbControl : UserControl
         AudioLevelScale.ScaleY = scale;
         if (state == "speaking")
             WaveRing.Opacity = Math.Clamp(0.25 + level * 0.7, 0.2, 0.95);
+
+        if (audioBars == null || !IsVisible || state is not ("listening" or "speaking")) return;
+        double amplitude = Math.Sqrt(level);
+        for (int i = 0; i < audioBars.Length; i++)
+        {
+            double height = 0.13 + 0.87 * amplitude * BarWeights[i];
+            var bar = audioBars[i];
+            if (Math.Abs(bar.ScaleY - height) < 0.025) continue;
+            var ease = new DoubleAnimation(bar.ScaleY, height, TimeSpan.FromMilliseconds(85))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            if (SystemParameters.ClientAreaAnimation)
+                bar.BeginAnimation(ScaleTransform.ScaleYProperty, ease, HandoffBehavior.SnapshotAndReplace);
+            else
+                bar.ScaleY = height;
+        }
     }
 
     private void SyncOrbState()
@@ -93,11 +113,11 @@ public partial class AiCoreOrbControl : UserControl
         (Color highlight, Color mid, Color deep, Color haloInner, Color haloMid, string storyboardKey, double orbitOpacity, double waveOpacity) = state switch
         {
             "listening" => (
-                Color.FromRgb(0xBB, 0xF7, 0xD0),
-                Color.FromRgb(0x22, 0xC5, 0x5E),
-                Color.FromRgb(0x14, 0x45, 0x2A),
-                Color.FromArgb(0x70, 0x22, 0xC5, 0x5E),
-                Color.FromArgb(0x28, 0x22, 0xC5, 0x5E),
+                Color.FromRgb(0xE4, 0xE6, 0xFF),
+                Color.FromRgb(0x83, 0x86, 0xDC),
+                Color.FromRgb(0x2C, 0x30, 0x62),
+                Color.FromArgb(0x70, 0x82, 0x85, 0xEE),
+                Color.FromArgb(0x28, 0x82, 0x85, 0xEE),
                 "ListeningStoryboard",
                 0.55,
                 0.0),
@@ -139,6 +159,9 @@ public partial class AiCoreOrbControl : UserControl
                 0.0)
         };
 
+        bool showWaveform = state is "listening" or "speaking";
+        AudioBars.Visibility = showWaveform ? Visibility.Visible : Visibility.Collapsed;
+        CoreSphere.Opacity = showWaveform ? 0.25 : 0.90;
         CoreHighlight.Color = highlight;
         CoreMid.Color = mid;
         CoreDeep.Color = deep;
@@ -154,7 +177,7 @@ public partial class AiCoreOrbControl : UserControl
 
         ApplyAudioLevel();
 
-        if (!IsVisible)
+        if (!IsVisible || !SystemParameters.ClientAreaAnimation)
         {
             StopActiveStoryboard();
             return;

@@ -1,5 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Clean Minimal Light Counterpart -->
+    <SolidColorBrush x:Key="PrimaryFill" Color="#202229" />
+    <SolidColorBrush x:Key="PrimaryHoverFill" Color="#373A44" />
+    <SolidColorBrush x:Key="PrimaryText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="RailDivider" Color="#E5E7EB" />
     <SolidColorBrush x:Key="Canvas" Color="#F7F8FA" />
     <SolidColorBrush x:Key="Surface" Color="#FFFFFF" />
     <SolidColorBrush x:Key="Subtle" Color="#EFF1F5" />

@@ -5,7 +5,7 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Style="{StaticResource Glyph}" Text="" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
                     <StackPanel>
-                        <TextBlock Text="EXECUTION INSPECTOR" Style="{StaticResource HudHeaderTag}" />
+                        <TextBlock Text="Execution inspector" Style="{StaticResource HudHeaderTag}" />
                         <TextBlock Text="Verification &amp; Approvals" FontWeight="SemiBold" FontSize="14" />
                     </StackPanel>
                 </StackPanel>
@@ -20,7 +20,7 @@
                     </Border>
                 </StackPanel>
                 <StackPanel Visibility="{Binding HasRun,Converter={StaticResource Visible}}">
-                    <TextBlock Text="TASK" Style="{StaticResource HudHeaderTag}" />
+                    <TextBlock Text="Task" Style="{StaticResource HudHeaderTag}" />
                     <TextBlock Text="{Binding Inspected.Title}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4" />
                     <Border Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource Accent}" HorizontalAlignment="Left" Margin="0,0,0,4">
                         <TextBlock Text="{Binding Inspected.DisplayState}" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource Accent}" />
@@ -120,7 +120,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="EVENTS" Style="{StaticResource HudHeaderTag}" Margin="0,14,0,6" />
+                    <TextBlock Text="Events" Style="{StaticResource HudHeaderTag}" Margin="0,14,0,6" />
                     <ItemsControl ItemsSource="{Binding Inspected.Events}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

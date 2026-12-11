@@ -38,6 +38,38 @@ public partial class ChatView : UserControl
         }
     }
 
+    private void CopyCode(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ReplyPart part } && part.Text.Length != 0)
+        {
+            try { Clipboard.SetText(part.Text); }
+            catch (System.Runtime.InteropServices.ExternalException) { }
+        }
+    }
+
+    private void OpenProviderSettings(object sender, RoutedEventArgs e)
+    {
+        Vm.SettingsTabIndex = 0;
+        Vm.Settings.Execute(null);
+    }
+
+    private void OpenFolderMenu(object sender, RoutedEventArgs e) => OpenComposerMenu(sender);
+
+    private void OpenPermissionMenu(object sender, RoutedEventArgs e) => OpenComposerMenu(sender);
+
+    private static void OpenComposerMenu(object sender)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        menu.IsOpen = true;
+    }
+
+    private void SelectPermissionMode(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow window) window.SelectMode(sender, e);
+    }
+
     private void Approve(object sender, RoutedEventArgs e) => Decide(sender, true);
     private void Deny(object sender, RoutedEventArgs e) => Decide(sender, false);
     private void Decide(object sender, bool approve) => Vm.Decide(((Button)sender).Tag as ApprovalRequest, approve);

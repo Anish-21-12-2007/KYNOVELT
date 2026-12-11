@@ -6,25 +6,26 @@
         Title="KYNOVELT" Icon="Assets/Kynovelt.ico"
         Width="1280" Height="820" MinWidth="800" MinHeight="560"
         WindowStartupLocation="CenterScreen"
-        FontFamily="Segoe UI Variable Text, Segoe UI, Inter" FontSize="13"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
         Foreground="{DynamicResource Ink}" Background="{DynamicResource Canvas}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         Closing="OnClosing">
     <Window.InputBindings>
         <KeyBinding Key="N" Modifiers="Control" Command="{Binding New}" />
         <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding Send}" />
+        <KeyBinding Key="F12" Modifiers="Control+Shift" Command="{Binding Emergency}" />
         <KeyBinding Key="B" Modifiers="Control" Command="{Binding ToggleSidebarCommand}" />
     </Window.InputBindings>
     <Grid Background="{DynamicResource Canvas}">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="220" x:Name="RailWidth" />
+            <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
         <!-- Left Collapsible Sidebar (220px) -->
-        <Border x:Name="LeftSidebar" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0"
-                TextElement.Foreground="{DynamicResource RailInk}" Padding="10,12,10,10"
-                Visibility="{Binding IsSidebarOpen,Converter={StaticResource Visible}}">
+        <Border x:Name="LeftSidebar" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource RailDivider}" BorderThickness="0,0,1,0"
+                TextElement.Foreground="{DynamicResource RailInk}" Padding="12,12,12,10" Width="240" ClipToBounds="True"
+                IsEnabled="{Binding IsSidebarOpen}">
             <DockPanel LastChildFill="True">
                 <!-- Top: Brand + New Task -->
                 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -43,7 +44,7 @@
                             Padding="10,8" AutomationProperties.Name="New conversation">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="+" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,-2,8,0" />
-                            <TextBlock Text="New Task" FontSize="12.5" FontWeight="Medium" />
+                            <TextBlock Text="New task" FontSize="12.5" FontWeight="Medium" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -68,17 +69,7 @@
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
                             <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE99A;" />
-                            <TextBlock Grid.Column="1" Text="Agents &amp; Schedules" FontSize="12.5" />
-                        </Grid>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Padding="8,6" Command="{Binding MemoryPage}" AutomationProperties.Name="Memory">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="22" />
-                                <ColumnDefinition />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE8F1;" />
-                            <TextBlock Grid.Column="1" Text="Memory" FontSize="12.5" />
+                            <TextBlock Grid.Column="1" Text="Agents" FontSize="12.5" />
                         </Grid>
                     </Button>
                     <Button Style="{StaticResource RailButton}" Padding="8,6" Command="{Binding Settings}" AutomationProperties.Name="Settings">
@@ -136,27 +127,46 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource Accent}" Margin="0,0,7,0" VerticalAlignment="Center"
+                                    <Ellipse Width="6" Height="6" Margin="0,0,7,0" VerticalAlignment="Center"
                                              Visibility="{Binding IsActive,Converter={StaticResource Visible}}">
-                                        <Ellipse.Triggers>
-                                            <EventTrigger RoutedEvent="Loaded">
-                                                <BeginStoryboard>
-                                                    <Storyboard RepeatBehavior="Forever" AutoReverse="True">
-                                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.3" To="1.0" Duration="0:0:0.7" />
-                                                    </Storyboard>
-                                                </BeginStoryboard>
-                                            </EventTrigger>
-                                        </Ellipse.Triggers>
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="{DynamicResource Accent}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.ChatApprovalPending, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                                        <Setter Property="Fill" Value="{DynamicResource HudWarning}" />
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsVisible" Value="True">
+                                                        <Trigger.EnterActions>
+                                                            <BeginStoryboard x:Name="TaskIndicatorPulse">
+                                                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0.4" To="1" Duration="0:0:0.8" />
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </Trigger.EnterActions>
+                                                        <Trigger.ExitActions><StopStoryboard BeginStoryboardName="TaskIndicatorPulse" /></Trigger.ExitActions>
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
                                     </Ellipse>
                                     <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="12.5" TextTrimming="CharacterEllipsis"
                                                ToolTip="{Binding Title}" VerticalAlignment="Center" />
                                     <Button x:Name="DeleteBtn" Grid.Column="2" Width="20" Height="20" Margin="4,-2,-2,-2" Padding="0"
                                             Style="{StaticResource GhostButton}" HorizontalContentAlignment="Center"
                                             AutomationProperties.Name="Delete conversation" ToolTip="Delete conversation" Click="DeleteConversation"
-                                            Opacity="0.45">
+                                            Opacity="0">
                                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE74D;" FontSize="10.5" />
                                     </Button>
                                 </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                        <Setter TargetName="DeleteBtn" Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                        <Setter TargetName="DeleteBtn" Property="Opacity" Value="1" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
@@ -167,12 +177,12 @@
         <!-- Main Right Shell -->
         <Grid Grid.Column="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="44" />
+                <RowDefinition Height="48" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <!-- Minimal 44px Top Header -->
-            <Border Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,0">
+            <Border Background="{DynamicResource Canvas}" Padding="20,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -181,22 +191,57 @@
 
                     <!-- Left: Sidebar Toggle (when collapsed) + Current Task Title -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource GhostButton}" Command="{Binding ToggleSidebarCommand}" Padding="6,4" Margin="0,0,8,0"
+                        <Button Command="{Binding ToggleSidebarCommand}" Padding="6,4" Margin="0,0,8,0"
                                 ToolTip="Show sidebar (Ctrl+B)" AutomationProperties.Name="Show sidebar">
-                            <Button.Visibility>
-                                <Binding Path="IsSidebarOpen" Converter="{StaticResource Invert}" />
-                            </Button.Visibility>
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSidebarOpen}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE8A0;" Foreground="{DynamicResource Muted}" />
                         </Button>
-                        <Button Style="{StaticResource GhostButton}" Command="{Binding CommandCenter}" Padding="6,4" Margin="0,0,6,0"
+                        <Button Command="{Binding CommandCenter}" Padding="6,4" Margin="0,0,6,0"
                                 ToolTip="Back to conversation" AutomationProperties.Name="Back to conversation">
-                            <Button.Visibility>
-                                <Binding Path="InChat" Converter="{StaticResource Invert}" />
-                            </Button.Visibility>
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InChat}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <TextBlock Style="{StaticResource Glyph}" FontSize="12" Text="&#xE72B;" Foreground="{DynamicResource Muted}" />
                         </Button>
-                        <TextBlock Text="{Binding HeaderTitle}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   MaxWidth="420" VerticalAlignment="Center" Foreground="{DynamicResource Ink}" />
+                        <Button Style="{StaticResource GhostButton}" Click="ShowCurrentConversation" Padding="4,3"
+                                Visibility="{Binding InChat,Converter={StaticResource Visible}}" ToolTip="Find this conversation in the sidebar"
+                                AutomationProperties.Name="{Binding HeaderTitle}">
+                            <TextBlock Text="{Binding HeaderTitle}" FontSize="13.5" FontWeight="Medium"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                        </Button>
+                        <TextBlock Text="{Binding HeaderTitle}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InChat}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Border Background="{DynamicResource Subtle}" CornerRadius="8" Padding="7,3"
+                                Margin="10,0,0,0" VerticalAlignment="Center"
+                                Visibility="{Binding HasWorkspaceCapability,Converter={StaticResource Visible}}">
+                            <TextBlock Text="{Binding HeaderWorkspaceName}" Foreground="{DynamicResource Muted}" FontSize="11.5"
+                                       MaxWidth="114" TextTrimming="CharacterEllipsis" ToolTip="{Binding HeaderWorkspaceName}" />
+                        </Border>
                     </StackPanel>
 
                     <!-- Right: Model Pill, Permission Pill, Workbench Toggle, Floating Mode Toggle, Red Stop -->
@@ -222,22 +267,26 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- Permission Pill -->
-                        <Button Style="{StaticResource Action}" Click="OpenModeMenu" IsEnabled="{Binding Editable}" Padding="9,4" Margin="0,0,6,0"
-                                AutomationProperties.Name="Permission mode" ToolTip="Change execution permission mode">
+                        <Button Content="{Binding ComposerPermissionLabel}" Click="OpenModeMenu"
+                                IsEnabled="{Binding Editable}" Padding="9,4"
+                                AutomationProperties.Name="Permission mode in settings" ToolTip="{Binding ModeLabel}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding InChat}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <Button.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem Header="Ask Me" Tag="AskMe" Click="SelectMode" InputGestureText="Review every action" />
-                                    <MenuItem Header="Approve for Me" Tag="ApproveForMe" Click="SelectMode" InputGestureText="Allow routine actions" />
-                                    <MenuItem Header="Full Access" Tag="FullAccess" Click="SelectMode" InputGestureText="Allow sensitive actions in scope" />
+                                    <MenuItem Header="Ask Me" Tag="AskMe" Click="SelectMode" />
+                                    <MenuItem Header="Approve for Me" Tag="ApproveForMe" Click="SelectMode" />
+                                    <MenuItem Header="Full Access" Tag="FullAccess" Click="SelectMode" />
                                 </ContextMenu>
                             </Button.ContextMenu>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding ModeLabel}" FontSize="12" />
-                                <TextBlock Text="▾" FontSize="10" Foreground="{DynamicResource Muted}" Margin="5,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
                         </Button>
-
                         <!-- Workbench Drawer Toggle -->
                         <Button Command="{Binding ToggleWorkbenchCommand}" Padding="8,4" Margin="0,0,4,0"
                                 AutomationProperties.Name="Toggle workbench" ToolTip="Toggle Workbench drawer (Files, Diff, Terminal, Preview)">
@@ -255,29 +304,15 @@
                         </Button>
 
                         <!-- Floating Mode Toggle -->
-                        <Button Style="{StaticResource GhostButton}" Command="{Binding OpenFloatingWork}" Padding="8,4" Margin="0,0,6,0"
-                                AutomationProperties.Name="Floating Mode" ToolTip="Open Floating Assistant Bar">
+                        <Button Style="{StaticResource GhostButton}" Click="MinimizeToWorkBar" IsEnabled="{Binding CanMinimizeToWorkBar}" Padding="8,4" Margin="0,0,6,0"
+                                AutomationProperties.Name="Floating Mode" ToolTip="Minimize to floating bar">
                             <TextBlock Style="{StaticResource Glyph}" FontSize="13.5" Text="&#xE8A7;" Foreground="{DynamicResource Ink}" />
                         </Button>
 
-                        <!-- Red Stop Icon Button (Highlighted / Pulsing when Task is Running) -->
-                        <Button Command="{Binding Emergency}" Padding="8,4"
-                                AutomationProperties.Name="Emergency stop" ToolTip="Emergency stop — halt active tasks and revoke access">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                                    <Setter Property="Foreground" Value="{DynamicResource Muted}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsTaskRunningOrReview}" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource HudDangerBg}" />
-                                            <Setter Property="BorderBrush" Value="{DynamicResource HudDanger}" />
-                                            <Setter Property="Foreground" Value="{DynamicResource HudDanger}" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource HudDanger}" />
-                            </StackPanel>
+                        <Button Command="{Binding Emergency}" Style="{StaticResource GhostButton}" Padding="8,4"
+                                AutomationProperties.Name="Emergency stop" ToolTip="Emergency stop (Ctrl+Shift+F12)"
+                                Visibility="{Binding ShowHeaderStop,Converter={StaticResource Visible}}">
+                            <Border Width="8" Height="8" CornerRadius="1" Background="{DynamicResource HudDanger}" />
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -286,7 +321,7 @@
             <!-- Center Workspace Canvas + Right Collapsible Workbench Drawer -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="420" />
+                    <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -315,8 +350,12 @@
                 <Border x:Name="WorkbenchDock" Grid.Column="2" Width="430" MinWidth="320" MaxWidth="640"
                         Visibility="{Binding IsWorkbenchOpen,Converter={StaticResource Visible}}"
                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
-                    <TabControl Style="{StaticResource HudTabControl}" BorderThickness="0" SelectedIndex="{Binding SelectedWorkbenchTab}">
-                        <TabItem Header="Files &amp; Code" Style="{StaticResource HudTabItem}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="&#x00D7;" Style="{StaticResource GhostButton}" Command="{Binding ToggleWorkbenchCommand}"
+                                VerticalAlignment="Top" Padding="8,4" Margin="0,2,2,0"
+                                AutomationProperties.Name="Close workbench" />
+                        <TabControl Style="{StaticResource HudTabControl}" BorderThickness="0" SelectedIndex="{Binding SelectedWorkbenchTab}">
+                        <TabItem Header="Files" Style="{StaticResource HudTabItem}">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -414,10 +453,20 @@
                             <controls:WebBrowserControl x:Name="WorkbenchBrowser" />
                         </TabItem>
 
-                        <TabItem Header="Activity" Style="{StaticResource HudTabItem}">
+                        <TabItem Header="Activity">
+                            <TabItem.Style>
+                                <Style TargetType="TabItem" BasedOn="{StaticResource HudTabItem}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TabItem.Style>
                             <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
                                 <StackPanel>
-                                    <TextBlock Text="Step Timeline" Style="{StaticResource Label}" Margin="0,0,0,8" />
+                                    <TextBlock Text="Step timeline" Style="{StaticResource Label}" Margin="0,0,0,8" />
                                     <ItemsControl ItemsSource="{Binding TimelineNodes}" Margin="0,0,0,14">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -457,7 +506,8 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>
-                    </TabControl>
+                        </TabControl>
+                    </DockPanel>
                 </Border>
             </Grid>
         </Grid>

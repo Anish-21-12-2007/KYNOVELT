@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 
@@ -14,6 +13,12 @@ public partial class WorkWindow : Window
     public WorkWindow()
     {
         InitializeComponent();
+        PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Escape) return;
+            HideClicked(this, args);
+            args.Handled = true;
+        };
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width);
         Left = Math.Max(area.Left, area.Right - Width - 18);
@@ -100,23 +105,6 @@ public partial class WorkWindow : Window
         }
     }
 
-    private void OpenCommands(object sender, RoutedEventArgs e)
-    {
-        var button = (Button)sender;
-        button.ContextMenu.PlacementTarget = button;
-        button.ContextMenu.Placement = PlacementMode.Bottom;
-        button.ContextMenu.IsOpen = true;
-    }
-
-    private void ChooseCommand(object sender, RoutedEventArgs e)
-    {
-        var vm = (WorkspaceViewModel)DataContext;
-        if (!vm.Editable) return;
-        vm.BarInput = (string)((MenuItem)sender).Tag;
-        TaskInput.Focus();
-        TaskInput.SelectAll();
-    }
-
     private void OpenWorkspace(object sender, RoutedEventArgs e)
     {
         Hide();
@@ -142,21 +130,6 @@ public partial class WorkWindow : Window
     {
         if (DataContext is WorkspaceViewModel vm && sender is Button btn)
             vm.SendClarification(btn.Tag as KYNOVELT.Core.ApprovalRequest);
-    }
-
-    private void SpeakBarReply(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is WorkspaceViewModel vm && !string.IsNullOrWhiteSpace(vm.BarDisplayReply))
-            _ = vm.SpeakReplyAsync(vm.BarDisplayReply);
-    }
-
-    private void CopyBarReply(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is WorkspaceViewModel vm && !string.IsNullOrWhiteSpace(vm.BarDisplayReply))
-        {
-            try { Clipboard.SetText(vm.BarDisplayReply); }
-            catch (ExternalException) { }
-        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

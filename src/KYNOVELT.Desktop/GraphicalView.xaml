@@ -27,7 +27,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock Text="BOUNDED DESKTOP AUTOMATION &amp; VISION HUD" Style="{StaticResource HudHeaderTag}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="Bounded desktop automation &amp; vision" Style="{StaticResource HudHeaderTag}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="Computer use" Style="{StaticResource Heading}" Margin="0,2,0,0" />
                 </StackPanel>
                 <WrapPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
@@ -60,7 +60,7 @@
                 <StackPanel x:Name="TargetColumn" Margin="0,0,0,8">
                     <Border Style="{StaticResource HudGlowCard}" Padding="11" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="SESSION &amp; TARGET SELECTOR" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,5" />
+                            <TextBlock Text="Session &amp; target selector" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,5" />
                             <TextBlock Text="Enroll an eligible window or authorize Practice / Calculator. High-impact actions always require foreground review."
                                        TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,8" />
                             <ComboBox ItemsSource="{Binding WindowChoices}" SelectedItem="{Binding WindowChoice}" DisplayMemberPath="Label"
@@ -81,7 +81,7 @@
                     <!-- Permissions Checklist -->
                     <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="DEVICE PERMISSIONS" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <TextBlock Text="Device permissions" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
                             <CheckBox IsChecked="{Binding AllowTakeControl}" Margin="0,0,0,5">
                                 <TextBlock Text="Take Control (Authorized target)" TextWrapping="Wrap" />
                             </CheckBox>
@@ -103,7 +103,7 @@
                     <!-- Supported Application (Practice Window) -->
                     <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="KYNOVELT PRACTICE TARGET" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="Kynovelt practice target" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
                             <TextBlock Text="KYNOVELT graphical practice" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding GraphicalStatus}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" FontSize="11"
                                        Margin="0,3,0,4" AutomationProperties.Name="Graphical access status" AutomationProperties.LiveSetting="Polite" />
@@ -122,7 +122,7 @@
                     <!-- Windows Calculator -->
                     <Border Style="{StaticResource HudCard}" Padding="11">
                         <StackPanel>
-                            <TextBlock Text="WINDOWS CALCULATOR" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="Windows calculator" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
                             <TextBlock Text="English Standard mode. Arithmetic replaces its current entry." TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,4" />
                             <TextBlock Text="{Binding CalculatorStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" FontSize="11" AutomationProperties.LiveSetting="Polite" />
                             <TextBlock Text="{Binding CalculatorIdentity}" TextWrapping="Wrap" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Muted}" Margin="0,3,0,6" />
@@ -163,7 +163,7 @@
                                     </Border.Style>
                                     <TextBlock Text="{Binding CapabilityBadgeLabel}" FontFamily="Consolas" FontSize="10" FontWeight="Bold" />
                                 </Border>
-                                <TextBlock Text="LIVE DESKTOP SCREEN PREVIEW" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" />
+                                <TextBlock Text="Live desktop screen preview" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" />
                             </DockPanel>
 
                             <Border Background="{DynamicResource HudVoid}" BorderBrush="{DynamicResource HudBorderSubtle}" BorderThickness="1" CornerRadius="6" MinHeight="196" Padding="6">
@@ -305,7 +305,7 @@
                     <!-- Authorized Controls (UIA Tree + Local Capture) -->
                     <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10" Visibility="{Binding HasGraphicalGrant,Converter={StaticResource Visible}}">
                         <StackPanel>
-                            <TextBlock Text="AUTHORIZED CONTROLS &amp; UI AUTOMATION" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <TextBlock Text="Authorized controls &amp; UI automation" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
                             <WrapPanel Margin="0,0,0,6">
                                 <Button Content="Inspect accessibility tree" Style="{StaticResource Action}" Padding="9,5" Click="Inspect" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,5,4" />
                                 <Button Content="Capture local preview" Style="{StaticResource Action}" Padding="9,5" Click="Capture" IsEnabled="{Binding CanInspectGraphical}" Margin="0,0,5,4" />
@@ -335,7 +335,7 @@
                     <!-- Vision Panel -->
                     <Border Style="{StaticResource HudCard}" Padding="11">
                         <StackPanel>
-                            <TextBlock Text="REVIEWED VISION OBSERVATION" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
+                            <TextBlock Text="Reviewed vision observation" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,4" />
                             <TextBlock Text="{Binding VisionAvailability}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="11" />
                             <TextBlock Text="{Binding VisionRouteDetails}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0" AutomationProperties.Name="Vision provider and destination" />
                             <TextBlock Text="{Binding VisionStatus}" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,4,0,0" AutomationProperties.Name="Vision status" />
@@ -356,7 +356,7 @@
                 <StackPanel x:Name="TimelineColumn" Grid.Column="4">
                     <Border Style="{StaticResource HudCard}" Padding="11" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="ACTION TIMELINE" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
+                            <TextBlock Text="Action timeline" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,8" />
                             <TextBlock Text="No actions recorded yet. Run an objective or inspect controls to populate the timeline."
                                        TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,4">
                                 <TextBlock.Style>
@@ -394,7 +394,7 @@
 
                     <Border Style="{StaticResource HudCard}" Padding="11" Visibility="{Binding HasGraphicalRun,Converter={StaticResource Visible}}">
                         <StackPanel>
-                            <TextBlock Text="LAST GRAPHICAL OBJECTIVE" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
+                            <TextBlock Text="Last graphical objective" Style="{StaticResource HudHeaderTag}" Margin="0,0,0,6" />
                             <TextBlock Text="{Binding LastGraphicalRun.DisplayState}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding LastGraphicalRun.Detail}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" />
                             <TextBlock Text="{Binding LastGraphicalRun.Evidence}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,0" />
@@ -429,7 +429,7 @@
                             <Border DockPanel.Dock="Right" Style="{StaticResource HudPill}" Background="{DynamicResource HudCyanWash}" BorderBrush="{DynamicResource Line}" Padding="7,2">
                                 <TextBlock Text="{Binding ModeLabel,StringFormat='Policy: {0}'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource Accent}" />
                             </Border>
-                            <TextBlock Text="TEXT MODE · COMMAND COMPOSER &amp; EXECUTION PLAN" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock Text="Text mode · command composer &amp; execution plan" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </DockPanel>
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
@@ -455,7 +455,7 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,6">
                             <Button DockPanel.Dock="Right" Content="Open Voice HUD" Command="{Binding ToggleVoiceModeCommand}" Style="{StaticResource Action}" Padding="8,3" />
-                            <TextBlock Text="VOICE MODE DOCK" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <TextBlock Text="Voice mode dock" Style="{StaticResource HudHeaderTag}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </DockPanel>
                         <TextBlock Text="{Binding VoiceStateLabel,StringFormat='State: {0}'}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" Margin="0,0,0,6" TextWrapping="Wrap" />
                         <ProgressBar Style="{StaticResource HudProgressBar}" Minimum="0" Maximum="1" Value="{Binding AudioLevel,Mode=OneWay}" Margin="0,0,0,8" />

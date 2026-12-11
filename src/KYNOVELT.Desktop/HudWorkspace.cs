@@ -109,6 +109,7 @@ internal sealed partial class WorkspaceViewModel
     public Command ReadLastReplyCommand { get; private set; } = null!;
     public Command TestVoiceSpeechCommand { get; private set; } = null!;
     public Command ToggleMicCommand { get; private set; } = null!;
+    public Command OpenVoiceAudioSettingsCommand { get; private set; } = null!;
     public Command InterruptVoiceCommand { get; private set; } = null!;
     public Command DownloadVoiceModelsCommand { get; private set; } = null!;
     public Command SetLiteProfileCommand { get; private set; } = null!;
@@ -153,7 +154,7 @@ internal sealed partial class WorkspaceViewModel
     public string HeaderModelLabel => profile is { } p
         ? (p.Connection is ChatGptConnection { CanGenerate: false }
             ? $"{p.Config.Model} · Reconnect"
-            : $"{p.Config.Model} · Connected")
+            : p.Config.Model)
         : "Connect AI";
     public string HeaderTitle => InChat ? SelectedThread.Title : Page;
     public bool IsTaskRunningOrReview => busy || CanReview;
@@ -171,6 +172,7 @@ internal sealed partial class WorkspaceViewModel
                 Changed(nameof(VoiceDisplayReply));
                 Changed(nameof(HasVoiceReply));
                 Changed(nameof(HasVoiceContent));
+                NotifyVoiceCaption();
             }
         }
     }
@@ -178,6 +180,16 @@ internal sealed partial class WorkspaceViewModel
     public bool HasVoiceTranscript => !string.IsNullOrWhiteSpace(liveTranscription);
     public bool HasVoiceReply => !string.IsNullOrWhiteSpace(VoiceDisplayReply);
     public bool HasVoiceContent => HasVoiceTranscript || HasVoiceReply || IsStreamingReply;
+    public bool ShowVoiceTranscriptCaption => HasVoiceTranscript &&
+        (!HasVoiceReply || !VoiceConversationEnabled || (VoiceStateLabel == "Thinking" && !IsStreamingReply));
+    public bool ShowVoiceReplyCaption => HasVoiceReply && !ShowVoiceTranscriptCaption;
+
+    private void NotifyVoiceCaption()
+    {
+        Changed(nameof(ShowVoiceTranscriptCaption));
+        Changed(nameof(ShowVoiceReplyCaption));
+    }
+
     public string VoiceDisplayReply
     {
         get
@@ -676,6 +688,7 @@ internal sealed partial class WorkspaceViewModel
             {
                 if (!value) _ = StopVoiceCaptureAsync(clearDraft: true);
                 Changed(nameof(CanEnableVoiceConversation));
+                Changed(nameof(ShowVoiceDestinationCaption));
                 Changed(nameof(AiCoreState));
                 Changed(nameof(AiCoreStateLabel));
                 Changed(nameof(VoiceStatusSummary));
@@ -705,6 +718,7 @@ internal sealed partial class WorkspaceViewModel
     public bool CanConfigureVoice => !closing && !stopped;
     public bool CanEnableVoiceConversation => CanUseVoiceControls && !VoiceDraftOnly &&
         profile?.Connection is IAgentProvider and not ChatGptConnection { CanGenerate: false };
+    public bool ShowVoiceDestinationCaption => CanEnableVoiceConversation && !IsVoiceListening;
 
     public string VoiceConversationDestination => VoiceDraftOnly
         ? "Voice transcripts stay in the draft."
@@ -744,6 +758,7 @@ internal sealed partial class WorkspaceViewModel
             voiceConversationConfiguration = profile.Config;
             voiceConversationEnabled = true;
             Changed(nameof(VoiceConversationEnabled));
+            NotifyVoiceCaption();
             Changed(nameof(VoiceStatusSummary));
             Changed(nameof(VoiceDisplayReply));
         }
@@ -765,6 +780,7 @@ internal sealed partial class WorkspaceViewModel
         automaticVoiceTurn?.Cancel();
         if (interrupt && voiceListening) voiceCoordinator?.Interrupt();
         Changed(nameof(VoiceConversationEnabled));
+        NotifyVoiceCaption();
         Changed(nameof(VoiceStatusSummary));
         Changed(nameof(VoiceDisplayReply));
     }
@@ -829,6 +845,7 @@ internal sealed partial class WorkspaceViewModel
         {
             if (Set(ref voiceStateLabel, value ?? "Idle"))
             {
+                NotifyVoiceCaption();
                 Changed(nameof(AiCoreState));
                 Changed(nameof(AiCoreStateLabel));
                 Changed(nameof(VoiceStatusSummary));
@@ -845,6 +862,7 @@ internal sealed partial class WorkspaceViewModel
             {
                 Changed(nameof(HasVoiceTranscript));
                 Changed(nameof(HasVoiceContent));
+                NotifyVoiceCaption();
                 System.Windows.Input.CommandManager.InvalidateRequerySuggested();
             }
         }
@@ -859,6 +877,7 @@ internal sealed partial class WorkspaceViewModel
                 Changed(nameof(VoiceDisplayReply));
                 Changed(nameof(HasVoiceReply));
                 Changed(nameof(HasVoiceContent));
+                NotifyVoiceCaption();
             }
         }
     }
@@ -995,6 +1014,12 @@ internal sealed partial class WorkspaceViewModel
         UseVoiceDraftCommand = new(UseVoiceDraft, () => CanUseVoiceControls && Editable && LiveTranscription.Length > 0);
         ReadLastReplyCommand = new(() => _ = SpeakVoiceTextAsync(LastModelReply()), () => CanUseVoiceControls && Editable && LastModelReply() != null);
         TestVoiceSpeechCommand = new(() => _ = SpeakTestVoiceAsync(), () => CanConfigureVoice && ForegroundGraphics && Editable);
+        OpenVoiceAudioSettingsCommand = new(() =>
+        {
+            VoiceModeActive = false;
+            SettingsTabIndex = 2;
+            Settings.Execute(null);
+        }, () => Editable);
         ToggleMicCommand = new(() => MicMuted = !MicMuted, () => CanUseVoiceControls && voiceListening);
         InterruptVoiceCommand = new(InterruptActiveVoice);
         DownloadVoiceModelsCommand = new(() => _ = DownloadVoiceModelsAsync(), () => VoicePackMissing && !downloadingVoiceModels && !closing);
@@ -1392,6 +1417,7 @@ internal sealed partial class WorkspaceViewModel
     private void NotifyVoiceCapture()
     {
         Changed(nameof(IsVoiceListening));
+        Changed(nameof(ShowVoiceDestinationCaption));
         Changed(nameof(VoiceListenButtonLabel));
         Changed(nameof(VoiceStatusSummary));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
@@ -1651,6 +1677,19 @@ internal sealed partial class WorkspaceViewModel
         Changed(nameof(HeaderModelLabel));
         Changed(nameof(HasConnectedModel));
         Changed(nameof(HeaderTitle));
+        Changed(nameof(HeaderWorkspaceName));
+        Changed(nameof(ComposerPermissionLabel));
+        Changed(nameof(HasActiveChatRun));
+        Changed(nameof(ChatActivityLabel));
+        Changed(nameof(WorkBarStatus));
+        Changed(nameof(ShowChatConnect));
+        Changed(nameof(ShowHeaderStop));
+        Changed(nameof(ShowSendButton));
+        Changed(nameof(ShowComposerStop));
+        Changed(nameof(ChatApprovalPending));
+        Changed(nameof(PendingReviewTarget));
+        Changed(nameof(PendingReviewTitle));
+        Changed(nameof(CanMinimizeToWorkBar));
         Changed(nameof(IsTaskRunningOrReview));
         Changed(nameof(SystemHeaderStatus));
         Changed(nameof(AiCoreState));
@@ -1663,13 +1702,17 @@ internal sealed partial class WorkspaceViewModel
         Changed(nameof(ComputerUseCapabilitySummary));
         Changed(nameof(HasBarReply));
         Changed(nameof(BarDisplayReply));
+        Changed(nameof(WorkBarResult));
+        Changed(nameof(HasWorkBarResult));
         Changed(nameof(VoiceDisplayReply));
         Changed(nameof(HasVoiceReply));
         Changed(nameof(HasVoiceContent));
+        NotifyVoiceCaption();
         Changed(nameof(CanConfigureVoice));
         if (voiceConversationEnabled && !VoiceConversationMatchesSelection()) ClearVoiceConversationConsent();
         Changed(nameof(CanEnableVoiceConversation));
         Changed(nameof(VoiceConversationDestination));
+        Changed(nameof(ShowVoiceDestinationCaption));
         NotifyInteractiveShell();
 
         conPtyManager?.SetAuthorizedWorkspaceRoot(ActiveWorkspace?.Root);
