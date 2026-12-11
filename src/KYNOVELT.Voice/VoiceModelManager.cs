@@ -13,6 +13,11 @@ public sealed class VoiceModelManager : IDisposable
 {
     public const string SileroVadModelId = "silero_vad";
     public const string SenseVoiceModelId = "sense-voice";
+    public const string ParakeetModelId = "parakeet-english";
+    private const string ParakeetDirectory = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8";
+    public const string ParakeetUrl = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + ParakeetDirectory + ".tar.bz2";
+    private const string ParakeetSha256 = "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714";
+    private static readonly string[] ParakeetFiles = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
     public const string KokoroModelId = "kokoro";
     public const string KeywordSpotterModelId = "kws";
 
@@ -69,7 +74,7 @@ public sealed class VoiceModelManager : IDisposable
             SileroVad: InspectSileroVad(),
             SenseVoice: InspectSenseVoice(),
             Kokoro: InspectKokoro(),
-            KeywordSpotter: InspectKeywordSpotter());
+            KeywordSpotter: InspectKeywordSpotter(), Parakeet: InspectParakeet());
     }
 
     public VoiceModelArtifactStatus GetStatus(string modelId)
@@ -78,6 +83,7 @@ public sealed class VoiceModelManager : IDisposable
         {
             SileroVadModelId => InspectSileroVad(),
             SenseVoiceModelId => InspectSenseVoice(),
+            ParakeetModelId => InspectParakeet(),
             KokoroModelId => InspectKokoro(),
             KeywordSpotterModelId => InspectKeywordSpotter(),
             _ => throw new ArgumentException($"Unknown voice model id '{modelId}'.", nameof(modelId))
@@ -103,6 +109,12 @@ public sealed class VoiceModelManager : IDisposable
         string tokens = Path.Combine(dir, "tokens.txt");
 
         return model is not null && IsNonEmptyFile(tokens) ? (model, tokens) : null;
+    }
+
+    internal string? ResolveParakeetDirectory()
+    {
+        var status = InspectParakeet();
+        return status.IsInstalled ? status.DirectoryPath : null;
     }
 
     public (string ModelPath, string VoicesPath, string TokensPath, string LexiconPath, string DataDir)? ResolveKokoroPaths()
@@ -191,6 +203,12 @@ public sealed class VoiceModelManager : IDisposable
                 await DownloadFileAsync(SileroVadModelId, SileroVadUrl, dest, expectedSha256 ?? SileroVadSha256, progress, cancellation).ConfigureAwait(false);
                 break;
             }
+            case ParakeetModelId:
+            {
+                string targetDir = Path.Combine(RootDirectory, ParakeetModelId);
+                await DownloadAndExtractTarBz2Async(ParakeetModelId, ParakeetUrl, targetDir, expectedSha256 ?? ParakeetSha256, progress, cancellation).ConfigureAwait(false);
+                break;
+            }
             case SenseVoiceModelId:
             {
                 string targetDir = Path.Combine(RootDirectory, SenseVoiceModelId);
@@ -242,6 +260,7 @@ public sealed class VoiceModelManager : IDisposable
                 return !File.Exists(existing);
             }
             case SenseVoiceModelId:
+            case ParakeetModelId:
             case KokoroModelId:
             case KeywordSpotterModelId:
             {
@@ -327,6 +346,18 @@ public sealed class VoiceModelManager : IDisposable
             MissingFiles: missing.AsReadOnly(),
             DownloadUrl: SenseVoiceUrl,
             License: "MIT");
+    }
+
+    private VoiceModelArtifactStatus InspectParakeet(string? modelDirectory = null)
+    {
+        string dir = modelDirectory ?? ResolveModelSubdirectory(ParakeetModelId, ParakeetDirectory);
+        var present = new List<string>();
+        var missing = new List<string>();
+        long totalBytes = 0;
+        foreach (string file in ParakeetFiles)
+            CheckRequiredFile(dir, file, present, missing, ref totalBytes);
+        return new(ParakeetModelId, "Parakeet TDT English (int8)", dir, missing.Count == 0,
+            totalBytes, present.AsReadOnly(), missing.AsReadOnly(), ParakeetUrl, "CC-BY-4.0");
     }
 
     private VoiceModelArtifactStatus InspectKokoro(string? modelDirectory = null)
@@ -524,6 +555,7 @@ public sealed class VoiceModelManager : IDisposable
             VoiceModelArtifactStatus staged = modelId switch
             {
                 SenseVoiceModelId => InspectSenseVoice(sourceRoot),
+                ParakeetModelId => InspectParakeet(sourceRoot),
                 KokoroModelId => InspectKokoro(sourceRoot),
                 _ => InspectKeywordSpotter(sourceRoot)
             };

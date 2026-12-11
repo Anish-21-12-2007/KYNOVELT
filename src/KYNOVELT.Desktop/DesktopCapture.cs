@@ -23,7 +23,9 @@ internal sealed partial class DesktopTarget
         return (capture, display);
     }
 
-    internal UiPixels CaptureMasked(CancellationToken token)
+    internal UiPixels CaptureMasked(CancellationToken token) => CaptureMasked(token, sensitiveLabel: null);
+
+    internal UiPixels CaptureMasked(CancellationToken token, Func<string, bool>? sensitiveLabel)
     {
         using var dpiScope = new ThreadDpiScope();
         // Raw UIA can temporarily include an HWND from a disappearing surface. A fresh
@@ -31,7 +33,7 @@ internal sealed partial class DesktopTarget
         for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            try { return CaptureValidatedFrame(token); }
+            try { return CaptureValidatedFrame(token, sensitiveLabel); }
             catch (UnboundCaptureControl) when (attempt == 0)
             {
                 if (token.WaitHandle.WaitOne(120)) token.ThrowIfCancellationRequested();
@@ -45,10 +47,10 @@ internal sealed partial class DesktopTarget
 
     private sealed class UnboundCaptureControl : Exception;
 
-    private UiPixels CaptureValidatedFrame(CancellationToken token)
+    private UiPixels CaptureValidatedFrame(CancellationToken token, Func<string, bool>? sensitiveLabel)
     {
         var (geometry, display) = DescribeVisualGeometry();
-        var masks = CaptureMasks(geometry, token);
+        var masks = CaptureMasks(geometry, token, sensitiveLabel);
         var pixels = GraphicalWindows.CaptureClient(() =>
         {
             var (current, currentDisplay) = DescribeVisualGeometry();
@@ -58,7 +60,7 @@ internal sealed partial class DesktopTarget
         }, token);
         try
         {
-            if (pixels.Geometry != geometry || !CaptureMasks(geometry, token).SequenceEqual(masks) ||
+            if (pixels.Geometry != geometry || !CaptureMasks(geometry, token, sensitiveLabel).SequenceEqual(masks) ||
                 Require().Coordinates != display)
                 throw new RejectedRequest("The protected regions changed during capture.");
             foreach (var (left, top, right, bottom) in masks)
@@ -74,7 +76,8 @@ internal sealed partial class DesktopTarget
         catch { Array.Clear(pixels.Bgr32); throw; }
     }
 
-    private List<(int Left, int Top, int Right, int Bottom)> CaptureMasks(UiCaptureGeometry g, CancellationToken token)
+    private List<(int Left, int Top, int Right, int Bottom)> CaptureMasks(
+        UiCaptureGeometry g, CancellationToken token, Func<string, bool>? sensitiveLabel)
     {
         using var dpiScope = new ThreadDpiScope();
         var masks = new List<(int, int, int, int)>();
@@ -82,6 +85,8 @@ internal sealed partial class DesktopTarget
         var walker = TreeWalker.RawViewWalker;
         nint surfaceRoot = (nint)g.Window.Handle;
         nint activePopup = surfaceRoot != Identity.Handle ? surfaceRoot : 0;
+        if (sensitiveLabel != null && !IsOrdinarySurface(Require()))
+            throw new RejectedRequest("This window is outside automatic image sharing.", FailureKind.ScopeOrPermission);
         int visited = 0;
         Visit(AutomationElement.FromHandle(surfaceRoot), 0);
         return masks;
@@ -108,7 +113,13 @@ internal sealed partial class DesktopTarget
 
             bool isPasswordEdit = child != 0 && Class(child).Equals("Edit", StringComparison.OrdinalIgnoreCase) &&
                 (GetWindowLongW(child, -16) & 0x20) != 0;
-            bool isStrictEditable = info.IsPassword || isPasswordEdit || IsCredentialControl(info, _ => false) ||
+            bool credential = info.IsPassword || isPasswordEdit || IsCredentialControl(info, _ => false);
+            if (sensitiveLabel != null && (credential ||
+                InteractiveActionSafety.IsProtectedSurface(info.Name) ||
+                (!string.IsNullOrEmpty(info.Name) && sensitiveLabel(info.Name))))
+                throw new RejectedRequest("Automatic screenshot sharing is disabled for protected windows.", FailureKind.ScopeOrPermission);
+
+            bool isStrictEditable = credential ||
                 info.ControlType == ControlType.Edit ||
                 info.ControlType == ControlType.Document && !IsReadOnlyBrowserDocument(element);
             bool hasValuePattern = !isStrictEditable && element.TryGetCurrentPattern(ValuePattern.Pattern, out _);

@@ -1,48 +1,52 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace KYNOVELT.Desktop;
 
 public partial class VoiceModePanel : UserControl
 {
-    public VoiceModePanel()
-    {
-        InitializeComponent();
-    }
+    private Point? dragOrigin;
+    private bool moved;
+
+    public VoiceModePanel() => InitializeComponent();
 
     internal void DisposeHost() => VoiceOrb.DisposeHost();
 
-    private void OnDragSurface(object sender, MouseButtonEventArgs e)
+    private void StartDrag(object sender, MouseButtonEventArgs e)
     {
-        if (Window.GetWindow(this) is VoiceModeWindow win)
-            win.DragWindow(e);
+        for (DependencyObject? parent = e.OriginalSource as DependencyObject; parent is Visual; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (ReferenceEquals(parent, TypingButton) || ReferenceEquals(parent, CloseVoiceButton)) return;
+            if (ReferenceEquals(parent, CoreSurface)) break;
+        }
+        moved = false;
+        dragOrigin = e.GetPosition(CoreSurface);
+    }
+
+    private void TrackDrag(object sender, MouseEventArgs e)
+    {
+        if (dragOrigin is not { } start || e.LeftButton != MouseButtonState.Pressed ||
+            (e.GetPosition(CoreSurface) - start).Length < 5 || Window.GetWindow(this) is not VoiceModeWindow window) return;
+        dragOrigin = null;
+        moved = true;
+        Mouse.Capture(null);
+        e.Handled = true;
+        window.DragMove();
     }
 
     private void ToggleMicrophone(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not WorkspaceViewModel vm) return;
-        if (vm.IsVoiceListening) vm.ToggleMicCommand.Execute(null);
-        else vm.ToggleVoiceListeningCommand.Execute(null);
-    }
-
-    private void OpenOfflineVoiceSettings(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is not WorkspaceViewModel vm || !vm.OpenVoiceAudioSettingsCommand.CanExecute(null)) return;
-        vm.OpenVoiceAudioSettingsCommand.Execute(null);
-        if (Window.GetWindow(this) is VoiceModeWindow window)
-        {
-            var owner = window.Owner;
-            window.Close();
-            owner?.Activate();
-        }
+        if (!moved && DataContext is WorkspaceViewModel vm) vm.ToggleCompanionMicrophone();
+        moved = false;
+        dragOrigin = null;
     }
 
     private void SwitchToText(object sender, RoutedEventArgs e)
     {
-        if (DataContext is WorkspaceViewModel vm)
-            vm.CommandCenter.Execute(null);
-        if (Window.GetWindow(this) is VoiceModeWindow win)
-            win.Close();
+        if (Window.GetWindow(this) is VoiceModeWindow window) window.SwitchToTyping();
     }
+
+    private void CloseVoiceMode(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
 }

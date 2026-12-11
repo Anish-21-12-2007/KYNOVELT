@@ -9,7 +9,8 @@ internal sealed record WebsiteCheckEvidence(string Target, string Snapshot, bool
         ? $"Checked {Pages} page(s), {Styles} stylesheet(s) and {Images} image(s). Local references passed."
         : $"Checked website. Found {Issues} issue(s).", Target);
 
-internal sealed class WebsiteCheckTool(AuthorizedWorkspace scope, string destination, Func<string, bool> containsSecret) : ITool
+internal sealed class WebsiteCheckTool(AuthorizedWorkspace scope, string destination, Func<string, bool> containsSecret,
+    bool allowRoutineFullAccess = false) : ITool
 {
     public static ToolSchema Definition { get; } = new("project.check_website", "project_check_website",
         "Inspect a saved HTML entry and the reachable static pages and assets in its folder for broken local references. " +
@@ -18,7 +19,7 @@ internal sealed class WebsiteCheckTool(AuthorizedWorkspace scope, string destina
         FeedbackBytes: 4096, AllowRepeatedExecution: true);
 
     public ToolSchema Schema => Definition;
-    public Risk Risk => Risk.HighImpact;
+    public Risk Risk => allowRoutineFullAccess ? Risk.Sensitive : Risk.HighImpact;
 
     public ActionDetails Validate(string arguments) => Validate(arguments, CancellationToken.None);
 

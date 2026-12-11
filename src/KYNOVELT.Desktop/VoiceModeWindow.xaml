@@ -3,10 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:KYNOVELT.Desktop"
         Title="KYNOVELT Voice" Icon="Assets/Kynovelt.ico"
-        Width="300" MinWidth="280" MinHeight="76" MaxHeight="150" SizeToContent="Height"
-        WindowStartupLocation="CenterScreen"
+        Width="272" MinHeight="100" SizeToContent="Height" WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
-        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Ink}"
+        Topmost="True" ShowActivated="False" ShowInTaskbar="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#FFF3C4"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding InterruptVoiceCommand}" />
+        <KeyBinding Key="F12" Modifiers="Control+Shift" Command="{Binding Emergency}" />
+    </Window.InputBindings>
     <local:VoiceModePanel x:Name="VoicePanel" />
 </Window>

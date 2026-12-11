@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -131,6 +132,146 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
     public Task CaptureAndVerifyAllThreeInterfaces_MainWindow_WorkWindow_VoiceModeWindow() =>
         WpfTestProcess.RunAsync(WpfScenario.VisualInterfaces, 45, output);
 
+    [Fact]
+    public Task CompanionPermissionAndVoiceSurviveMainWindowMinimization() =>
+        WpfTestProcess.RunAsync(WpfScenario.CompanionLifecycle, 35, output);
+
+    internal static async Task VerifyCompanionLifecycleAsync(App app)
+    {
+        app.SetDark(true);
+        using var fixture = new LocalStoreTests.Fixture();
+        var request = new TaskCompletionSource<AgentRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new ScriptedAgentConnection((turn, _) =>
+        {
+            request.TrySetResult(turn);
+            return new AgentReply("The desktop is ready.", []);
+        });
+        await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, fixture.Open(),
+            automaticAppDiscovery: _ => new([]));
+        vm.Form.Model = "gpt-5.4";
+        vm.Form.Tools = true;
+        Assert.True(vm.Configure(Guid.NewGuid().ToString("N")), vm.Feedback);
+        var audio = new CompanionAudioFixture();
+        vm.CompanionVoiceFactory = (config, _) => new VoiceSessionCoordinator(audio, audio, audio, audio,
+            new EnergyVoiceActivityDetector(silenceTimeoutMs: 50, minSpeechMs: 50), config: config);
+        vm.ComputerUseEnabled = false;
+        vm.SetCapsuleReadOnly(true);
+
+        var main = new MainWindow(vm) { ShowActivated = false, ShowInTaskbar = false };
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        main.Closed += (_, _) => closed.TrySetResult();
+        main.Show();
+        try
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            string cache = Path.Combine(Path.GetTempPath(), "KYNOVELT", "WebHud", Environment.ProcessId.ToString());
+            Assert.False(Directory.Exists(cache));
+            Assert.False(vm.ComputerUseEnabled);
+
+            vm.ToggleVoiceModeCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(vm.ComputerUseEnabled);
+            Assert.True(vm.DesktopCompanionActive);
+            Assert.True(vm.IsVoiceListening);
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+            var capsule = Assert.Single(app.Windows.OfType<WorkWindow>(), window => window.IsVisible);
+            var voice = Assert.Single(app.Windows.OfType<VoiceModeWindow>(), window => window.IsVisible);
+            var badge = Assert.Single(app.Windows.OfType<ComputerUseBadgeWindow>(), window => window.IsVisible);
+            Assert.All(new Window[] { capsule, voice, badge }, window =>
+            {
+                Assert.Null(window.Owner);
+                Assert.True(window.Topmost);
+            });
+            Assert.False(badge.ShowActivated);
+
+            main.WindowState = WindowState.Normal;
+            main.WindowState = WindowState.Minimized;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(capsule.IsVisible && voice.IsVisible && badge.IsVisible);
+            Assert.True(audio.IsCapturing && vm.IsVoiceListening);
+            Assert.Equal(1, audio.StartCount);
+            Assert.False(vm.IsWorkbenchOpen);
+
+            audio.Emit(0.2f);
+            audio.Emit(0);
+            var turn = await request.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Contains(turn.Tools, tool => tool.Name == "desktop.list_windows");
+            Assert.All(turn.Tools, tool => Assert.True(WorkspaceViewModel.IsCompanionReadTool(tool), tool.Name));
+            await audio.Played.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+            Assert.True(voice.IsVisible && capsule.IsVisible && badge.IsVisible);
+            Assert.False(Directory.Exists(cache));
+
+            vm.ToggleCompanionMicrophone();
+            Assert.True(vm.MicMuted);
+            Assert.True(audio.IsCapturing);
+            voice.SwitchToTyping();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.False(audio.IsCapturing);
+            Assert.True(capsule.IsVisible && badge.IsVisible);
+            await Task.Delay(1000);
+            Console.WriteLine($"Companion PID {Environment.ProcessId} kept independent windows and synthetic voice active with the main window minimized. WebView2 cache uninitialized.");
+        }
+        finally
+        {
+            main.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            app.SetDark(false);
+        }
+    }
+
+    private sealed class CompanionAudioFixture : IAudioInputCapture, IAudioOutputPlayer, IEmotionAwareSpeechRecognizer, ISpeechSynthesisProvider
+    {
+        public int StartCount { get; private set; }
+        public bool IsCapturing { get; private set; }
+        public bool IsPlaying => false;
+        public bool IsAvailable => true;
+        public string BackendName => "Synthetic overlay fixture";
+        public int SampleRate => 16000;
+        public float Volume { get; set; }
+        public TaskCompletionSource Played { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public event EventHandler<AudioFrameEventArgs>? FrameCaptured;
+        public event EventHandler<float>? AudioLevelChanged;
+        public event EventHandler<float>? PlaybackLevelChanged;
+
+        public Task StartAsync(CancellationToken cancellation = default)
+        {
+            IsCapturing = true;
+            StartCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellation = default)
+        {
+            IsCapturing = false;
+            return Task.CompletedTask;
+        }
+
+        public void Emit(float level)
+        {
+            AudioLevelChanged?.Invoke(this, level);
+            byte[] pcm = new byte[3200];
+            if (level > 0) Array.Fill(pcm, (byte)28);
+            FrameCaptured?.Invoke(this, new AudioFrameEventArgs(pcm, level, SampleRate, DateTimeOffset.UtcNow));
+        }
+
+        public Task<SenseVoiceTranscript> TranscribeDetailedAsync(EncodedAudio speech, CancellationToken cancellation = default) =>
+            Task.FromResult(SenseVoiceTagParser.Parse("List the visible Windows apps."));
+        public Task<string> TranscribeAsync(EncodedAudio speech, CancellationToken cancellation) =>
+            Task.FromResult("List the visible Windows apps.");
+        public Task<EncodedAudio> SynthesizeAsync(string text, CancellationToken cancellation) =>
+            Task.FromResult(new EncodedAudio("audio/wav", new byte[48]));
+        public Task PlayAsync(EncodedAudio audio, CancellationToken cancellation = default)
+        {
+            PlaybackLevelChanged?.Invoke(this, .2f);
+            Played.TrySetResult();
+            return Task.CompletedTask;
+        }
+
+        public void Stop() { }
+        public void Dispose() => IsCapturing = false;
+    }
+
     internal static async Task VerifyIdleStartupAsync(App app)
     {
         using var fixture = new LocalStoreTests.Fixture();
@@ -182,7 +323,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
 
         try
         {
-            var conn = new ScriptedAgentConnection((_, _) => new AgentReply("The workspace is ready. Use this command to build the Debug solution.\n\n```powershell\ndotnet build KYNOVELT.slnx -c Debug\n```", []));
+            var conn = new ScriptedAgentConnection((_, _) => new AgentReply("The **workspace** is ready. Use this command to build the *Debug* solution.\n\n- Run the build in `PowerShell`.\n- Check the test results.\n\n```powershell\ndotnet build KYNOVELT.slnx -c Debug\n```", []));
             await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => conn,
                 store: new LocalStore(Path.Combine(tempStoreRoot, "workspace")));
             vm.Form.Kind = ProviderKind.OpenAI;
@@ -251,6 +392,17 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     var content = (FrameworkElement)mainWindow.Content;
                     Assert.True(content.ActualWidth >= 1200);
                     Assert.True(content.ActualHeight >= 760);
+                    if (fileName == "main-conversation.png")
+                    {
+                        var markdown = Assert.Single(FindMarkdownReplies(content), reply => reply.IsVisible);
+                        var firstParagraph = Assert.IsType<Paragraph>(markdown.Document.Blocks.FirstBlock);
+                        Assert.Contains(firstParagraph.Inlines, inline => inline is Bold);
+                        Assert.Contains(firstParagraph.Inlines, inline => inline is Italic);
+                        var bullets = Assert.IsType<System.Windows.Documents.List>(firstParagraph.NextBlock);
+                        Assert.Equal(2, bullets.ListItems.Count);
+                        var bullet = Assert.IsType<Paragraph>(bullets.ListItems.FirstListItem.Blocks.FirstBlock);
+                        Assert.Contains(bullet.Inlines, inline => inline is Run { Text: "PowerShell", Background: not null });
+                    }
                     string saved = SaveWpfCapture(content, captureDir, fileName);
                     Console.WriteLine($"Captured MainWindow view: {saved} ({new FileInfo(saved).Length} bytes)");
                 }
@@ -270,7 +422,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 workWin.UpdateLayout();
                 await Task.Delay(100);
                 var workRoot = (FrameworkElement)workWin.Content;
-                Assert.InRange(workWin.ActualWidth, 519, 521);
+                Assert.InRange(workWin.ActualWidth, 559, 561);
                 Assert.True(workRoot.ActualHeight >= 55);
                 string workPath = SaveWpfCapture(workRoot, captureDir, "work-bar.png");
                 Console.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");
@@ -285,8 +437,8 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                     voiceWin.UpdateLayout();
                     await Task.Delay(150);
                     var voiceRoot = (FrameworkElement)voiceWin.Content;
-                    Assert.InRange(voiceRoot.ActualWidth, 250, 310);
-                    Assert.InRange(voiceRoot.ActualHeight, 75, 151);
+                    Assert.InRange(voiceRoot.ActualWidth, 270, 274);
+                    Assert.InRange(voiceRoot.ActualHeight, 99, 126);
                     string voicePath = SaveWpfCapture(voiceRoot, captureDir, "voice-mode-hud.png");
                     Console.WriteLine($"Captured VoiceModeWindow: {voicePath} ({new FileInfo(voicePath).Length} bytes, {voiceRoot.ActualWidth}x{voiceRoot.ActualHeight})");
                 }
@@ -309,6 +461,14 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
             if (Directory.Exists(tempStoreRoot))
                 Directory.Delete(tempStoreRoot, recursive: true);
         }
+    }
+
+    private static IEnumerable<MarkdownReply> FindMarkdownReplies(DependencyObject parent)
+    {
+        if (parent is MarkdownReply reply) yield return reply;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            foreach (var child in FindMarkdownReplies(VisualTreeHelper.GetChild(parent, i)))
+                yield return child;
     }
 
     private static byte[] BuildPreviewPixels(int width, int height)

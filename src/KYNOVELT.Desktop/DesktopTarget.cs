@@ -190,6 +190,12 @@ internal sealed partial class DesktopTarget : IDisposable
         return cleaned.Length > 200 ? cleaned[..200] : cleaned;
     }
 
+    internal bool IsOrdinarySurface(Geometry geometry) =>
+        geometry.ActivePopupHandle == 0 &&
+        !Path.GetFileName(Identity.Image).Equals("SystemSettings.exe", StringComparison.OrdinalIgnoreCase) &&
+        !InteractiveActionSafety.IsProtectedSurface(Identity.Application) &&
+        !InteractiveActionSafety.IsProtectedSurface(SanitizeWindowTitle(Identity.Handle));
+
     private static bool TryResolveApplication(string path, SafeProcessHandle process, string windowClass, string explorerPath,
         ApprovedApplicationEntry[] installedDesktop, ApprovedApplicationEntry[] installedPackages,
         out string application, out bool builtIn)

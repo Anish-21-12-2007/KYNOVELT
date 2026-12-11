@@ -197,7 +197,7 @@ internal sealed partial class WorkspaceViewModel
         ApprovePending = new(() => Decide(pending, true), () => CanReview);
         DenyPending = new(() => Decide(pending, false), () => CanReview);
         AlwaysAllowApplication = new(() => CompleteReview(pending, true, null, rememberApplication: true),
-            () => CanAlwaysAllowApplication && ForegroundGraphics);
+            () => CanAlwaysAllowApplication && CanApproveInline);
         processService = new ProcessExecutionService(processRegistry, ContainsSessionSecret);
         processRegistry.Changed += OnProcessRegistryChanged;
         RebuildTerminalCatalogs();

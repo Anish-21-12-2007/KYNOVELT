@@ -230,7 +230,8 @@ internal sealed class ContinuationVisionReviewTool(
     string scope,
     Func<bool> isRevoked,
     Func<VisionObservation, CancellationToken, Task> verifyVisualAsync,
-    TimeProvider clock) : ITool
+    TimeProvider clock,
+    bool ordinaryDesktopCapture = false) : ITool
 {
     private sealed record Binding(Guid Task, Guid Observation, Guid Snapshot, Guid Profile, string Scope,
         ImageRoute Route, string ImageDigest, string RequestDigest);
@@ -248,7 +249,7 @@ internal sealed class ContinuationVisionReviewTool(
     private PendingReview? pending;
 
     public ToolSchema Schema => VisionShareTool.Definition;
-    public Risk Risk => Risk.HighImpact;
+    public Risk Risk => ordinaryDesktopCapture ? Risk.Sensitive : Risk.HighImpact;
 
     internal ToolRequest PrepareTurn(VisionObservation observation, AgentRequest request, ImageRoute route,
         Guid profileId, string profileLabel, string objective)

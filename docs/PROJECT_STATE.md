@@ -40,6 +40,14 @@ The matte workspace brings task activity and approvals into Chat, keeps the Work
 
 The Debug solution build reported zero warnings and errors. Layout passed 11 tests, the requested desktop filter passed 42, Voice passed 46, and ExecutionProof passed 529 with the existing symbolic-link test skipped. Both WPF interface and control fixtures passed. At 2.5 seconds the isolated empty WPF fixture used 221.9 MiB working set and 155.9 MiB private bytes. Ten process snapshots found zero WebView2 descendants and the private WebView2 cache remained uninitialized. OAuth lifecycle tests used a real loopback listener with synthetic callbacks and mocked token exchange. Live account sign-in and physical voice quality remain unverified.
 
+### Full Access, English speech recognition, and desktop companions
+
+Full Access permits eligible masked screenshots, standard Windows and browser actions, and bounded workspace reads and checks within the active grants. The automatic image path keeps the exact image, task, and provider binding. Protected surfaces, recovery operations, and high-impact effects retain their policy checks. Chat renders assistant Markdown as native WPF text and code blocks.
+
+Silero and managed pre-roll share one consumed sample offset. The detector trims overlapping native segments and clears its pre-roll on flush and after speech playback. English selects Parakeet TDT 0.6B v2 int8 when installed. SenseVoice is available as a separate multilingual download. The pinned official Parakeet archive was downloaded and extracted in an isolated fixture. The installed runtime decoded the upstream English WAV, and the Silero fixture returned two sample-exact, non-overlapping segments.
+
+The Computer Use capsule, top-right badge, and amber voice core are independent native WPF windows. A minimized-main-window fixture exercised automatic listening, a synthetic provider request, playback, mute, and return to the typing capsule with no private WebView2 cache. Physical microphone accuracy and authenticated browser tasks remain pending.
+
 ## v2.0.1 verification
 
 All four previously failing desktop cases passed in both the focused run and the complete integrated sweep. Debug and Release each built with zero warnings and errors. The separately elevated symbolic-link check passed on the matching binary: [892 distinct passes, no failures or outstanding skips](VERIFICATION_v2.0.1.md). The [portable-package record](VERIFICATION_v2.0.1.md#portable-package) identifies the build and exact ZIP bytes.

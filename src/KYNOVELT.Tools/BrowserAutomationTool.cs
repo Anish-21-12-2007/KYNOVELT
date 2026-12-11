@@ -1369,6 +1369,8 @@ public sealed class BrowserAutomationTool : ITool
     private readonly Func<string, bool> knownCredential;
     private readonly Spec spec;
     private readonly BrowserReview? review;
+    private readonly bool allowRoutineFullAccess;
+    private Risk scopedRisk = Risk.HighImpact;
 
     private sealed class BrowserReview(string destination, IReadOnlySet<string>? allowedActions)
     {
@@ -1378,7 +1380,7 @@ public sealed class BrowserAutomationTool : ITool
     }
 
     private BrowserAutomationTool(BrowserAutomationService service, WorkspacePreviewServer? previewServer,
-        string browserScope, Func<string, bool> knownCredential, Spec spec, BrowserReview? review)
+        string browserScope, Func<string, bool> knownCredential, Spec spec, BrowserReview? review, bool allowRoutineFullAccess)
     {
         this.service = service;
         this.previewServer = previewServer;
@@ -1386,10 +1388,11 @@ public sealed class BrowserAutomationTool : ITool
         this.knownCredential = knownCredential;
         this.spec = spec;
         this.review = review;
+        this.allowRoutineFullAccess = allowRoutineFullAccess;
     }
 
     public ToolSchema Schema => spec.Schema;
-    public Risk Risk => review != null ? Risk.HighImpact : spec.Risk;
+    public Risk Risk => review != null ? scopedRisk : spec.Risk;
 
     public static RegisteredTools Register(
         BrowserAutomationService service,
@@ -1398,7 +1401,7 @@ public sealed class BrowserAutomationTool : ITool
         string? reviewDestination = null,
         IReadOnlySet<string>? allowedActions = null,
         WorkspacePreviewServer? previewServer = null,
-        bool allowScreenshotWhenScoped = false)
+        bool allowScreenshotWhenScoped = false, bool allowRoutineFullAccess = false)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentException.ThrowIfNullOrWhiteSpace(browserScope);
@@ -1414,7 +1417,7 @@ public sealed class BrowserAutomationTool : ITool
              ((allowScreenshotWhenScoped || spec.Schema.Name != "browser.screenshot") &&
               (spec.Schema.Name is not ("browser.act" or "browser.scroll" or "browser.key") || allowedActions?.Count != 0))));
         return new RegisteredTools(specs.Select(s => (s.Schema, (Func<ITool>)(() =>
-            new BrowserAutomationTool(service, effectiveServer, browserScope, check, s, review)))).ToArray());
+            new BrowserAutomationTool(service, effectiveServer, browserScope, check, s, review, allowRoutineFullAccess)))).ToArray());
     }
 
     private sealed record Spec(ToolSchema Schema, Risk Risk, string[] AllowedFields, string[] RequiredFields);
@@ -1493,6 +1496,7 @@ public sealed class BrowserAutomationTool : ITool
 
     public ActionDetails Validate(string arguments, CancellationToken token)
     {
+        scopedRisk = Risk.HighImpact;
         token.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(arguments) || Encoding.UTF8.GetByteCount(arguments) > FileCreationSchema.MaxArgumentsBytes || knownCredential(arguments))
             throw new RejectedRequest("Browser tool arguments are invalid or contain a session credential.");
@@ -1527,6 +1531,8 @@ public sealed class BrowserAutomationTool : ITool
                 throw new RejectedRequest($"Required argument '{req}' is missing.");
         }
 
+        bool routine = Schema.Name is "browser.navigate" or "browser.inspect" or "browser.scroll" or "browser.close" ||
+            Schema.Name == "browser.screenshot" && previewServer != null;
         string target = Schema.Name;
         string preview = $"Browser tool: {Schema.Name}";
         if (Schema.Name == "browser.serve_workspace")
@@ -1581,6 +1587,8 @@ public sealed class BrowserAutomationTool : ITool
                 ? mProp.EnumerateArray().Select(x => x.GetString()!).ToArray()
                 : null;
             var specKey = BrowserAutomationService.ValidateKeySpec(key, modifiers);
+            routine = !key.Equals("Delete", StringComparison.OrdinalIgnoreCase) &&
+                      !key.Equals("Backspace", StringComparison.OrdinalIgnoreCase);
             if (root.TryGetProperty("holdMs", out var hProp) && (!hProp.TryGetInt32(out int ms) || ms is < 0 or > 1000))
                 throw new RejectedRequest("holdMs must be between 0 and 1000 milliseconds.");
             string? selector = Text(root, "selector");
@@ -1609,6 +1617,10 @@ public sealed class BrowserAutomationTool : ITool
             if (review != null)
             {
                 var observed = RequireReviewObservation(root, action, selector);
+                routine = action == "scroll" || (observed != null &&
+                    observed.InputType is not ("password" or "file") &&
+                    !InteractiveActionSafety.IsImpactfulControl(observed.Text) &&
+                    !InteractiveActionSafety.IsImpactfulControl(observed.Name));
                 string? expected = Text(root, "expectedText");
                 if (action is "click" or "press_enter" && (string.IsNullOrWhiteSpace(expected) || expected.Length > 160))
                     throw new RejectedRequest("Specify up to 160 characters of newly visible text to verify this action.");
@@ -1636,6 +1648,8 @@ public sealed class BrowserAutomationTool : ITool
             string scopeAnchor = service.ApprovedPage?.AbsoluteUri ?? previewServer?.BaseUri?.AbsoluteUri ?? service.ApprovedOrigins.FirstOrDefault()?.AbsoluteUri ?? service.CurrentUrl ?? "browser://session";
             target = scopeAnchor + " · " + target;
             preview = $"Page: {scopeAnchor}\n{preview}\nResults to: {review.Destination}";
+            if (allowRoutineFullAccess && routine && !InteractiveActionSafety.IsProtectedSurface(review.Last?.Page.Title))
+                scopedRisk = Risk.Sensitive;
         }
         return new ActionDetails(browserScope, target, root.GetRawText(), preview);
     }

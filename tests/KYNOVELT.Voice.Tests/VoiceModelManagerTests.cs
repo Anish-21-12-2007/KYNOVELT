@@ -3,17 +3,79 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using KYNOVELT.Core;
 using KYNOVELT.Voice;
+using Xunit.Abstractions;
 
 namespace KYNOVELT.Voice.Tests;
 
 public sealed class VoiceModelManagerTests : IDisposable
 {
     private readonly string tempDir;
+    private readonly ITestOutputHelper output;
 
-    public VoiceModelManagerTests()
+    public VoiceModelManagerTests(ITestOutputHelper output)
     {
+        this.output = output;
         tempDir = Path.Combine(Path.GetTempPath(), "KYNOVELT_VoiceTests_" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
+    }
+
+    [ParakeetReleaseFact]
+    public async Task OfficialParakeetReleaseInstallsAndDecodesTheEnglishFixture()
+    {
+        string archive = Environment.GetEnvironmentVariable("KYNOVELT_PARAKEET_FIXTURE_ARCHIVE")!;
+        using var http = new HttpClient(new ReleaseArchiveHandler(archive));
+        using var manager = new VoiceModelManager(tempDir, http);
+        var installed = await manager.DownloadModelAsync(VoiceModelManager.ParakeetModelId);
+        Assert.True(installed.IsInstalled);
+        using var recognizer = Assert.IsType<SherpaOnnxSpeechRecognizer>(
+            VoiceEngineFactory.CreateSpeechRecognizer(new VoiceSessionConfig(), manager));
+        Assert.Contains("Parakeet", recognizer.BackendName);
+        string wavPath = Path.Combine(installed.DirectoryPath, "test_wavs", "0.wav");
+        var audio = new EncodedAudio("audio/wav", await File.ReadAllBytesAsync(wavPath));
+        var transcript = await recognizer.TranscribeDetailedAsync(audio);
+        Assert.Equal("en", transcript.Language);
+        Assert.Contains("turning away her eyes", transcript.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("like the old portrait", transcript.Text, StringComparison.OrdinalIgnoreCase);
+        output.WriteLine($"Official 0.wav: {transcript.Text}");
+
+        string silero = Path.Combine(Path.GetDirectoryName(archive)!, "silero_vad.onnx");
+        Assert.Equal("9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+            Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(silero))));
+        using var vad = new SherpaOnnxSileroVad(silero);
+        float[] speech = PcmAudioUtilities.DecodeToMono16kFloat(audio);
+        float[] silence = new float[16000 * 2];
+        float[] stream = [.. silence, .. speech, .. silence, .. speech, .. silence];
+        var random = new Random(583);
+        for (int i = 0; i < stream.Length; i++)
+            stream[i] += (random.NextSingle() - 0.5f) * 0.00001f;
+
+        float[][] segments = ReadSegments(vad, stream);
+        Assert.True(segments.Length >= 2);
+        int nextStart = 0;
+        foreach (float[] segment in segments)
+        {
+            int start = Array.IndexOf(stream, segment[0], nextStart);
+            Assert.True(start >= nextStart);
+            Assert.True(stream.AsSpan(start, segment.Length).SequenceEqual(segment));
+            nextStart = start + segment.Length;
+        }
+        Assert.Empty(ReadSegments(vad, silence));
+        var afterFlush = ReadSegments(vad, stream);
+        Assert.Equal(segments.Length, afterFlush.Length);
+        for (int i = 0; i < segments.Length; i++)
+            Assert.Equal(segments[i], afterFlush[i]);
+        output.WriteLine($"Silero returned {segments.Length} disjoint, sample-exact segments from a continuous fixture.");
+    }
+
+    private static float[][] ReadSegments(SherpaOnnxSileroVad vad, float[] stream)
+    {
+        var segments = new List<float[]>();
+        for (int offset = 0; offset < stream.Length; offset += 333)
+            vad.AcceptFrame(stream.AsSpan(offset, Math.Min(333, stream.Length - offset)));
+        vad.Flush();
+        while (vad.TryPopSpeechSegment(out var segment))
+            segments.Add(segment);
+        return segments.ToArray();
     }
 
     [Fact]
@@ -32,7 +94,8 @@ public sealed class VoiceModelManagerTests : IDisposable
         Assert.Contains("silero_vad.onnx", inventory.SileroVad.MissingFiles);
         Assert.Contains("model.int8.onnx", inventory.SenseVoice.MissingFiles);
         Assert.Contains("voices.bin", inventory.Kokoro.MissingFiles);
-        Assert.Equal(4, inventory.AsList().Count);
+        Assert.Equal(5, inventory.AsList().Count);
+        Assert.Contains("encoder.int8.onnx", inventory.Parakeet!.MissingFiles);
     }
 
     [Fact]
@@ -163,5 +226,23 @@ public sealed class VoiceModelManagerTests : IDisposable
             response.Content.Headers.ContentLength = payload.Length;
             return Task.FromResult(response);
         }
+    }
+
+    private sealed class ReleaseArchiveHandler(string archive) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(VoiceModelManager.ParakeetUrl, request.RequestUri?.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(File.OpenRead(archive)) });
+        }
+    }
+}
+
+public sealed class ParakeetReleaseFactAttribute : FactAttribute
+{
+    public ParakeetReleaseFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KYNOVELT_PARAKEET_FIXTURE_ARCHIVE")))
+            Skip = "Set KYNOVELT_PARAKEET_FIXTURE_ARCHIVE to the official archive with silero_vad.onnx beside it.";
     }
 }

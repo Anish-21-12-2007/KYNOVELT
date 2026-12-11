@@ -9,6 +9,9 @@ using KYNOVELT.Core;
 using KYNOVELT.Providers;
 using KYNOVELT.Storage;
 using KYNOVELT.Tools;
+using Markdig;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 
 namespace KYNOVELT.Desktop;
 
@@ -50,28 +53,48 @@ internal sealed record Message(string Author, string Text)
 internal sealed record ReplyPart(string Text, bool IsCode, string Language = "")
 {
     public bool IsProse => !IsCode;
+    public IReadOnlyList<Block> MarkdownBlocks { get; init; } = [];
+    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder().DisableHtml().Build();
+
+    public string FirstParagraph => MarkdownBlocks.SelectMany(block => block.Descendants<LeafBlock>())
+        .Prepend(MarkdownBlocks.FirstOrDefault() as LeafBlock)
+        .FirstOrDefault(block => block?.Inline != null)?.Inline is { } inline
+        ? string.Concat(inline.Descendants().Select(part => part switch
+        {
+            LiteralInline literal => literal.Content.ToString(),
+            CodeInline code => code.Content,
+            HtmlEntityInline entity => entity.Transcoded.ToString(),
+            AutolinkInline link => link.Url,
+            LineBreakInline => " ",
+            _ => ""
+        })).Trim()
+        : "";
 
     public static IReadOnlyList<ReplyPart> Parse(string text)
     {
         var parts = new List<ReplyPart>();
-        string[] lines = text.ReplaceLineEndings("\n").Split('\n');
-        int start = 0;
-        for (int line = 0; line < lines.Length; line++)
+        var prose = new List<Block>();
+        foreach (var block in Markdown.Parse(text, Pipeline))
         {
-            string marker = lines[line].Trim();
-            if (!marker.StartsWith("```", StringComparison.Ordinal)) continue;
-            int end = Array.FindIndex(lines, line + 1, value => value.Trim() == "```");
-            if (end < 0) break;
-            if (line > start)
-                parts.Add(new(string.Join("\n", lines[start..line]).TrimEnd(), false));
-            string language = marker[3..].Trim();
-            parts.Add(new(string.Join("\n", lines[(line + 1)..end]), true,
-                language.Length is > 0 and <= 24 && language.All(c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '-') ? language : "Code"));
-            start = end + 1;
-            line = end;
+            if (block is CodeBlock code)
+            {
+                AddProse();
+                string? language = (code as FencedCodeBlock)?.Info;
+                parts.Add(new(code.Lines.ToString(), true,
+                    language is { Length: > 0 and <= 24 } && language.All(c => char.IsAsciiLetterOrDigit(c) || c is '#' or '+' or '-')
+                        ? language : "Code"));
+            }
+            else prose.Add(block);
         }
-        if (start < lines.Length) parts.Add(new(string.Join("\n", lines[start..]).TrimStart('\n'), false));
+        AddProse();
         return parts;
+
+        void AddProse()
+        {
+            if (prose.Count == 0) return;
+            parts.Add(new(text[prose[0].Span.Start..(prose[^1].Span.End + 1)], false) { MarkdownBlocks = prose.ToArray() });
+            prose.Clear();
+        }
     }
 }
 

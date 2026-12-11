@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private bool exiting, disposed;
     private WorkWindow? workWindow;
     private VoiceModeWindow? voiceWindow;
+    private ComputerUseBadgeWindow? computerUseBadge;
 
     public MainWindow() : this(null) { }
 
@@ -110,6 +111,8 @@ public partial class MainWindow : Window
         ShowInTaskbar = false;
         Hide();
         vm.SetPresentationState(WindowPresentationState.HiddenInTray);
+        workWindow?.Hide();
+        voiceWindow?.Close();
     }
 
     internal void RestoreFromBackground()
@@ -256,7 +259,16 @@ public partial class MainWindow : Window
 
     private void MinimizeToWorkBar(object sender, RoutedEventArgs e)
     {
-        if (vm.CanMinimizeToWorkBar) WindowState = WindowState.Minimized;
+        if (!vm.CanMinimizeToWorkBar) return;
+        if (vm.DesktopCompanionActive && workWindow is { IsVisible: true })
+        {
+            workWindow.Hide();
+            vm.SetDesktopCompanionActive(voiceWindow is { IsVisible: true });
+            RestoreFromBackground();
+            return;
+        }
+        EnterDesktopCompanion();
+        FocusWorkInput();
     }
 
     private void OpenModeMenu(object sender, RoutedEventArgs e)
@@ -270,21 +282,62 @@ public partial class MainWindow : Window
     internal void SelectMode(object sender, RoutedEventArgs e) =>
         vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
             () => MessageBox.Show(this,
-                "Allow routine and sensitive operations in KYNOVELT’s granted scope without repeated review? High-impact actions still require approval. Windows permissions still apply.",
+                "Allow routine work in KYNOVELT’s granted scope? Eligible window screenshots and enabled workspace reads can be sent to the selected AI provider without a separate prompt. Protected surfaces and high-impact actions still require safeguards.",
                 "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void ShowVoiceModeWindow()
     {
         if (disposed || exiting) return;
-        if (WindowState == WindowState.Minimized || !IsVisible) RestoreFromBackground();
+        EnterDesktopCompanion();
         if (voiceWindow == null)
         {
-            voiceWindow = new VoiceModeWindow { DataContext = vm, Owner = this };
-            voiceWindow.Closed += (_, _) => voiceWindow = null;
+            voiceWindow = new VoiceModeWindow { DataContext = vm, AutoListen = true };
+            voiceWindow.TypingRequested += () =>
+            {
+                ShowFloatingWork();
+                FocusWorkInput();
+            };
+            voiceWindow.Closed += (_, _) =>
+            {
+                voiceWindow = null;
+                if (!exiting && !disposed && workWindow is not { IsVisible: true })
+                    vm.SetDesktopCompanionActive(false);
+            };
         }
         if (!voiceWindow.IsVisible) voiceWindow.Show();
-        if (voiceWindow.WindowState == WindowState.Minimized) voiceWindow.WindowState = WindowState.Normal;
-        voiceWindow.Activate();
+    }
+
+    private void EnterDesktopCompanion()
+    {
+        if (!vm.ComputerUseEnabled && vm.Editable) vm.ComputerUseEnabled = true;
+        vm.SetDesktopCompanionActive(true);
+        if (!vm.DesktopCompanionActive) return;
+        WindowState = WindowState.Minimized;
+        ShowFloatingWork();
+    }
+
+    private void SyncComputerUseBadge()
+    {
+        if (!vm.DesktopCompanionActive || !vm.WorkBarAvailable)
+        {
+            computerUseBadge?.Hide();
+            return;
+        }
+        if (computerUseBadge == null)
+        {
+            computerUseBadge = new ComputerUseBadgeWindow { DataContext = vm };
+            computerUseBadge.ToggleRequested += () =>
+            {
+                if (workWindow is { IsVisible: true } && voiceWindow is not { IsVisible: true })
+                    RestoreFromBackground();
+                else
+                {
+                    ShowFloatingWork();
+                    FocusWorkInput();
+                }
+            };
+        }
+        if (!computerUseBadge.IsVisible) computerUseBadge.Show();
     }
 
     private void ReturnFromVoiceDraft()
@@ -317,6 +370,7 @@ public partial class MainWindow : Window
     private void SyncWorkBar()
     {
         if (!IsLoaded || disposed || exiting) return;
+        SyncComputerUseBadge();
         if (workWindow != null)
         {
             workWindow.Topmost = true;
@@ -326,6 +380,8 @@ public partial class MainWindow : Window
         barAvailable = vm.WorkBarAvailable;
         if (!barAvailable) workWindow?.Hide();
         else if (WindowState == WindowState.Minimized) ShowFloatingWork();
+        if (!barAvailable && !vm.DesktopCompanionActive && WindowState == WindowState.Minimized)
+            voiceWindow?.Close();
     }
 
     private void ShowFloatingWork()
@@ -335,6 +391,11 @@ public partial class MainWindow : Window
         if (workWindow == null)
         {
             workWindow = new WorkWindow { DataContext = vm };
+            workWindow.IsVisibleChanged += (_, _) =>
+            {
+                if (!exiting && !disposed && workWindow is { IsVisible: false } && voiceWindow is not { IsVisible: true })
+                    vm.SetDesktopCompanionActive(false);
+            };
             workWindow.Closed += (_, _) =>
             {
                 workWindow = null;
@@ -372,7 +433,11 @@ public partial class MainWindow : Window
             ? WindowPresentationState.Minimized
             : WindowPresentationState.Foreground);
         if (WindowState == WindowState.Minimized && vm.WorkBarAvailable) ShowFloatingWork();
-        else if (WindowState == WindowState.Normal || WindowState == WindowState.Maximized) workWindow?.Hide();
+        else if (WindowState == WindowState.Normal || WindowState == WindowState.Maximized)
+        {
+            workWindow?.Hide();
+            vm.SetDesktopCompanionActive(voiceWindow is { IsVisible: true });
+        }
     }
 
     private void ReturnToChat(object sender, MouseButtonEventArgs e) { if (vm.Editable) vm.Chat.Execute(null); }
@@ -474,6 +539,7 @@ public partial class MainWindow : Window
         WorkbenchBrowser.DisposeHost();
         voiceWindow?.Close();
         workWindow?.Close();
+        computerUseBadge?.Close();
         vm.HideRequested -= HideToTray;
         vm.ExitRequested -= RequestExplicitExit;
         vm.ChatGptWelcomeRequested -= ShowChatGptWelcome;

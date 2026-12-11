@@ -16,7 +16,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private static readonly ToolSchema ScreenObserveSchema = new(
         "screen.observe",
         "screen_observe",
-        "Capture and mask the authorized window client area locally, compute reversible image-to-client-to-screen coordinates, and return bounded observation metadata. For an image-capable route, the host offers an exact screenshot transfer review before the next turn. For other routes, use window_observe for accessibility metadata.",
+        "Capture and mask the authorized window client area locally, compute reversible image-to-client-to-screen coordinates, and return bounded observation metadata. The host authorizes image transfer according to the user's permission mode. Use window_observe for accessibility metadata.",
         """{"type":"object","properties":{"target":{"type":"string"}},"required":["target"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -45,7 +45,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
         UiCaptureGeometry VisualGeometry,
         FrameTransform Transform,
         string MaskedPixelHash,
-        DateTimeOffset CapturedAt);
+        DateTimeOffset CapturedAt,
+        bool RequiresOrdinarySurface);
 
     private IReadOnlyList<DesktopTarget> windows => operations.Targets;
     private readonly bool automaticTargets;
@@ -120,7 +121,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     }
 
     internal ContinuationVisionReviewTool CreateImageReviewTool() =>
-        new(operations.Scope, () => operations.IsRevoked, VerifyStagedVisualAsync, clock);
+        new(operations.Scope, () => operations.IsRevoked, VerifyStagedVisualAsync, clock, operations.AllowsRoutineFullAccess);
 
     internal Func<AgentRequest, CancellationToken, Task<ApprovedAgentImage?>> CreateTurnImageReview(
         ContinuationVisionReviewTool reviewTool,
@@ -234,11 +235,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             return true;
         }, token);
 
-    private static void VerifyScreenPixels(ScreenRecord rec, CancellationToken ct)
+    private void VerifyScreenPixels(ScreenRecord rec, CancellationToken ct)
     {
             if (rec.Target.Require() != rec.Geometry || rec.Target.Generation != rec.Transform.Generation)
                 throw new RejectedRequest("The observed window geometry or generation changed. Capture a fresh image.");
-            var fresh = rec.Target.CaptureMasked(ct);
+            var fresh = rec.Target.CaptureMasked(ct, rec.RequiresOrdinarySurface ? Sensitive : null);
             try
             {
                 if (fresh.Geometry != rec.VisualGeometry ||
@@ -422,7 +423,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     if (owner.operations.IsRevoked || target.IsDisposed)
                         throw new RejectedRequest("Window access was revoked.", FailureKind.ScopeOrPermission);
                     var geometry = target.Require();
-                    var pixels = target.CaptureMasked(ct);
+                    bool requiresOrdinarySurface = owner.operations.AllowsRoutineFullAccess && owner.stageVisionObservation != null;
+                    var pixels = target.CaptureMasked(ct, requiresOrdinarySurface ? owner.Sensitive : null);
                     try
                     {
                         var postGeometry = target.Require();
@@ -434,7 +436,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                         string frameId = Guid.NewGuid().ToString("N");
                         var capturedAt = owner.clock.GetUtcNow();
                         var visualGeom = pixels.Geometry!;
-                        owner.StoreScreenRecord(new ScreenRecord(obsId, frameId, target, postGeometry, visualGeom, transform, pixelHash, capturedAt));
+                        owner.StoreScreenRecord(new ScreenRecord(obsId, frameId, target, postGeometry, visualGeom, transform, pixelHash, capturedAt, requiresOrdinarySurface));
 
                         VisionObservation? staged = null;
                         if (owner.stageVisionObservation != null)
@@ -503,7 +505,7 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
     private sealed class PointerActTool(DesktopCoordinateTools owner) : ITool
     {
         public ToolSchema Schema => PointerActSchema;
-        public Risk Risk => Risk.HighImpact;
+        public Risk Risk => prepared?.Risk ?? Risk.HighImpact;
 
         private sealed record PreparedPointer(
             DesktopTarget Target,
@@ -517,7 +519,8 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             int? ScreenToY,
             int? Delta,
             bool Horizontal,
-            double? ExpectedValue);
+            double? ExpectedValue,
+            Risk Risk);
 
         private PreparedPointer? prepared;
         private ActionDetails? accepted;
@@ -662,7 +665,20 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
             if (screenToX == screenAtX && screenToY == screenAtY)
                 throw new RejectedRequest("Drag requires a distinct destination.");
 
-            prepared = new PreparedPointer(target, obsGeom, obsId, obsGen, op, screenAtX, screenAtY, screenToX, screenToY, delta, horizontal, expectedValue);
+            Risk risk = Risk.HighImpact;
+            if (owner.operations.AllowsRoutineFullAccess && op != "drag" && target.IsOrdinarySurface(obsGeom))
+            {
+                if (op is "click" or "doubleClick")
+                {
+                    if (target.MightBeForeground() && owner.worker.RunAsync(_ =>
+                        !InteractiveActionSafety.IsImpactfulControl(DesktopCoordinateInput.HitTestEligible(
+                            target, obsGeom, screenAtX, screenAtY, owner.Sensitive).Current.Name), default).GetAwaiter().GetResult())
+                        risk = Risk.Sensitive;
+                }
+                else risk = Risk.Sensitive;
+            }
+
+            prepared = new PreparedPointer(target, obsGeom, obsId, obsGen, op, screenAtX, screenAtY, screenToX, screenToY, delta, horizontal, expectedValue, risk);
             string destText = screenToX is { } x2 && screenToY is { } y2 ? $" -> screen ({x2},{y2})" : "";
             string deltaText = delta is { } d2 ? $" · {(horizontal ? "horizontal" : "vertical")} delta {d2}" : "";
             string valueText = expectedValue is { } ev ? FormattableString.Invariant($" · expected slider value {ev:R}") : "";
@@ -712,7 +728,13 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                     {
                         ct.ThrowIfCancellationRequested();
                         RequireAccess();
-                        if (frame != null) VerifyScreenPixels(frame, ct);
+                        if (plan.Risk == Risk.Sensitive &&
+                            (!plan.Target.IsOrdinarySurface(plan.Geometry) ||
+                             ((plan.Op is "click" or "doubleClick") && InteractiveActionSafety.IsImpactfulControl(
+                                 DesktopCoordinateInput.HitTestEligible(plan.Target, plan.Geometry,
+                                     plan.ScreenAtX, plan.ScreenAtY, owner.Sensitive).Current.Name))))
+                            throw new RejectedRequest("The pointer target now requires explicit review.", FailureKind.ScopeOrPermission);
+                        if (frame != null) owner.VerifyScreenPixels(frame, ct);
                         else
                         {
                             plan.Target.Inspect(owner.Sensitive, ct);
@@ -1035,6 +1057,11 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                 summary = $"Press shortcut {string.Join("+", mods)}+{keyName}";
             }
 
+            if (owner.operations.AllowsRoutineFullAccess && !elementIsFileDialog && target.IsOrdinarySurface(obsGeom) &&
+                keyVk is not (0x2E or 0x08) && !(modifierVks.Contains((ushort)0x10) && keyVk == 'S') &&
+                !InteractiveActionSafety.IsImpactfulControl(elementNode?.Label))
+                risk = Risk.Sensitive;
+
             prepared = new PreparedKeyboard(target, obsGeom, obsId, obsGen, op, elementNode, elementIsFileDialog,
                 text, keyVk, keyExtended, modifierVks, summary, risk);
             string preview = $"{target.Identity.Application} · PID {target.Identity.Pid} · HWND 0x{target.Identity.Handle:X}\n" +
@@ -1105,10 +1132,13 @@ internal sealed class DesktopCoordinateTools : IToolRegistry
                                 () => Interlocked.Exchange(ref attempted, 1), ct);
                     }
 
-                    void RecheckFocus((string Role, string Runtime, bool FileDialog) focus)
+                    void RecheckFocus((string Role, string Runtime, bool FileDialog, bool Impactful) focus)
                     {
                         if (owner.operations.IsRevoked)
                             throw new RejectedRequest("Window access was revoked.", FailureKind.ScopeOrPermission);
+                        if (plan.Risk == Risk.Sensitive && owner.operations.AllowsRoutineFullAccess &&
+                            (focus.FileDialog || focus.Impactful || !plan.Target.IsOrdinarySurface(plan.Geometry)))
+                            throw new RejectedRequest("The focused control requires explicit review.", FailureKind.ScopeOrPermission);
                         if (DesktopCoordinateInput.InspectFocusedSurface(plan.Target, plan.Geometry, owner.Sensitive) != focus)
                             throw new RejectedRequest("The focused control changed. Observe again.");
                     }

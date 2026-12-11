@@ -425,7 +425,8 @@ public sealed class TerminalTool : ITool
             windowHandoff.RequireLaunchAccess();
             if (app.Kind == ApplicationKind.Console || validatedArgs.Count != 0 || requestedWorkingDir != null)
                 throw new RejectedRequest("Desktop application launch supports graphical apps without arguments or a custom working directory.");
-            validatedRisk = app.Kind == ApplicationKind.Packaged || IsStandardInstallation(app)
+            validatedRisk = !InteractiveActionSafety.IsProtectedSurface(app.DisplayName) &&
+                (app.Kind == ApplicationKind.Packaged || IsStandardInstallation(app))
                 ? Risk.Routine : Risk.HighImpact;
         }
         if (app.Kind == ApplicationKind.Packaged)

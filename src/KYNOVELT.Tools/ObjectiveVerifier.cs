@@ -14,7 +14,7 @@ public interface IObjectiveControlObserver
 public sealed partial class FilesystemTool
 {
     // Shares handle-relative path resolution, content bounds and ZIP parsing with the action tools.
-    // This verifier only reports the results of explicitly reviewed comparisons.
+    // This verifier reports only the results of authorized comparisons.
     public sealed class ObjectiveVerifier : ITool
     {
         private const int MaxBaselineFiles = 512;
@@ -31,12 +31,14 @@ public sealed partial class FilesystemTool
         private string? acceptedChecks;
         private sealed record Check(string Kind, string Path, string? Expected, string? Source, string? ControlLabel, string? Pointer);
 
-        public ObjectiveVerifier(AuthorizedWorkspace workspace, string objective, Func<string, bool> containsSecret, IObjectiveControlObserver? controls = null)
+        public ObjectiveVerifier(AuthorizedWorkspace workspace, string objective, Func<string, bool> containsSecret,
+            IObjectiveControlObserver? controls = null, bool allowRoutineFullAccess = false)
         {
             this.workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
             this.objective = objective ?? "";
             this.containsSecret = containsSecret ?? (_ => false);
             this.controls = controls;
+            Risk = allowRoutineFullAccess ? Risk.Sensitive : Risk.HighImpact;
             (baselineFiles, baselineDirectories, baselineComplete) = CaptureBaseline(workspace);
 
             Schema = controls == null ? Definition : Definition with
@@ -59,7 +61,7 @@ public sealed partial class FilesystemTool
             FeedbackBytes: 2048, AllowRepeatedExecution: true);
 
         public ToolSchema Schema { get; }
-        public Risk Risk => Risk.HighImpact;
+        public Risk Risk { get; }
 
         public ActionDetails Validate(string arguments)
         {

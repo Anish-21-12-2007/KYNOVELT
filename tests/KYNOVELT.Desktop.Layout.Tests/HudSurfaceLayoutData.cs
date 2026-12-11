@@ -71,7 +71,11 @@ internal sealed class GraphicalLayoutData
 
 internal sealed class VoiceLayoutData
 {
-    public string VoiceModelStatus => "Offline layout fixture · no audio devices or model connection";
+    public string VoiceModelStatus => "Parakeet TDT English is ready in this offline layout fixture.";
+    public string VoiceRecognitionEngine => "Parakeet TDT (English)";
+    public string FloatingVoiceState => ShowFloatingVoiceCaption ? "speaking" : "listening";
+    public bool ShowFloatingVoiceCaption { get; set; }
+    public string FloatingVoiceCaption => "Opening Microsoft Edge.";
     public string ModeLabel => "Ask Me";
     public string VoiceLanguageBadge => "EN";
     public bool HasVoiceEmotion => false;
@@ -118,9 +122,36 @@ internal sealed class VoiceLayoutData
     public ICommand UseVoiceDraftCommand => LayoutCommand.Enabled;
     public ICommand OpenVoiceAudioSettingsCommand => LayoutCommand.Enabled;
     public ICommand DownloadVoiceModelsCommand => LayoutCommand.Enabled;
+    public ICommand DownloadMultilingualVoiceCommand => LayoutCommand.Enabled;
     public ICommand ReadLastReplyCommand => LayoutCommand.Disabled;
     public ICommand TestVoiceSpeechCommand => LayoutCommand.Enabled;
     public ICommand InterruptVoiceCommand => LayoutCommand.Disabled;
+}
+
+internal sealed class CapsuleLayoutData
+{
+    public bool Busy { get; set; }
+    public bool CanReview => Busy;
+    public bool CanApproveInline => Busy;
+    public bool CanAlwaysAllowApplication => Busy;
+    public bool CapsuleSendVisible => !Busy;
+    public bool CanEditTaskMessage => true;
+    public bool Editable => !Busy;
+    public bool CapsuleReadOnly => false;
+    public bool ViewOnlyMode => false;
+    public bool HasWorkBarResult => false;
+    public bool HasForegroundAttention => false;
+    public string CapsulePermissionLabel => "Ask to Approve";
+    public string ModeLabel => "Ask Me";
+    public string BarInput { get; set; } = "";
+    public string WorkBarStatus => "Focusing Microsoft Edge";
+    public string PendingReviewTitle => "Focus Microsoft Edge";
+    public string PendingReviewTarget => "Microsoft Edge";
+    public ICommand SubmitWork => LayoutCommand.Enabled;
+    public ICommand Cancel => LayoutCommand.Enabled;
+    public ICommand ApprovePending => LayoutCommand.Enabled;
+    public ICommand DenyPending => LayoutCommand.Enabled;
+    public ICommand AlwaysAllowApplication => LayoutCommand.Enabled;
 }
 
 internal sealed class LayoutCommand(bool enabled) : ICommand

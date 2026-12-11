@@ -9,6 +9,24 @@ public sealed class VoiceSessionCoordinatorTests
     private static readonly TimeSpan FixtureTimeout = TimeSpan.FromSeconds(5);
 
     [Theory]
+    [InlineData("22.", false)]
+    [InlineData("In.", false)]
+    [InlineData("a", false)]
+    [InlineData("Hi!", true)]
+    [InlineData("No.", true)]
+    [InlineData("hello", true)]
+    [InlineData("Search codex.", true)]
+    public async Task GhostTextNeverPublishesAnUtterance(string recognizedText, bool accepted)
+    {
+        using var coordinator = new VoiceSessionCoordinator(new FakeAudioInputCapture(), new FakeAudioOutputPlayer(),
+            new FakeSpeechRecognizer(recognizedText), new FakeSpeechSynthesizer(), new EnergyVoiceActivityDetector());
+        var result = await coordinator.ProcessAudioTurnAsync(CreateToneWav(16000, 0.4, 0.3f),
+            (_, _) => Task.FromResult<string?>(null));
+        Assert.Equal(accepted ? 1 : 0, coordinator.AiTurnsInvoked);
+        Assert.Equal(accepted ? recognizedText : "", result.Transcript.Text);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task RevokedCaptureDiscardsLateRecognitionButAcceptsFreshCapture(bool stopAndRestart)

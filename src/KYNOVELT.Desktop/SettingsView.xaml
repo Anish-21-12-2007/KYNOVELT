@@ -458,13 +458,15 @@
                                         <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
                                         <TextBlock Text="{Binding SelectedVoiceEngine}" TextWrapping="Wrap"
                                                    AutomationProperties.Name="Active synthesis engine" />
+                                        <TextBlock Text="{Binding VoiceRecognitionEngine}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   AutomationProperties.Name="Active speech recognition engine" />
                                         <TextBlock Text="Using basic Windows SAPI for speech recognition" FontSize="11.5"
                                                    Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                                    Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}" />
                                         <TextBlock Text="Speech recognition language" Style="{StaticResource Label}" Margin="0,8,0,5" />
                                         <ComboBox ItemsSource="{Binding VoiceRecognitionLanguages}" SelectedIndex="{Binding VoiceRecognitionLanguageIndex}"
                                                   IsEnabled="{Binding Editable}" AutomationProperties.Name="Speech recognition language"
-                                                  ToolTip="Applies to SenseVoice the next time you start listening." />
+                                                  ToolTip="English uses Parakeet when installed. Auto and other languages use SenseVoice when installed." />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Speaker / Voice" Style="{StaticResource Label}" Margin="0,0,0,5" />
@@ -511,8 +513,10 @@
 
                                 <WrapPanel>
                                     <Button Content="Test Voice" Command="{Binding TestVoiceSpeechCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
-                                    <Button Content="Download JARVIS Voice Pack" ToolTip="Downloads models from github.com and release-assets.githubusercontent.com"
-                                            Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,0,4" />
+                                    <Button Content="Download JARVIS Voice Pack" ToolTip="English downloads Parakeet TDT from the official Sherpa-ONNX release, plus Silero VAD and Kokoro."
+                                            Command="{Binding DownloadVoiceModelsCommand}" Style="{StaticResource Action}" Margin="0,0,8,4" />
+                                    <Button Content="Download multilingual SenseVoice" Command="{Binding DownloadMultilingualVoiceCommand}"
+                                            Style="{StaticResource Action}" Margin="0,0,0,4" />
                                 </WrapPanel>
                             </StackPanel>
                         </Border>

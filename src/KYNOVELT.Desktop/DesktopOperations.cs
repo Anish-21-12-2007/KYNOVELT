@@ -38,10 +38,12 @@ internal sealed record ComputerUseCapabilities(
 internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, GraphicalWorker worker,
     string destination, Func<string, bool> containsSecret, AuthorizedWorkspace? workspace = null,
     Func<Guid, string?, Task>? showForegroundAttention = null,
-    ComputerUseCapabilities? capabilities = null, bool automaticTargets = false) : IObjectiveControlObserver
+    ComputerUseCapabilities? capabilities = null, bool automaticTargets = false,
+    bool allowRoutineFullAccess = false) : IObjectiveControlObserver
 {
     private readonly ComputerUseCapabilities capabilities = capabilities ?? ComputerUseCapabilities.Full;
     internal ComputerUseCapabilities Capabilities => capabilities;
+    internal bool AllowsRoutineFullAccess => allowRoutineFullAccess;
     internal IReadOnlyList<DesktopTarget> Targets
     {
         get { lock (stateGate) return [.. windows, .. taskTargets]; }
@@ -605,6 +607,12 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         {
             "window.list" or "window.focus" => Risk.Routine,
             "window.observe" when editorOnly => Risk.Routine,
+            "window.observe" when desk.AllowsRoutineFullAccess && prepared != null &&
+                prepared.Target.IsOrdinarySurface(prepared.Sample.Geometry) => Risk.Sensitive,
+            "window.enter_text" or "window.click" or "window.drag_select" or "window.navigate_text" or "window.set_state" or "window.invoke"
+                when desk.AllowsRoutineFullAccess && control != null && !control.Node.IsDialogControl &&
+                     control.Target.IsOrdinarySurface(control.Geometry) &&
+                     !InteractiveActionSafety.IsImpactfulControl(control.Node.Label) => Risk.Sensitive,
             "window.enter_text" when control is { Node.State: "Empty", Geometry.ActivePopupHandle: 0 } &&
                 !replaceText && desk.IsTaskNotepad(control.Target) => Risk.Sensitive,
             "window.observe" or "window.enter_text" or "window.click" or "window.drag_select" or "window.navigate_text" => Risk.HighImpact,

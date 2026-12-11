@@ -5,13 +5,13 @@ using SherpaOnnx;
 namespace KYNOVELT.Voice;
 
 /// <summary>
-/// Offline CPU SenseVoiceSmall speech recognizer using <c>org.k2fsa.sherpa.onnx</c>.
-/// Extracts clean transcript text as well as vocal emotion, language, and acoustic event tags.
+/// Offline CPU English Parakeet and multilingual SenseVoice recognition through Sherpa-ONNX.
 /// </summary>
 public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, IDisposable
 {
     private readonly string? modelPath;
     private readonly string? tokensPath;
+    private readonly string? parakeetDirectory;
     private readonly int numThreads;
     private readonly string language;
     private readonly bool useInverseTextNormalization;
@@ -22,9 +22,12 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
     public SherpaOnnxSpeechRecognizer(VoiceModelManager modelManager, int numThreads = 2, string language = "auto", bool useInverseTextNormalization = true)
     {
         ArgumentNullException.ThrowIfNull(modelManager);
+        parakeetDirectory = language == "en" ? modelManager.ResolveParakeetDirectory() : null;
+        if (parakeetDirectory != null)
+            tokensPath = Path.Combine(parakeetDirectory, "tokens.txt");
         (string ModelPath, string TokensPath)? paths = modelManager.ResolveSenseVoicePaths();
         modelPath = paths?.ModelPath;
-        tokensPath = paths?.TokensPath;
+        tokensPath ??= paths?.TokensPath;
         this.numThreads = Math.Clamp(numThreads, 1, Environment.ProcessorCount);
         this.language = string.IsNullOrWhiteSpace(language) ? "auto" : language;
         this.useInverseTextNormalization = useInverseTextNormalization;
@@ -39,13 +42,14 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
         this.useInverseTextNormalization = useInverseTextNormalization;
     }
 
-    public string BackendName => "Sherpa-ONNX SenseVoiceSmall";
+    public string BackendName => parakeetDirectory != null ? "Sherpa-ONNX Parakeet TDT English" : "Sherpa-ONNX SenseVoiceSmall";
 
     public bool IsAvailable =>
-        !string.IsNullOrWhiteSpace(modelPath) &&
-        !string.IsNullOrWhiteSpace(tokensPath) &&
-        File.Exists(modelPath) &&
-        File.Exists(tokensPath);
+        File.Exists(tokensPath) && (parakeetDirectory != null
+            ? File.Exists(Path.Combine(parakeetDirectory, "encoder.int8.onnx")) &&
+              File.Exists(Path.Combine(parakeetDirectory, "decoder.int8.onnx")) &&
+              File.Exists(Path.Combine(parakeetDirectory, "joiner.int8.onnx"))
+            : File.Exists(modelPath));
 
     public async Task<string> TranscribeAsync(EncodedAudio speech, CancellationToken cancellation)
     {
@@ -62,7 +66,7 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
         if (!IsAvailable)
         {
             throw new InvalidOperationException(
-                "SenseVoiceSmall ONNX model files are not installed. Use VoiceModelManager to download 'sense-voice' first.");
+                "Speech recognition model files are missing. Download the offline voice pack in Voice & Audio.");
         }
 
         return Task.Run(() =>
@@ -81,6 +85,9 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
                 rec.Decode(stream);
 
                 OfflineRecognizerResult result = stream.Result;
+                cancellation.ThrowIfCancellationRequested();
+                if (parakeetDirectory != null)
+                    return new SenseVoiceTranscript(result.Text.Trim(), result.Text, VoiceEmotion.Unknown, "en", []);
                 string? json = ReadStreamResultJson(stream.Handle);
                 return SenseVoiceTagParser.Parse(result.Text, json);
             }
@@ -100,9 +107,20 @@ public sealed class SherpaOnnxSpeechRecognizer : IEmotionAwareSpeechRecognizer, 
             var config = new OfflineRecognizerConfig();
             config.FeatConfig.SampleRate = PcmAudioUtilities.TargetSampleRate;
             config.FeatConfig.FeatureDim = 80;
-            config.ModelConfig.SenseVoice.Model = modelPath!;
-            config.ModelConfig.SenseVoice.Language = language;
-            config.ModelConfig.SenseVoice.UseInverseTextNormalization = useInverseTextNormalization ? 1 : 0;
+            if (parakeetDirectory != null)
+            {
+                config.ModelConfig.ModelType = "nemo_transducer";
+                config.ModelConfig.Transducer.Encoder = Path.Combine(parakeetDirectory, "encoder.int8.onnx");
+                config.ModelConfig.Transducer.Decoder = Path.Combine(parakeetDirectory, "decoder.int8.onnx");
+                config.ModelConfig.Transducer.Joiner = Path.Combine(parakeetDirectory, "joiner.int8.onnx");
+                config.DecodingMethod = "greedy_search";
+            }
+            else
+            {
+                config.ModelConfig.SenseVoice.Model = modelPath!;
+                config.ModelConfig.SenseVoice.Language = language;
+                config.ModelConfig.SenseVoice.UseInverseTextNormalization = useInverseTextNormalization ? 1 : 0;
+            }
             config.ModelConfig.Tokens = tokensPath!;
             config.ModelConfig.NumThreads = numThreads;
             config.ModelConfig.Provider = "cpu";
@@ -355,11 +373,11 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
     private readonly float[] windowScratch = new float[WindowSize];
     // Silero reports the absolute start only when a segment is available.
     private readonly SpeechPreRoll history = new(SpeechPreRoll.SampleRate * 32);
-    private long previousSpeechEnd;
+    private readonly Queue<float[]> completed = new();
     private readonly object gate = new();
     private bool disposed;
 
-    public SherpaOnnxSileroVad(string sileroVadModelPath, float threshold = 0.5f, float minSilenceSeconds = 0.6f, float minSpeechSeconds = SpeechPreRoll.MinimumSpeechMs / 1000f, int numThreads = 1)
+    public SherpaOnnxSileroVad(string sileroVadModelPath, float threshold = 0.5f, float minSilenceSeconds = 0.8f, float minSpeechSeconds = SpeechPreRoll.MinimumCommandMs / 1000f, int numThreads = 1)
     {
         if (string.IsNullOrWhiteSpace(sileroVadModelPath) || !File.Exists(sileroVadModelPath))
             return;
@@ -402,6 +420,7 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
                 vad.AcceptWaveform(windowScratch);
             }
 
+            CollectCompletedSegments();
             return vad.IsSpeechDetected();
         }
     }
@@ -417,23 +436,28 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
 
         lock (gate)
         {
-            while (!vad.IsEmpty())
+            if (completed.TryDequeue(out var segment))
             {
-                SpeechSegment segment = vad.Front();
-                vad.Pop();
-                float[] speech = segment.Samples;
-                long start = segment.Start;
-                long priorEnd = previousSpeechEnd;
-                previousSpeechEnd = Math.Max(previousSpeechEnd, start + speech.Length);
-                if (speech.Length < SpeechPreRoll.SampleRate * SpeechPreRoll.MinimumSpeechMs / 1000 ||
-                    PcmAudioUtilities.CalculateRms(speech) < SpeechPreRoll.MinimumSpeechRms)
-                    continue;
-                samples = history.Prepend(start, speech, priorEnd);
+                samples = segment;
                 return true;
             }
 
             samples = [];
             return false;
+        }
+    }
+
+    private void CollectCompletedSegments()
+    {
+        while (vad != null && !vad.IsEmpty())
+        {
+            SpeechSegment segment = vad.Front();
+            vad.Pop();
+            float[] speech = segment.Samples;
+            float[] withPreRoll = history.Prepend(segment.Start, speech);
+            if (withPreRoll.Length > 0 && speech.Length >= SpeechPreRoll.SampleRate * SpeechPreRoll.MinimumCommandMs / 1000 &&
+                PcmAudioUtilities.CalculateRms(speech) >= SpeechPreRoll.MinimumSpeechRms)
+                completed.Enqueue(withPreRoll);
         }
     }
 
@@ -455,6 +479,9 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
             }
 
             vad.Flush();
+            CollectCompletedSegments();
+            vad.Reset();
+            history.Reset();
         }
     }
 
@@ -466,7 +493,7 @@ public sealed class SherpaOnnxSileroVad : IVoiceActivityDetector
             pendingBuffer.Clear();
             vad?.Reset();
             history.Reset();
-            previousSpeechEnd = 0;
+            completed.Clear();
         }
     }
 
@@ -504,7 +531,7 @@ public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
     public EnergyVoiceActivityDetector(
         float rmsThreshold = 0.025f,
         int silenceTimeoutMs = 700,
-        int minSpeechMs = SpeechPreRoll.MinimumSpeechMs)
+        int minSpeechMs = SpeechPreRoll.MinimumCommandMs)
     {
         this.rmsThreshold = Math.Clamp(rmsThreshold, 0.002f, 0.5f);
         silenceSamplesToCommit = PcmAudioUtilities.TargetSampleRate * Math.Max(10, silenceTimeoutMs) / 1000;
@@ -571,6 +598,7 @@ public sealed class EnergyVoiceActivityDetector : IVoiceActivityDetector
         {
             if (inSpeech)
                 CommitActiveSegment();
+            history.Reset();
         }
     }
 

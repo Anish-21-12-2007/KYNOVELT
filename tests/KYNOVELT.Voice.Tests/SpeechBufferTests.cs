@@ -18,8 +18,12 @@ public sealed class SpeechBufferTests
         Assert.Equal(6400 + speech.Length, result.Length);
         Assert.Equal(earlier[^6400..], result[..6400]);
         Assert.Equal(speech, result[6400..]);
-        Assert.Equal(100 + speech.Length, history.Prepend(12000, speech, previousSpeechEnd: 11900).Length);
+        Assert.Empty(history.Prepend(12000, speech));
+        float[] overlappingSegment = [.. speech[^400..], .. Enumerable.Repeat(0.7f, 600)];
+        // The next VAD segment starts inside already-emitted audio. Only its new samples survive.
+        Assert.Equal(overlappingSegment[400..], history.Prepend(16600, overlappingSegment));
         history.Reset();
+        history.Append(speech);
         Assert.Equal(speech, history.Prepend(0, speech));
     }
 

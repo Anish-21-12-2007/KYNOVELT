@@ -1,25 +1,20 @@
 using System.Windows;
-using System.Windows.Input;
 
 namespace KYNOVELT.Desktop;
 
 public partial class VoiceModeWindow : Window
 {
+    internal bool AutoListen { get; init; }
+    internal event Action? TypingRequested;
+
     public VoiceModeWindow()
     {
         InitializeComponent();
-        var workArea = SystemParameters.WorkArea;
-        MinWidth = Math.Min(MinWidth, workArea.Width);
-        Width = Math.Min(Width, workArea.Width);
-        Loaded += (_, _) =>
+        Loaded += async (_, _) =>
         {
-            if (DataContext is WorkspaceViewModel vm)
-                vm.VoiceModeActive = true;
-        };
-        StateChanged += (_, _) =>
-        {
-            if (IsLoaded && DataContext is WorkspaceViewModel vm)
-                vm.VoiceModeActive = WindowState != WindowState.Minimized;
+            if (DataContext is not WorkspaceViewModel vm) return;
+            vm.VoiceModeActive = true;
+            if (AutoListen) await vm.StartCompanionVoiceAsync();
         };
         Closed += (_, _) =>
         {
@@ -29,9 +24,10 @@ public partial class VoiceModeWindow : Window
         };
     }
 
-    internal void DragWindow(MouseButtonEventArgs e)
+    internal void SwitchToTyping()
     {
-        if (e.LeftButton == MouseButtonState.Pressed)
-            DragMove();
+        if (DataContext is WorkspaceViewModel vm) vm.TransferCompanionVoiceDraft();
+        TypingRequested?.Invoke();
+        Close();
     }
 }

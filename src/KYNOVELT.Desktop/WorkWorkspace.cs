@@ -6,6 +6,8 @@ internal sealed partial class WorkspaceViewModel
 {
     private volatile TaskCompletionSource? workPause;
     private WorkClarification? workClarification;
+    private bool capsuleReadOnly;
+    public bool CapsuleReadOnly => capsuleReadOnly;
     private string clarificationDraft = "", clarificationNotice = "";
 
     public Command Work { get; }
@@ -30,7 +32,7 @@ internal sealed partial class WorkspaceViewModel
 
     public bool WorkBarAvailable => ComputerUseEnabled && !sessionGraphicalRestricted && !closing;
     private bool CanRunWork(string text, bool fromBar = false) => (fromBar ? WorkBarAvailable : InWorkMode) && Editable && !paused && !stopped &&
-        !string.IsNullOrWhiteSpace(text) && (text.TrimStart().StartsWith('/') ||
+        !string.IsNullOrWhiteSpace(text) && ((text.TrimStart().StartsWith('/') && !(fromBar && CapsuleReadOnly)) ||
         (WorkConversationReady && profile!.Connection is not ChatGptConnection { CanGenerate: false }));
     public bool CanSubmitBar => CanSteer ? WorkBarAvailable && !string.IsNullOrWhiteSpace(BarInput) : CanRunWork(BarInput, fromBar: true);
 
@@ -45,6 +47,11 @@ internal sealed partial class WorkspaceViewModel
         if (!InWorkMode) { BarInput = instruction; return; }
         if (instruction.StartsWith('/'))
         {
+            if (CapsuleReadOnly)
+            {
+                Feedback = "Local commands are disabled in the read-only capsule.";
+                return;
+            }
             await SubmitLocalCommand(instruction, fromBar: true);
             return;
         }
@@ -62,7 +69,7 @@ internal sealed partial class WorkspaceViewModel
             if (Busy) return "";
             var reply = thread.Messages.LastOrDefault(message => message.IsAssistant);
             if (reply == null) return "";
-            return reply.ReplyParts.FirstOrDefault(part => part.IsProse && !string.IsNullOrWhiteSpace(part.Text))?.Text.Trim()
+            return reply.ReplyParts.Select(part => part.FirstParagraph).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))
                 ?? "Open the workspace to see the reply.";
         }
     }
@@ -76,6 +83,17 @@ internal sealed partial class WorkspaceViewModel
     public string ComposerPlaceholder => InWorkMode ? "Describe a task for KYNOVELT…" : "Message KYNOVELT…";
     public bool HasBarSubmission => !string.IsNullOrWhiteSpace(BarInput);
     public string WorkBarStatus => IsPaused ? "Paused" : HasForegroundAttention ? "Waiting for window focus" : ChatActivityLabel;
+    public string CapsulePermissionLabel => CapsuleReadOnly || ViewOnlyMode ? "Read Only" : ModeLabel switch
+    {
+        "Ask Me" => "Ask to Approve",
+        _ => ModeLabel
+    };
+    public bool CapsuleSendVisible => !Busy;
+    internal void SetCapsuleReadOnly(bool value)
+    {
+        if (!Editable || !Set(ref capsuleReadOnly, value, nameof(CapsuleReadOnly))) return;
+        Refresh();
+    }
     public string WorkActivity => IsPaused && !stopped ? "Paused" : Activity;
     public string WorkPauseLabel => paused ? "Resume" : "Pause";
     public bool AwaitingClarification => CanReview && pending?.Action.Tool == WorkClarification.Definition.Name;

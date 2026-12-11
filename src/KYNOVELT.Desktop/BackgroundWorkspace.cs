@@ -354,22 +354,41 @@ internal sealed partial class WorkspaceViewModel
     }
 
     private bool sessionGraphicalRestricted;
+    private bool desktopCompanionActive;
+    public bool DesktopCompanionActive => desktopCompanionActive;
+    private bool CompanionDesktopAvailable => ForegroundGraphics ||
+        (desktopCompanionActive && presentationState == WindowPresentationState.Minimized && !sessionGraphicalRestricted);
+
+    internal void SetDesktopCompanionActive(bool active)
+    {
+        ui.VerifyAccess();
+        active = active && !closing && !sessionGraphicalRestricted && presentationState != WindowPresentationState.HiddenInTray;
+        if (!Set(ref desktopCompanionActive, active, nameof(DesktopCompanionActive))) return;
+        if (!active && presentationState == WindowPresentationState.Minimized)
+        {
+            SuspendInteractiveHud();
+            InterruptGraphicalWork();
+        }
+        Refresh();
+    }
 
     public void SetPresentationState(WindowPresentationState next)
     {
         ui.VerifyAccess();
         if (presentationState == next) return;
         presentationState = next;
-        if (next != WindowPresentationState.Foreground) SuspendInteractiveHud();
+        bool keepCompanion = next == WindowPresentationState.Minimized && desktopCompanionActive && !sessionGraphicalRestricted;
+        if (next != WindowPresentationState.Foreground) SuspendInteractiveHud(keepCompanion);
         if (next == WindowPresentationState.HiddenInTray)
         {
+            desktopCompanionActive = false;
             if (InterruptGraphicalWork(keepEnrolled: false) && ComputerUseEnabled)
                 Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
         }
         else if (next == WindowPresentationState.Minimized)
         {
             bool keepEnrolled = !sessionGraphicalRestricted && ComputerUseEnabled && (!busy || activeTaskFromBar);
-            if (InterruptGraphicalWork(keepEnrolled: keepEnrolled) && ComputerUseEnabled)
+            if (InterruptGraphicalWork(keepEnrolled: keepEnrolled || keepCompanion, keepCompanion: keepCompanion) && ComputerUseEnabled && !keepCompanion)
                 Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
         }
         Refresh();
@@ -378,6 +397,7 @@ internal sealed partial class WorkspaceViewModel
     internal void OnWorkBarHidden()
     {
         ui.VerifyAccess();
+        if (desktopCompanionActive) return;
         if (presentationState == WindowPresentationState.Minimized &&
             InterruptGraphicalWork(keepEnrolled: false) && ComputerUseEnabled)
         {
@@ -543,6 +563,7 @@ internal sealed partial class WorkspaceViewModel
     {
         if (closing) return;
         sessionGraphicalRestricted = true;
+        desktopCompanionActive = false;
         SuspendInteractiveHud();
         if (InterruptGraphicalWork())
         {
@@ -579,7 +600,7 @@ internal sealed partial class WorkspaceViewModel
         }
     }
 
-    private bool InterruptGraphicalWork(bool keepEnrolled = false)
+    private bool InterruptGraphicalWork(bool keepEnrolled = false, bool keepCompanion = false)
     {
         bool hadLegacyGraphical = HasGraphicalGrant || graphicalIntent || visionIntent || CanRevokeCalculator || desktopVision != null;
         bool prunedEnrolled = false;
@@ -588,7 +609,7 @@ internal sealed partial class WorkspaceViewModel
             prunedEnrolled = PruneEnrolledWindows();
             if (!HasEnrolledWindows) keepEnrolled = false;
         }
-        bool revokeEnrolled = !keepEnrolled && (HasEnrolledWindows || activeDesktopOperations != null);
+        bool revokeEnrolled = !keepEnrolled && !keepCompanion && (HasEnrolledWindows || activeDesktopOperations != null);
         if (revokeEnrolled)
         {
             activeDesktopOperations?.Revoke();

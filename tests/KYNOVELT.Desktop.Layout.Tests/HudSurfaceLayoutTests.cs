@@ -101,34 +101,51 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         };
         try
         {
-            var data = new VoiceLayoutData
-            {
-                HasVoiceTranscript = showTranscript,
-                HasVoiceReply = showTranscript,
-                HasVoiceContent = showTranscript
-            };
+            var data = new VoiceLayoutData { ShowFloatingVoiceCaption = showTranscript };
             var panel = Assert.IsType<VoiceModePanel>(window.Content);
             window.Content = null;
             panel.DataContext = data;
-            int targetHeight = showTranscript ? 150 : 76;
-            var root = Page(panel, 300, targetHeight, shell: false);
-            Assert.Equal(300, panel.ActualWidth);
-            Assert.InRange(panel.ActualHeight, 75, 151);
+            int targetHeight = showTranscript ? 126 : 100;
+            var root = Page(panel, 272, targetHeight, shell: false);
+            Assert.Equal(272, panel.ActualWidth);
+            Assert.InRange(panel.ActualHeight, 99, 127);
             Assert.False(panel.IsLoaded);
-            Fits(Named<TextBlock>(root, "Voice state"), root, root);
-            Fits(Named<Button>(root, "Mute mic"), root, root);
-            Fits(Named<Button>(root, "Interrupt voice"), root, root);
-            Fits(Named<Button>(root, "Switch to text"), root, root);
-            Fits(Named<Button>(root, "Offline voice pack settings"), root, root);
+            var orb = Named<KYNOVELT.Desktop.Controls.AiCoreOrbControl>(root, "JARVIS voice core");
+            var mic = Named<Button>(root, "Mute mic");
+            Fits(orb, root, root);
+            Fits(mic, orb, root);
+            var bounds = RectIn(orb, root);
+            var buttonBounds = RectIn(mic, root);
+            Assert.InRange(bounds.Width, 95, 97);
+            Assert.InRange(Math.Abs(bounds.X + bounds.Width / 2 - buttonBounds.X - buttonBounds.Width / 2), 0, 1);
+            Assert.Equal(0, Named<Button>(root, "Switch to typing capsule").Opacity);
+            Assert.Equal(0, Named<Button>(root, "Exit Voice Mode").Opacity);
             if (showTranscript)
-            {
-                Fits(Named<TextBox>(root, "Local dictation transcript"), root, root);
-                panel.DataContext = new VoiceLayoutData { HasVoiceTranscript = false };
-                Settle(root);
-                Fits(Named<TextBox>(root, "Spoken text"), root, root);
-            }
+                Fits(Named<TextBlock>(root, "Live voice caption"), root, root);
             Save(root, showTranscript ? "voice-transcript" : "voice-compact");
             output.WriteLine($"Voice panel rendered {(showTranscript ? "transcript" : "compact")} at {panel.ActualWidth:F0}x{panel.ActualHeight:F0} DIP.");
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CapsuleFitsPermissionInputAndApproval(bool busy) => host.Run(() =>
+    {
+        var window = new WorkWindow();
+        try
+        {
+            var panel = Assert.IsType<Border>(window.Content);
+            window.Content = null;
+            panel.Resources.MergedDictionaries.Add(window.Resources);
+            panel.DataContext = new CapsuleLayoutData { Busy = busy };
+            var root = Page(panel, 560, busy ? 112 : 52, shell: false);
+            Fits(Named<TextBox>(root, "Work task"), root, root);
+            Fits(Named<Button>(root, "Computer Use permission mode"), root, root);
+            Fits(Named<Button>(root, busy ? "Stop current task" : "Run task"), root, root);
+            if (busy) Fits(Named<Button>(root, "Review pending action"), root, root);
+            Save(root, busy ? "computer-use-approval" : "computer-use-idle");
         }
         finally { window.Close(); }
     });

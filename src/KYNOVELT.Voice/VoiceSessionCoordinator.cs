@@ -19,6 +19,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
     {
         "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e", "no", "fig"
     };
+    private static readonly HashSet<string> ShortCommands = new(StringComparer.OrdinalIgnoreCase)
+        { "stop", "cancel", "yes", "no", "hi", "hello" };
 
     private readonly IAudioInputCapture inputCapture;
     private readonly IAudioOutputPlayer outputPlayer;
@@ -305,6 +307,16 @@ public sealed class VoiceSessionCoordinator : IDisposable
                 }
             }
 
+            if (!IsUsableTranscript(transcript.Text))
+            {
+                lock (stateGate)
+                {
+                    CheckTurn();
+                    LastTranscript = transcript = emptyTranscript;
+                }
+                return new VoiceTurnResult(transcript, null, false);
+            }
+
             token.ThrowIfCancellationRequested();
             TranscriptReady?.Invoke(this, transcript);
             lock (stateGate)
@@ -347,6 +359,12 @@ public sealed class VoiceSessionCoordinator : IDisposable
             if (disposed || !ReferenceEquals(activeTurnCts, turnCts) || (enforceWakeWord && sessionCts?.Token != cancellation))
                 throw new OperationCanceledException(token);
         }
+    }
+
+    internal static bool IsUsableTranscript(string text)
+    {
+        string word = text.Trim().TrimEnd('.', ',', '!', '?', '…').TrimEnd();
+        return ShortCommands.Contains(word) || word.Count(char.IsLetterOrDigit) > 2;
     }
 
     /// <summary>
@@ -669,6 +687,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
                         SpokenResponseStarted?.Invoke(this, batch.FullText);
 
                     await SpeakChunksPipelinedAsync(batch.Chunks, linkedCts.Token).ConfigureAwait(false);
+                    if (!linkedCts.IsCancellationRequested) vad.Reset();
                 }
                 catch (Exception ex)
                 {
@@ -753,6 +772,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
             return;
 
         await SpeakChunksPipelinedAsync(chunks, token).ConfigureAwait(false);
+        if (!token.IsCancellationRequested) vad.Reset();
     }
 
     private async Task SpeakChunksPipelinedAsync(IReadOnlyList<string> chunks, CancellationToken token)
@@ -941,6 +961,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
         while (vad.TryPopSpeechSegment(out float[] speechSamples))
         {
             UpdateSpeechDetected(false);
+            if (PcmAudioUtilities.CalculateRms(speechSamples) < SpeechPreRoll.MinimumSpeechRms)
+                continue;
             byte[] wav = PcmAudioUtilities.Float32ToWav(speechSamples, PcmAudioUtilities.TargetSampleRate);
             var encoded = new EncodedAudio("audio/wav", wav);
             QueueCapturedSpeechTurn(encoded, token);

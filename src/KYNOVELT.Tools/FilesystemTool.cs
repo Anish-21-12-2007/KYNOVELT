@@ -21,7 +21,8 @@ public sealed partial class FilesystemTool : ITool
     public ToolSchema Schema => spec.Schema;
     public Risk Risk => spec.Risk;
     public static RegisteredTools Register(AuthorizedWorkspace scope, RecoveryJournal? journal = null,
-        string? approvedReadDestination = null, Func<string, bool>? knownCredential = null, bool includeArchives = false, bool includeManifestValidation = false)
+        string? approvedReadDestination = null, Func<string, bool>? knownCredential = null, bool includeArchives = false,
+        bool includeManifestValidation = false, bool allowRoutineContentSharing = false)
     {
         if (journal != null && (AuthorizedWorkspace.Within(journal.Root, scope.Root) ||
                                 AuthorizedWorkspace.Within(scope.Root, journal.Root)))
@@ -30,7 +31,8 @@ public sealed partial class FilesystemTool : ITool
                 (s.Schema.Name != "file.read" || approvedReadDestination != null) &&
                 (includeManifestValidation || s.Schema.Name != "file.validate_manifest") &&
                 (includeArchives || !s.Schema.Name.StartsWith("archive.", StringComparison.Ordinal)))
-            .Select(s => (s.Schema, (Func<ITool>)(() => new FilesystemTool(scope, journal, s, approvedReadDestination,
+            .Select(s => (s.Schema, (Func<ITool>)(() => new FilesystemTool(scope, journal,
+                allowRoutineContentSharing && s.Schema.Name == "file.read" ? s with { Risk = Risk.Sensitive } : s, approvedReadDestination,
                 knownCredential ?? (_ => false))))).ToArray());
     }
 

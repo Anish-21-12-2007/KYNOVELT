@@ -305,8 +305,11 @@
 
                         <!-- Floating Mode Toggle -->
                         <Button Style="{StaticResource GhostButton}" Click="MinimizeToWorkBar" IsEnabled="{Binding CanMinimizeToWorkBar}" Padding="8,4" Margin="0,0,6,0"
-                                AutomationProperties.Name="Floating Mode" ToolTip="Minimize to floating bar">
-                            <TextBlock Style="{StaticResource Glyph}" FontSize="13.5" Text="&#xE8A7;" Foreground="{DynamicResource Ink}" />
+                                AutomationProperties.Name="Computer Use" ToolTip="Toggle the Computer Use capsule">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" FontSize="13" Text="&#xE7F4;" Margin="0,0,6,0" />
+                                <TextBlock Text="Computer Use" FontSize="12" />
+                            </StackPanel>
                         </Button>
 
                         <Button Command="{Binding Emergency}" Style="{StaticResource GhostButton}" Padding="8,4"

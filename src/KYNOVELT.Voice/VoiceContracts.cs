@@ -80,15 +80,18 @@ public sealed record VoiceModelInventory(
     VoiceModelArtifactStatus SileroVad,
     VoiceModelArtifactStatus SenseVoice,
     VoiceModelArtifactStatus Kokoro,
-    VoiceModelArtifactStatus? KeywordSpotter = null)
+    VoiceModelArtifactStatus? KeywordSpotter = null,
+    VoiceModelArtifactStatus? Parakeet = null)
 {
     public bool CanRunLocalVad => SileroVad.IsInstalled;
-    public bool CanRunLocalAsr => SenseVoice.IsInstalled;
+    public bool CanRunLocalAsr => Parakeet?.IsInstalled == true || SenseVoice.IsInstalled;
     public bool CanRunLocalTts => Kokoro.IsInstalled;
 
     public IReadOnlyList<VoiceModelArtifactStatus> AsList()
     {
         var list = new List<VoiceModelArtifactStatus> { SileroVad, SenseVoice, Kokoro };
+        if (Parakeet is not null)
+            list.Add(Parakeet);
         if (KeywordSpotter is not null)
             list.Add(KeywordSpotter);
         return list.AsReadOnly();
@@ -131,7 +134,7 @@ public sealed record VoiceSessionConfig(
     bool EnableWakeWord = false,
     string WakeWord = "Kynovelt",
     float VadSpeechThreshold = 0.5f,
-    int VadSilenceTimeoutMs = 700,
+    int VadSilenceTimeoutMs = 800,
     bool AllowBargeIn = true,
     float BargeInRmsThreshold = 0.05f,
     int SampleRate = 16000,

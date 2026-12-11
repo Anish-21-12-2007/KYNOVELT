@@ -85,7 +85,8 @@ internal sealed record SourceCheckEvidence(string Path, string Digest, bool Synt
     : VerificationEvidence(SyntaxValid ? "Reopened the reviewed source; syntax passed (not a build or test)" :
         "Reopened the reviewed source; parser found errors", Path);
 
-internal sealed class SourceCheckTool(AuthorizedWorkspace workspace, string destination, Func<string, bool> containsSecret) : ITool
+internal sealed class SourceCheckTool(AuthorizedWorkspace workspace, string destination, Func<string, bool> containsSecret,
+    bool allowRoutineFullAccess = false) : ITool
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     public static ToolSchema Definition { get; } = new("project.check_source", "project_check_source",
@@ -93,7 +94,7 @@ internal sealed class SourceCheckTool(AuthorizedWorkspace workspace, string dest
         """{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}""",
         FeedbackBytes: 2048, AllowRepeatedExecution: true);
     public ToolSchema Schema => Definition;
-    public Risk Risk => Risk.HighImpact;
+    public Risk Risk => allowRoutineFullAccess ? Risk.Sensitive : Risk.HighImpact;
 
     public ActionDetails Validate(string arguments) => Validate(arguments, CancellationToken.None);
 

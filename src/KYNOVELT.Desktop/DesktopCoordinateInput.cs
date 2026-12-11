@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
 using KYNOVELT.Core;
+using KYNOVELT.Tools;
 
 namespace KYNOVELT.Desktop;
 
@@ -425,7 +426,7 @@ internal static class DesktopCoordinateInput
             throw new RejectedRequest("Windows did not confirm arrival at the reviewed pointer position. Observe again.");
     }
 
-    internal static (string Role, string Runtime, bool FileDialog) InspectFocusedSurface(
+    internal static (string Role, string Runtime, bool FileDialog, bool Impactful) InspectFocusedSurface(
         DesktopTarget target, DesktopTarget.Geometry geometry, Func<string,bool> sensitive)
     {
         using var dpiScope = new ThreadDpiScope();
@@ -439,7 +440,7 @@ internal static class DesktopCoordinateInput
         if (runtime is not { Length: >= 1 and <= 16 })
             throw new RejectedRequest("Windows could not identify the focused control.");
         return (role.ProgrammaticName.Replace("ControlType.", "", StringComparison.Ordinal),
-            string.Join(".", runtime), IsFileDialogElement(geometry, info));
+            string.Join(".", runtime), IsFileDialogElement(geometry, info), InteractiveActionSafety.IsImpactfulControl(info.Name));
     }
 
     // Virtual controls can have no HWND. Both input paths must prove exact UIA ancestry.

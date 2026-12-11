@@ -52,8 +52,9 @@ public sealed class ProjectTool : ITool
         ProcessSessionRegistry registry,
         CommandCatalog commands,
         string? approvedReadDestination = null,
-        Func<string, bool>? knownCredential = null) =>
-        RegisterCore(scope, journal, registry, commands, approvedReadDestination, knownCredential, localInspection: false);
+        Func<string, bool>? knownCredential = null, bool allowRoutineContentSharing = false) =>
+        RegisterCore(scope, journal, registry, commands, approvedReadDestination, knownCredential,
+            localInspection: false, allowRoutineContentSharing);
 
     internal static RegisteredTools RegisterLocalInspection(AuthorizedWorkspace scope, ProcessSessionRegistry registry,
         CommandCatalog commands, Func<string, bool> knownCredential) =>
@@ -61,7 +62,7 @@ public sealed class ProjectTool : ITool
 
     private static RegisteredTools RegisterCore(AuthorizedWorkspace scope, RecoveryJournal? journal,
         ProcessSessionRegistry registry, CommandCatalog commands, string? approvedReadDestination,
-        Func<string, bool>? knownCredential, bool localInspection)
+        Func<string, bool>? knownCredential, bool localInspection, bool allowRoutineContentSharing = false)
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(registry);
@@ -79,7 +80,9 @@ public sealed class ProjectTool : ITool
                     (!s.RequiresWrite || (scope.Writable && journal != null)) &&
                     (!s.RequiresDestination || localInspection || approvedReadDestination != null))
                 .Select(s => (s.Schema, (Func<ITool>)(() => new ProjectTool(
-                    scope, journal, registry, commands, s, approvedReadDestination, credentialFilter, localInspection))))
+                    scope, journal, registry, commands,
+                    allowRoutineContentSharing && s.RequiresDestination ? s with { Risk = Risk.Sensitive } : s,
+                    approvedReadDestination, credentialFilter, localInspection))))
                 .ToArray());
     }
 

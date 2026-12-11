@@ -169,7 +169,7 @@ public partial class WorkspaceTests
                 Assert.Equal(ObjectiveState.Completed, vm.Inspected!.ObjectiveStatus);
                 string[] expectedReviews = mode switch
                 {
-                    PermissionMode.FullAccess => ["window.observe", "window.observe", "objective.verify"],
+                    PermissionMode.FullAccess => [],
                     PermissionMode.ApproveForMe => ["window.observe", "window.set_state", "window.observe", "objective.verify"],
                     _ => ["window.list", "window.observe", "window.set_state", "window.observe", "objective.verify"]
                 };

@@ -20,6 +20,50 @@ namespace KYNOVELT.Desktop.Tests;
 
 public partial class WorkspaceTests
 {
+    [Theory]
+    [InlineData("Windows Security", true)]
+    [InlineData("Online banking", true)]
+    [InlineData("Two-factor authentication", true)]
+    [InlineData("Delete account", true)]
+    [InlineData("Run as administrator", true)]
+    [InlineData("Search or enter web address", false)]
+    [InlineData("Perplexity", false)]
+    public void FullAccessPermissionDistinguishesOrdinaryAndProtectedControls(string label, bool needsReview)
+    {
+        const string tool = "pointer.act";
+        const string scope = "window://test";
+        var authority = new UserAuthority([new ScopeGrant(tool, scope)]);
+        authority.ChangeMode(PermissionMode.FullAccess);
+        Assert.Equal(needsReview, InteractiveActionSafety.IsImpactfulControl(label));
+        var binding = new ActionBinding(Guid.NewGuid(), Guid.NewGuid(), tool,
+            needsReview ? Risk.HighImpact : Risk.Sensitive, new ActionDetails(scope, label, "{}"));
+        var request = authority.Policy.Evaluate(binding, TimeSpan.FromMinutes(1));
+        Assert.Equal(needsReview ? PolicyDecision.Review : PolicyDecision.Permit, request.Decision);
+        Assert.Equal(!needsReview, authority.Policy.Consume(request, binding, null));
+    }
+
+    [Fact]
+    public void FullAccessPermissionStillRequiresWorkspaceBoundariesAndRecoveryReview()
+    {
+        var root = Directory.CreateTempSubdirectory("Kynovelt-Permission-");
+        try
+        {
+            var scope = AuthorizedWorkspace.Open(root.FullName, writable: true);
+            var tools = FilesystemTool.Register(scope, approvedReadDestination: "https://example.test/v1/responses",
+                allowRoutineContentSharing: true);
+            var read = tools.Resolve("file.read");
+            Assert.Equal(Risk.Sensitive, read.Risk);
+            Assert.Throws<RejectedRequest>(() => read.Validate("""{"path":"..\\System32\\config\\SAM"}"""));
+            Assert.Throws<RejectedRequest>(() => tools.Resolve("directory.trash"));
+            var authority = new UserAuthority([new ScopeGrant("directory.trash", scope.Root)]);
+            authority.ChangeMode(PermissionMode.FullAccess);
+            var removal = new ActionBinding(Guid.NewGuid(), Guid.NewGuid(), "directory.trash", Risk.HighImpact,
+                new ActionDetails(scope.Root, root.FullName, "{}"));
+            Assert.Equal(PolicyDecision.Review, authority.Policy.Evaluate(removal, TimeSpan.FromMinutes(1)).Decision);
+        }
+        finally { root.Delete(); }
+    }
+
     private static readonly string[] BlockedShellClasses =
     [
         "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow"
@@ -502,10 +546,11 @@ public partial class WorkspaceTests
     }, 35);
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    public Task ChatGptTextOnlyKeepsCaptureLocalAndByokVisionContinuesAfterReviewedCapture(bool work, bool emptyFinalReply) => OnDesktop(async () =>
+    [InlineData(true, false, PermissionMode.FullAccess)]
+    [InlineData(false, false, PermissionMode.FullAccess)]
+    [InlineData(false, true, PermissionMode.FullAccess)]
+    [InlineData(false, false, PermissionMode.ApproveForMe)]
+    public Task ChatGptTextOnlyKeepsCaptureLocalAndByokVisionFollowsPermission(bool work, bool emptyFinalReply, PermissionMode mode) => OnDesktop(async () =>
     {
         using var app = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "charmap.exe")) { UseShellExecute = false })!;
         using var storeFixture = new LocalStoreTests.Fixture();
@@ -603,7 +648,7 @@ public partial class WorkspaceTests
                 Assert.DoesNotContain(vm.Inspected.Steps, s => s.Name == VisionShareTool.Definition.Name);
             }
 
-            // Part B: BYOK Vision-capable profile in Work mode stages screenshot on screen.observe and runs HighImpact vision.authorize_image review before continuation turn.
+            // Vision continuation uses a bound automatic permit or a separate review according to the mode.
             using var byokStore = new LocalStoreTests.Fixture();
             bool sawContinuationImage = false;
             var byokProvider = new AgentFixture((request, _) =>
@@ -628,7 +673,7 @@ public partial class WorkspaceTests
             byokVm.Form.Vision = true;
             Assert.True(byokVm.Configure(Guid.NewGuid().ToString("N")), byokVm.Feedback);
             byokVm.ComputerUseEnabled = true;
-            Assert.True(byokVm.SelectMode(PermissionMode.FullAccess, () => true));
+            Assert.True(byokVm.SelectMode(mode, () => true));
             await EnrollRealWindowAsync(byokVm, app.Id);
 
             if (work) byokVm.Work.Execute(null);
@@ -637,13 +682,22 @@ public partial class WorkspaceTests
             var byokRun = byokVm.SubmitComposerAsync();
             try
             {
-                await WaitForReview(byokVm);
-                var imageReview = Assert.IsType<ApprovalRequest>(byokVm.Pending);
-                Assert.Equal(VisionShareTool.Definition.Name, imageReview.Action.Tool);
-                Assert.Equal(Risk.HighImpact, imageReview.Action.Risk);
-                Assert.True(byokVm.IsReviewingVisionImage);
-                Assert.NotNull(byokVm.VisionImagePreview);
-                Assert.True(byokVm.Decide(imageReview, true));
+                if (mode == PermissionMode.ApproveForMe)
+                {
+                    await WaitForReview(byokVm);
+                    var imageReview = Assert.IsType<ApprovalRequest>(byokVm.Pending);
+                    Assert.Equal(VisionShareTool.Definition.Name, imageReview.Action.Tool);
+                    Assert.Equal(Risk.HighImpact, imageReview.Action.Risk);
+                    Assert.True(byokVm.IsReviewingVisionImage);
+                    Assert.NotNull(byokVm.VisionImagePreview);
+                    Assert.True(byokVm.Decide(imageReview, true));
+                }
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                while (!byokRun.IsCompleted)
+                {
+                    Assert.Null(byokVm.Pending);
+                    await Task.Delay(15, deadline.Token);
+                }
                 await byokRun;
             }
             finally { if (!byokRun.IsCompleted) { byokVm.CancelCurrent(); await byokRun; } }

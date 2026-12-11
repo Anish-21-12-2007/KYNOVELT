@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using KYNOVELT.Core;
+using Microsoft.Win32;
 
 namespace KYNOVELT.Desktop;
 
@@ -21,8 +23,8 @@ public partial class WorkWindow : Window
         };
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width);
-        Left = Math.Max(area.Left, area.Right - Width - 18);
-        Top = area.Top + 18;
+        Left = area.Left + (area.Width - Width) / 2;
+        Top = area.Top + 14;
         SourceInitialized += (_, _) => ClampToActiveMonitor();
         SizeChanged += (_, _) => ClampToActiveMonitor();
     }
@@ -107,8 +109,38 @@ public partial class WorkWindow : Window
 
     private void OpenWorkspace(object sender, RoutedEventArgs e)
     {
-        Hide();
         ((WorkspaceViewModel)DataContext).OpenFullWorkspace.Execute(null);
+        if (IsVisible) Hide();
+    }
+
+    private static void OpenMenu(object sender)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.IsOpen = true;
+    }
+
+    private void ShowPermissionMenu(object sender, RoutedEventArgs e) => OpenMenu(sender);
+    private void ShowWorkspaceMenu(object sender, RoutedEventArgs e) => OpenMenu(sender);
+
+    private void SelectCapsulePermission(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel vm || sender is not MenuItem { Tag: string tag } || !vm.Editable) return;
+        bool readOnly = tag == "ReadOnly";
+        var mode = readOnly ? PermissionMode.ApproveForMe : Enum.Parse<PermissionMode>(tag);
+        if (!vm.SelectMode(mode, () => MessageBox.Show(this,
+            "Allow routine work and eligible screenshot sharing with the selected AI provider?",
+            "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)) return;
+        vm.SetCapsuleReadOnly(readOnly);
+    }
+
+    private async void PickWorkspace(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not WorkspaceViewModel { Editable: true } vm) return;
+        bool writable = sender is MenuItem { Tag: "Write" };
+        var picker = new OpenFolderDialog { Title = writable ? "Open a read/write project folder" : "Open a read-only project folder" };
+        if (picker.ShowDialog(this) == true)
+            await vm.OpenProjectFolderAsync(picker.FolderName, writable);
     }
 
     private void DragHeader(object sender, MouseButtonEventArgs e)

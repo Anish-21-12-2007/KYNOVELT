@@ -210,7 +210,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     public bool ShowSendButton => !Busy;
     public bool ShowComposerStop => Busy && !IsSigningInChatGpt;
     public bool ShowHeaderStop => Busy && !InChat;
-    public bool CanMinimizeToWorkBar => WorkBarAvailable && Editable;
+    public bool CanMinimizeToWorkBar => !closing && (DesktopCompanionActive || WorkBarAvailable || Editable);
     public bool HasActiveChatRun => Busy && inspected != null && ReferenceEquals(thread.Session.Active, inspected);
     public bool CanShowComposerRevision => CanSteer && !string.IsNullOrWhiteSpace(Input);
     public bool ChatApprovalPending => pending != null;
@@ -366,7 +366,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         string requestText, RunItem run, Lazy<Workspace> workspace, bool clearComposerDraft = true,
         bool preserveComposer = false, CancellationToken requestCancellation = default, Action<int, string>? onReplySnapshot = null)
     {
-        var capabilities = CurrentComputerUseCapabilities;
+        bool readOnlyCompanion = fromBar && CapsuleReadOnly;
+        var capabilities = readOnlyCompanion ? ComputerUseCapabilities.ObservationOnly : CurrentComputerUseCapabilities;
         IToolRegistry FilterPracticeTools(IToolRegistry registry) => new RegisteredTools(registry.Declarations
             .Where(schema => capabilities.AllowsPracticeTool(schema.Name))
             .Select(schema => (schema, (Func<ITool>)(() => registry.Resolve(schema.Name)))).ToArray());
@@ -466,7 +467,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         else if (multiStep)
         {
             var registries = new List<IToolRegistry>();
-            bool automaticTargets = automaticAppDiscovery != null && ComputerUseEnabled && ForegroundGraphics && !sessionGraphicalRestricted;
+            bool automaticTargets = automaticAppDiscovery != null && ComputerUseEnabled && CompanionDesktopAvailable;
             generalDesktop = automaticTargets;
             bool allowDesktopWindows = ComputerUseEnabled && !sessionGraphicalRestricted &&
                 windowProfile == selected && HasEnrolledWindows &&
@@ -477,9 +478,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 allowDesktopWindows = HasEnrolledWindows && windowProfile == selected;
             }
             var desktopTargets = allowDesktopWindows ? enrolledWindows.ToArray() : [];
+            bool allowRoutineFullAccess = mode == PermissionMode.FullAccess;
             var desktop = allowDesktopWindows || automaticTargets
                 ? new DesktopOperations(desktopTargets, graphicalWorker, selected.Label + " · " + selected.Config.Destination,
-                    ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets)
+                    ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets, allowRoutineFullAccess)
                 : null;
             DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
                 new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret);
@@ -510,17 +512,19 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             {
                 if (work)
                 {
-                    var verifier = new FilesystemTool.ObjectiveVerifier(scope, requestText, ContainsSessionSecret, desktop);
+                    var verifier = new FilesystemTool.ObjectiveVerifier(scope, requestText, ContainsSessionSecret, desktop, allowRoutineFullAccess);
                     string destination = selected.Config.Destination.AbsoluteUri;
                     var clarification = new WorkClarification(scope.Root, destination, ContainsSessionSecret);
                     workClarification = clarification;
                     registries.Add(new RegisteredTools((verifier.Schema, () => verifier),
-                        (WebsiteCheckTool.Definition, () => new WebsiteCheckTool(scope, destination, ContainsSessionSecret)),
-                        (SourceCheckTool.Definition, () => new SourceCheckTool(scope, destination, ContainsSessionSecret)),
+                        (WebsiteCheckTool.Definition, () => new WebsiteCheckTool(scope, destination, ContainsSessionSecret, allowRoutineFullAccess)),
+                        (SourceCheckTool.Definition, () => new SourceCheckTool(scope, destination, ContainsSessionSecret, allowRoutineFullAccess)),
                         (clarification.Schema, () => clarification)));
                 }
-                registries.Add(FilesystemTool.Register(scope, recoveryJournal, ShareFilePages ? selected.Config.Destination.AbsoluteUri : null, ContainsSessionSecret, includeArchives: work, includeManifestValidation: work));
-                if (syntheticScope == null) registries.Add(ProjectTool.Register(scope, recoveryJournal, processRegistry, commandCatalog, ShareFilePages ? selected.Config.Destination.AbsoluteUri : null, ContainsSessionSecret));
+                registries.Add(FilesystemTool.Register(scope, recoveryJournal, ShareFilePages ? selected.Config.Destination.AbsoluteUri : null,
+                    ContainsSessionSecret, includeArchives: work, includeManifestValidation: work, allowRoutineContentSharing: allowRoutineFullAccess));
+                if (syntheticScope == null) registries.Add(ProjectTool.Register(scope, recoveryJournal, processRegistry, commandCatalog,
+                    ShareFilePages ? selected.Config.Destination.AbsoluteUri : null, ContainsSessionSecret, allowRoutineFullAccess));
                 if (IncludeProjectContext)
                 {
                     contextReview = new ProjectContextReview(scope.Root, selected.Config.Destination.AbsoluteUri,
@@ -555,7 +559,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     applicationDiscovery: windowNavigation != null ? applicationDiscovery : null));
             }
 
-            bool hasBrowser = work && ForegroundGraphics && AllowBrowserAutomation && !isVision;
+            bool hasBrowser = work && CompanionDesktopAvailable && AllowBrowserAutomation && !isVision;
             if (hasBrowser)
             {
                 var browserActions = AllowedBrowserActionsFor(capabilities);
@@ -568,7 +572,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     selected.Config.Destination.AbsoluteUri,
                     browserActions,
                     previewServer: previewSrv,
-                    allowScreenshotWhenScoped: previewSrv != null));
+                    allowScreenshotWhenScoped: previewSrv != null,
+                    allowRoutineFullAccess: allowRoutineFullAccess));
             }
 
             if (work && !visionIntent && !graphicalIntent && !calculatorIntent && memoryStore != null &&
@@ -613,7 +618,11 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             dedicatedGraphicalWork = isGraphical && !hasNonGraphical;
             pureCalculator = hasCalculator && !hasGraphical && !hasNonGraphical && (!automaticTargets || calculatorIntent);
 
-            tools = new CompositeToolRegistry([.. registries]);
+            var composed = new CompositeToolRegistry([.. registries]);
+            tools = readOnlyCompanion
+                ? new RegisteredTools(composed.Declarations.Where(IsCompanionReadTool)
+                    .Select(schema => (schema, (Func<ITool>)(() => composed.Resolve(schema.Name)))).ToArray())
+                : composed;
             var grants = tools.Declarations.Select(schema => new ScopeGrant(
                 schema.Name,
                 schema.Name.StartsWith("window.", StringComparison.Ordinal) ||
@@ -637,6 +646,11 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             if (turnVisionReviewTool != null && desktop != null)
                 grants = grants.Append(new ScopeGrant(turnVisionReviewTool.Schema.Name, desktop.Scope));
             owner = new UserAuthority(grants, applicationApprovals: windowNavigation == null ? null : applicationApprovals);
+        }
+        else if (readOnlyCompanion)
+        {
+            tools = new RegisteredTools();
+            owner = new UserAuthority(Array.Empty<ScopeGrant>());
         }
         else
         {
@@ -1244,10 +1258,21 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
     public bool Decide(ApprovalRequest? displayed, bool approve) => CompleteReview(displayed, approve, null);
 
+    internal static bool IsCompanionReadTool(ToolSchema tool) => tool.Name is
+        "window.list" or "window.observe" or "desktop.list_windows" or "screen.observe" or
+        "ui.tree" or "application.list" or "process.status" or "file.read" or "file.metadata" or "file.search" or
+        "directory.list" or "project.overview" or "project.search_text" or "project.git_status" or "project.git_diff" or
+        "project.check_source" or "project.check_website" or "browser.inspect" or "browser.screenshot" or "work.ask_user";
+
+    private bool CanReviewInCompanion(ApprovalRequest? request) =>
+        DesktopCompanionActive && CompanionDesktopAvailable && request is { Action.Risk: not Risk.HighImpact } &&
+        !AwaitingClarification;
+
     private bool CompleteReview(ApprovalRequest? displayed, bool approve, string? clarification, bool rememberApplication = false)
     {
         ui.VerifyAccess();
-        if (!CanReview || !ForegroundGraphics || displayed == null || pending != displayed || answer == null) return false;
+        if (!CanReview || (!ForegroundGraphics && !CanReviewInCompanion(displayed)) ||
+            displayed == null || pending != displayed || answer == null) return false;
         string? reply = null;
         if (approve && AwaitingClarification)
         {
