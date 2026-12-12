@@ -331,6 +331,7 @@ internal sealed class ContinuationVisionReviewTool(
             if (ReferenceEquals(pending, current)) pending = null;
         }
         return new ApprovedAgentImage(current.Observation.Png, current.Observation.Id, request.TaskId, binding.Route,
-            binding.RequestDigest, current.Observation.ExpiresAt, clock, allowContinuationTurn: true);
+            binding.RequestDigest, current.Observation.ExpiresAt, clock, allowContinuationTurn: true,
+            nonBlankMonitor: current.Observation.IsMonitor);
     }
 }

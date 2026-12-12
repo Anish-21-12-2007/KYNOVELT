@@ -163,7 +163,7 @@
                                     <ComboBox ItemsSource="{Binding ChatGptModels}" SelectedItem="{Binding ChatGptSelectedModel}"
                                               DisplayMemberPath="DisplayName" IsEnabled="{Binding Editable}" AutomationProperties.Name="ChatGPT plan model" Margin="0,4,0,8" />
                                     <CheckBox Content="Allow this model to propose local actions" IsChecked="{Binding EnableChatGptTools}"
-                                              IsEnabled="{Binding CanSelectChatGptModel}" Margin="0,0,0,8" />
+                                              IsEnabled="{Binding CanRefreshChatGpt}" Margin="0,0,0,8" />
                                     <WrapPanel>
                                         <Button Content="Test model" IsEnabled="{Binding CanSelectChatGptModel}" Click="TestChatGpt"
                                                 ToolTip="Sends one text request using your ChatGPT plan" Style="{StaticResource Action}" Margin="0,0,6,6" />

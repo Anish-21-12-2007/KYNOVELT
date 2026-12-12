@@ -43,7 +43,7 @@ public partial class WorkspaceTests
             await vm.SignInChatGptAsync(false, true, WorkspaceViewModel.OpenChatGptBrowser, () => { });
             Assert.True(vm.CanRefreshChatGpt, vm.ChatGptNotice);
             await vm.RefreshChatGptModelsAsync();
-            vm.ChatGptSelectedModel = vm.ChatGptModels.FirstOrDefault(m => m.Slug == "gpt-6-luna") ?? vm.ChatGptModels.FirstOrDefault();
+            Assert.Equal("gpt-6-luna", vm.ChatGptSelectedModel?.Slug);
             vm.EnableChatGptTools = true;
             vm.UseChatGpt();
             Assert.True(vm.UsingChatGpt && vm.WorkProviderReady, vm.ChatGptNotice);

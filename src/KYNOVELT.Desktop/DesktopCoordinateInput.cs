@@ -13,6 +13,8 @@ internal static class DesktopCoordinateInput
     private const uint MouseEventfMove = 0x0001;
     private const uint MouseEventfLeftDown = 0x0002;
     private const uint MouseEventfLeftUp = 0x0004;
+    private const uint MouseEventfRightDown = 0x0008;
+    private const uint MouseEventfRightUp = 0x0010;
     private const uint MouseEventfWheel = 0x0800;
     private const uint MouseEventfHWheel = 0x1000;
     private const uint MouseEventfVirtualDesk = 0x4000;
@@ -264,13 +266,13 @@ internal static class DesktopCoordinateInput
         DesktopTarget target, DesktopTarget.Geometry expectedGeometry, IReadOnlyList<DesktopTarget> enrolled,
         string op, int screenAtX, int screenAtY, int? screenToX, int? screenToY, int? delta,
         bool horizontal, Func<string, bool> sensitive, Action validateObservation, Action requireAccess,
-        Action readBefore, Action beforeEffect, CancellationToken token)
+        Action readBefore, Action beforeEffect, CancellationToken token, bool monitor = false, bool routine = false)
     {
         using var dpiScope = new ThreadDpiScope();
         EnsureNoHeldModifiersOrButtons();
         if (target.Require() != expectedGeometry)
             throw new RejectedRequest("Target window changed before pointer input. Observe again.");
-        if (!target.Focus(enrolled, token) || target.Require() != expectedGeometry)
+        if (!monitor && (!target.Focus(enrolled, token) || target.Require() != expectedGeometry))
             throw new RejectedRequest("Target window must be foreground and unchanged for pointer input.");
 
         validateObservation();
@@ -290,12 +292,21 @@ internal static class DesktopCoordinateInput
         foreach (var point in path) CheckPoint(point);
 
         var inputGate = new object();
-        bool leftDown = false;
+        uint heldRelease = 0;
         using var onCancel = token.Register(() => ReleaseButton());
         try
         {
-            Dispatch(start, MouseEventfMove | AbsoluteDesktop, 0);
+            if (monitor)
+            {
+                requireAccess();
+                VerifyPointUnoccluded(target, expectedGeometry, start.X, start.Y);
+                if (!SetCursorPos(start.X, start.Y))
+                    throw new RejectedRequest("Windows could not position the pointer.");
+            }
+            Dispatch(start, MouseEventfMove | AbsoluteDesktop, 0, effect: op is "move" or "hover");
             WaitForCursor(start, token);
+            if (op is "move" or "hover") return;
+            if (monitor && token.WaitHandle.WaitOne(40)) token.ThrowIfCancellationRequested();
             if (op is "scroll" or "drag") readBefore();
             CheckPoint(start);
             RequireCursor(start);
@@ -313,10 +324,13 @@ internal static class DesktopCoordinateInput
                         Click(start);
                     }
                     break;
+                case "rightClick":
+                    Click(start, MouseEventfRightDown, MouseEventfRightUp);
+                    break;
                 case "scroll":
                     if (delta is not { } wheel || wheel == 0)
                         throw new RejectedRequest("Scroll requires a non-zero delta.");
-                    InspectFocusedSurface(target, expectedGeometry, sensitive);
+                    if (!monitor || target.MightBeForeground()) InspectFocusedSurface(target, expectedGeometry, sensitive);
                     Dispatch(start, horizontal ? MouseEventfHWheel : MouseEventfWheel, unchecked((uint)wheel), start, effect: true);
                     break;
                 case "drag":
@@ -347,13 +361,16 @@ internal static class DesktopCoordinateInput
         {
             token.ThrowIfCancellationRequested();
             requireAccess();
-            HitTestEligible(target, expectedGeometry, point.X, point.Y, sensitive);
+            var element = HitTestEligible(target, expectedGeometry, point.X, point.Y, sensitive, requireForeground: !monitor);
+            if (routine && InteractiveActionSafety.IsImpactfulControl(element.Current.Name))
+                throw new RejectedRequest("The pointer target requires explicit review.", FailureKind.ScopeOrPermission);
         }
 
-        void Click((int X, int Y) point)
+        void Click((int X, int Y) point, uint down = MouseEventfLeftDown, uint up = MouseEventfLeftUp)
         {
-            Dispatch(point, MouseEventfLeftDown, 0, point, effect: true);
-            Dispatch(point, MouseEventfLeftUp, 0, point);
+            Dispatch(point, down, 0, point, effect: true);
+            if (monitor && token.WaitHandle.WaitOne(30)) token.ThrowIfCancellationRequested();
+            Dispatch(point, up, 0, point);
         }
 
         void Dispatch((int X, int Y) point, uint flags, uint data, (int X, int Y)? cursor = null, bool effect = false)
@@ -362,8 +379,14 @@ internal static class DesktopCoordinateInput
             {
                 token.ThrowIfCancellationRequested();
                 requireAccess();
-                target.RequireForeground(expectedGeometry);
-                VerifyPointUnoccluded(target, expectedGeometry, point.X, point.Y);
+                // Release a submitted press even when Windows changes the active app on mouse-down.
+                if (flags != heldRelease || heldRelease == 0)
+                {
+                    if (!monitor) target.RequireForeground(expectedGeometry);
+                    else if (target.Require() != expectedGeometry)
+                        throw new RejectedRequest("Target window changed before pointer input.", FailureKind.DesktopFocusChanged);
+                    VerifyPointUnoccluded(target, expectedGeometry, point.X, point.Y);
+                }
                 if (cursor is { } expected) RequireCursor(expected);
                 var (dx, dy) = (flags & MouseEventfAbsolute) == 0
                     ? (0, 0) : NormalizeVirtualDesktopPoint(point.X, point.Y,
@@ -372,8 +395,9 @@ internal static class DesktopCoordinateInput
                 requireAccess();
                 if (effect) beforeEffect();
                 SendMouseInput(dx, dy, data, flags);
-                if (flags == MouseEventfLeftDown) leftDown = true;
-                if (flags == MouseEventfLeftUp) leftDown = false;
+                if (flags == heldRelease) heldRelease = 0;
+                if (flags == MouseEventfLeftDown) heldRelease = MouseEventfLeftUp;
+                if (flags == MouseEventfRightDown) heldRelease = MouseEventfRightUp;
             }
         }
 
@@ -381,12 +405,12 @@ internal static class DesktopCoordinateInput
         {
             lock (inputGate)
             {
-                if (!leftDown) return true;
+                if (heldRelease == 0) return true;
                 // Release only our own press, at the current cursor without sending further movement.
                 for (int attempt = 0; attempt < 3; attempt++)
                 {
-                    if (!TrySendMouseInput(0, 0, 0, MouseEventfLeftUp)) continue;
-                    leftDown = false;
+                    if (!TrySendMouseInput(0, 0, 0, heldRelease)) continue;
+                    heldRelease = 0;
                     return true;
                 }
                 return false;
@@ -395,9 +419,11 @@ internal static class DesktopCoordinateInput
     }
 
     internal static AutomationElement HitTestEligible(DesktopTarget target, DesktopTarget.Geometry geometry,
-        int x, int y, Func<string, bool> sensitive)
+        int x, int y, Func<string, bool> sensitive, bool requireForeground = true)
     {
-        target.RequireForeground(geometry);
+        if (requireForeground) target.RequireForeground(geometry);
+        else if (target.Require() != geometry)
+            throw new RejectedRequest("Target window changed before pointer input.", FailureKind.DesktopFocusChanged);
         VerifyPointUnoccluded(target, geometry, x, y);
         var surface = AutomationElement.FromHandle(target.ActiveSurfaceHandle);
         var element = AutomationElement.FromPoint(new System.Windows.Point(x, y));
@@ -642,6 +668,7 @@ internal static class DesktopCoordinateInput
 
     [DllImport("user32.dll")] private static extern uint SendInput(uint nInputs, [In] INPUT[] pInputs, int cbSize);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(WinPoint point);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out WinPoint point);

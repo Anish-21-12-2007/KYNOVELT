@@ -506,7 +506,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     capabilities: capabilities,
                     automaticTargets: automaticTargets,
                     followForeground: automaticTargets ? windowNavigation!.TryFollowForeground : null,
-                    monitorNavigation: allowVisionTurn && allowRoutineFullAccess && automaticTargets ? windowNavigation : null);
+                    monitorNavigation: allowVisionTurn && allowRoutineFullAccess && automaticTargets ? windowNavigation : null,
+                    allowScreenshotSave: DesktopMonitorCapture.RequestsSave(instruction));
                 registries.Add(coordinateTools);
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (automaticTargets && allowRoutineFullAccess && capabilities.CanMutate)

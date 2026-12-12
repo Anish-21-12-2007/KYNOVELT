@@ -152,8 +152,9 @@ public sealed class ApprovedAgentImage
     private readonly TimeProvider clock;
     private int consumed;
     private int transportStarted;
+    private readonly bool nonBlankMonitor;
     internal ApprovedAgentImage(AgentPng png, Guid observationId, Guid taskId, ImageRoute route, string requestDigest,
-        DateTimeOffset expires, TimeProvider clock, bool allowContinuationTurn = false)
+        DateTimeOffset expires, TimeProvider clock, bool allowContinuationTurn = false, bool nonBlankMonitor = false)
     {
         this.png = png;
         ObservationId = observationId;
@@ -163,6 +164,7 @@ public sealed class ApprovedAgentImage
         this.expires = expires;
         this.clock = clock;
         AllowContinuationTurn = allowContinuationTurn;
+        this.nonBlankMonitor = nonBlankMonitor;
     }
 
     public Guid ObservationId { get; }
@@ -187,6 +189,9 @@ public sealed class ApprovedAgentImage
         if (Volatile.Read(ref consumed) != 1 || clock.GetUtcNow() >= expires ||
             Interlocked.CompareExchange(ref transportStarted, 1, 0) != 0)
             throw new ProviderFailure("The image approval expired or the transfer already started.", FailureKind.ScopeOrPermission);
+        if (nonBlankMonitor)
+            System.Diagnostics.Trace.TraceInformation(
+                $"desktop.capture_screen {png.Width}x{png.Height} byteLength={png.ByteCount} nonBlankPixelCheck=true attachedToModelRequest=true");
     }
 
     public static string Digest(AgentRequest request) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request)));

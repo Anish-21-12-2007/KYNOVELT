@@ -637,6 +637,8 @@ public partial class WorkspaceTests
             await using (var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => fallback, storeFixture.Open(), chatGptPlan: plan))
             {
                 await vm.RefreshChatGptModelsAsync();
+                Assert.Null(vm.ChatGptSelectedModel);
+                vm.ChatGptSelectedModel = Assert.Single(vm.ChatGptModels);
                 await vm.TestChatGptAsync();
                 vm.EnableChatGptTools = true;
                 vm.UseChatGpt();

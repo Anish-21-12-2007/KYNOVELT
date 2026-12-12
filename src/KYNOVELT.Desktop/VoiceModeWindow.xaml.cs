@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Interop;
 
 namespace KYNOVELT.Desktop;
 
@@ -10,6 +11,7 @@ public partial class VoiceModeWindow : Window
     public VoiceModeWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) => DesktopMonitorCapture.ExcludeCompanionFromCapture(new WindowInteropHelper(this).Handle);
         Loaded += async (_, _) =>
         {
             if (DataContext is not WorkspaceViewModel vm) return;

@@ -1,4 +1,9 @@
+using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Windows.Automation;
+using System.Windows.Interop;
 using System.Text.Json;
 using System.Windows.Threading;
 using KYNOVELT.Core;
@@ -152,6 +157,150 @@ public partial class WorkspaceTests
     }, timeoutSeconds: 55);
 
     [Fact]
+    public void DesktopMonitorVisionTests_SavesExactPngWithoutOverwritingAnExistingCapture()
+    {
+        using var fixture = new TerminalFixtureScope();
+        var png = VisionImageEncoder.EncodeMaskedMonitor(new(2, 1, 96, [0, 0, 0, 0, 255, 255, 255, 0]), default);
+        var first = DesktopMonitorCapture.SaveScreenshot(png, fixture.WorkspaceRoot, default);
+        var second = DesktopMonitorCapture.SaveScreenshot(png, fixture.WorkspaceRoot, default);
+        Assert.NotEqual(first, second);
+        Assert.Equal("KYNOVELT Screenshots", Path.GetDirectoryName(first));
+        Assert.Equal(png.CopyBytes(), File.ReadAllBytes(Path.Combine(fixture.WorkspaceRoot, first)));
+        Assert.Equal(png.CopyBytes(), File.ReadAllBytes(Path.Combine(fixture.WorkspaceRoot, second)));
+    }
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int OverlayStyle(nint hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetOverlayStyle(nint hwnd, int index, int style);
+    [DllImport("user32.dll", EntryPoint = "SetWindowPos")]
+    private static extern bool TopmostFixture(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+
+    [Fact]
+    public Task DesktopObjectiveVisionTests_FullCapturesThroughOverlayClicksUnenrolledPickerAndClosesWithoutReview() => OnDesktop(async () =>
+    {
+        using var fixture = new TerminalFixtureScope();
+        var chrome = InstallObjectiveFixture(fixture, "chrome-fixture", "Google Chrome fixture", "desktop-chrome");
+        using var app = Process.Start(new ProcessStartInfo(chrome.ExecutablePath) { UseShellExecute = false })!;
+        var overlay = new System.Windows.Window
+        {
+            WindowStyle = System.Windows.WindowStyle.None, AllowsTransparency = true, ShowActivated = false,
+            Background = System.Windows.Media.Brushes.Transparent, IsHitTestVisible = false, Topmost = true,
+            ShowInTaskbar = false, Left = System.Windows.SystemParameters.VirtualScreenLeft,
+            Top = System.Windows.SystemParameters.VirtualScreenTop, Width = System.Windows.SystemParameters.VirtualScreenWidth,
+            Height = System.Windows.SystemParameters.VirtualScreenHeight
+        };
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (app.MainWindowHandle == 0)
+            {
+                await Task.Delay(80, deadline.Token);
+                app.Refresh();
+            }
+            var hwnd = app.MainWindowHandle;
+            Assert.True(TopmostFixture(hwnd, -1, 0, 0, 0, 0, 0x13));
+            var handle = new WindowInteropHelper(overlay).EnsureHandle();
+            SetOverlayStyle(handle, -20, OverlayStyle(handle, -20) | 0x08000020);
+            overlay.Show();
+            await Task.Delay(450, deadline.Token);
+            Assert.True(DesktopMonitorCapture.IsPassiveOverlay(OverlayStyle(handle, -20), false, 255, 0));
+            var button = AutomationElement.FromHandle(hwnd).FindFirst(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.NameProperty, "Perplexity profile"));
+            var rect = button.Current.BoundingRectangle;
+            Assert.False(rect.IsEmpty);
+            int turn = 0;
+            Exception? error = null;
+            using var store = new LocalStoreTests.Fixture();
+            Seed(store, FixtureAccount());
+            var plan = new ChatGptPlanClient(new ChatGptTransport(Respond));
+            await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: store.Open(),
+                chatGptPlan: plan, automaticAppDiscovery: _ => new ApplicationCatalog([chrome]));
+            await vm.RefreshChatGptModelsAsync();
+            Assert.Equal("gpt-6-luna", vm.ChatGptSelectedModel?.Slug);
+            vm.EnableChatGptTools = true;
+            vm.UseChatGpt();
+            vm.ComputerUseEnabled = true;
+            Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
+            vm.Input = "Click the Perplexity profile in the active Chrome fixture and close that window.";
+            var approvals = await RunObjectiveFixture(vm);
+            Assert.True(error == null, error + "\n" + WindowRunSummary(vm));
+            Assert.Empty(approvals);
+            foreach (string tool in new[] { "desktop.capture_screen", "vision.authorize_image", "desktop.click", "desktop.close_window" })
+                Assert.True(vm.Inspected!.Steps.Any(s => s.Name == tool && s.IsVerified), WindowRunSummary(vm));
+            Assert.False(IsFixtureWindow(hwnd));
+
+            async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
+            {
+                if (request.Method == HttpMethod.Get) return ModelResponse();
+                try
+                {
+                    using var body = JsonDocument.Parse(await request.Content!.ReadAsByteArrayAsync(token));
+                    Assert.Equal("gpt-6-luna", body.RootElement.GetProperty("model").GetString());
+                    var items = body.RootElement.GetProperty("input").EnumerateArray().ToArray();
+                    switch (++turn)
+                    {
+                        case 1: return Call("desktop_capture_screen", new { });
+                        case 2:
+                            using (var result = JsonDocument.Parse(items[^2].GetProperty("output").GetString()!))
+                            using (var data = JsonDocument.Parse(result.RootElement.GetProperty("data").GetString()!))
+                            {
+                                var image = items[^1].GetProperty("content")[1];
+                                Assert.Equal("input_image", image.GetProperty("type").GetString());
+                                string url = image.GetProperty("image_url").GetString()!;
+                                const string prefix = "data:image/png;base64,";
+                                if (!url.StartsWith(prefix, StringComparison.Ordinal)) Assert.Fail("Expected a PNG data URI.");
+                                var png = new AgentPng(Convert.FromBase64String(url[prefix.Length..]));
+                                Assert.True(png.ByteCount > 1024);
+                                Assert.Equal(data.RootElement.GetProperty("imageWidth").GetInt32(), png.Width);
+                                Assert.Equal(data.RootElement.GetProperty("imageHeight").GetInt32(), png.Height);
+                                return Click(data.RootElement, png);
+                            }
+                        case 3:
+                            app.Refresh();
+                            Assert.Equal("Perplexity browser fixture", app.MainWindowTitle);
+                            return Call("desktop_close_window", new { nameOrHandle = hwnd.ToString() });
+                        default: return ChatGptEvent(Greeting);
+                    }
+                }
+                catch (Exception ex) { error = ex; throw; }
+            }
+
+            HttpResponseMessage Call(string name, object args) => ChatGptEvent(JsonSerializer.Serialize(new
+            {
+                type = "response.completed",
+                response = new { status = "completed", output = new[] {
+                    new { type = "function_call", status = "completed", @namespace = "kynovelt", name,
+                        call_id = $"fixture-{turn}", arguments = JsonSerializer.Serialize(args) }
+                } }
+            }));
+
+            HttpResponseMessage Click(JsonElement data, AgentPng png)
+            {
+                var monitor = data.GetProperty("monitor");
+                int left = monitor.GetProperty("left").GetInt32(), top = monitor.GetProperty("top").GetInt32();
+                int imageWidth = data.GetProperty("imageWidth").GetInt32(), imageHeight = data.GetProperty("imageHeight").GetInt32();
+                int imageX = (int)((rect.Left + rect.Width / 2 - left) * imageWidth / (monitor.GetProperty("right").GetInt32() - left));
+                int imageY = (int)((rect.Top + rect.Height / 2 - top) * imageHeight / (monitor.GetProperty("bottom").GetInt32() - top));
+                // The card itself must contain visible detail, not just have valid PNG dimensions.
+                var preview = new System.Windows.Media.Imaging.FormatConvertedBitmap(VisionImageEncoder.DecodePreview(png),
+                    System.Windows.Media.PixelFormats.Bgr32, null, 0);
+                byte[] center = new byte[24 * 12 * 4];
+                preview.CopyPixels(new System.Windows.Int32Rect(imageX - 12, imageY - 6, 24, 12), center, 96, 0);
+                Assert.True(GraphicalWindows.HasColorVariation(center), "The profile label was blank or masked.");
+                Assert.Equal(app.Id, button.Current.ProcessId);
+                return Call("desktop_click", new { obs = data.GetProperty("obs").GetGuid(), imageX, imageY, imageWidth, imageHeight });
+            }
+        }
+        finally
+        {
+            overlay.Close();
+            if (!app.HasExited) app.Kill();
+            await app.WaitForExitAsync();
+        }
+    }, timeoutSeconds: 55);
+
+    [Fact]
     public Task DesktopObjectiveVisionTests_CloseAppUsesOneReviewedActionAndVerifiesTheWindowIsGone() => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
@@ -224,6 +373,7 @@ public partial class WorkspaceTests
     {
         var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, automaticAppDiscovery: _ => catalog);
         FillProfile(vm, ProviderKind.OpenAI, "Offline desktop objective fixture");
+        vm.Form.Model = "gpt-6-luna";
         vm.Form.Tools = true;
         vm.Form.Vision = vision;
         Assert.True(vm.Configure(Guid.NewGuid().ToString("N")), vm.Feedback);

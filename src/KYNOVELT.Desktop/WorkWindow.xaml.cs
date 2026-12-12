@@ -25,7 +25,11 @@ public partial class WorkWindow : Window
         Width = Math.Min(Width, area.Width);
         Left = area.Left + (area.Width - Width) / 2;
         Top = area.Top + 14;
-        SourceInitialized += (_, _) => ClampToActiveMonitor();
+        SourceInitialized += (_, _) =>
+        {
+            DesktopMonitorCapture.ExcludeCompanionFromCapture(new WindowInteropHelper(this).Handle);
+            ClampToActiveMonitor();
+        };
         SizeChanged += (_, _) => ClampToActiveMonitor();
     }
 

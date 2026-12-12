@@ -133,7 +133,11 @@ public sealed class ChatGptPlanClient : IDisposable
         var requestBody = JsonSerializer.SerializeToUtf8Bytes(payload, Wire);
         int imageBytes = image == null ? 0 : JsonEncodedText.Encode(image).EncodedUtf8Bytes.Length;
         if (requestBody.Length - imageBytes > turn.MaxContextBytes) throw new AgentLimitException("Serialized ChatGPT request exceeded the context limit.");
-        using (var json = JsonDocument.Parse(requestBody)) Protect(json.RootElement, tokens);
+        using (var json = JsonDocument.Parse(requestBody))
+        {
+            Protect(json.RootElement, tokens);
+            HttpProvider.VerifyImageAttachment(json.RootElement, ApiProtocol.Responses, image);
+        }
         request.Content = new ByteArrayContent(requestBody);
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));

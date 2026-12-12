@@ -124,11 +124,13 @@ public sealed class ChatGptVisionTests
         Assert.Single(capturedBodies);
     }
 
-    [Fact]
-    public async Task PlanClientSupportsExplicitImageRouteAndContinuationImageTurn()
+    [Theory]
+    [InlineData("gpt-5.3-codex", "screen.observe")]
+    [InlineData("gpt-6-luna", "desktop.capture_screen")]
+    public async Task PlanClientSupportsExplicitImageRouteAndContinuationImageTurn(string slug, string tool)
     {
         var tokens = MakeTokens();
-        var model = new ChatGptModel("gpt-5.3-codex", "GPT-5.3 Codex", InputModalities: ["text", "image"]);
+        var model = new ChatGptModel(slug, slug, InputModalities: ["text", "image"]);
         var customCredentialId = Guid.NewGuid();
         var explicitRoute = ChatGptPlanClient.CreateImageRoute(model.Slug, customCredentialId);
         var capturedBodies = new List<string>();
@@ -142,10 +144,10 @@ public sealed class ChatGptVisionTests
 
         var priorReply = new AgentReply(
             "",
-            [new ToolRequest("call-1", "screen.observe", "{}")],
+            [new ToolRequest("call-1", tool, "{}")],
             JsonSerializer.SerializeToElement(new[]
             {
-                new { type = "function_call", call_id = "call-1", name = "screen_observe", arguments = "{}" }
+                new { type = "function_call", call_id = "call-1", name = tool.Replace('.', '_'), arguments = "{}" }
             }));
         var priorFeedback = new ToolFeedback("Verified", "None", "Observed", true, null, """{"obs":"obs-1"}""");
         var draft = MakeDraft([new AgentExchange(priorReply, [priorFeedback])]);
@@ -164,6 +166,7 @@ public sealed class ChatGptVisionTests
         Assert.Single(capturedBodies);
 
         using var json = JsonDocument.Parse(capturedBodies[0]);
+        Assert.Equal(slug, json.RootElement.GetProperty("model").GetString());
         var inputItems = json.RootElement.GetProperty("input").EnumerateArray().ToArray();
         Assert.Equal(4, inputItems.Length);
         var lastItem = inputItems[^1];

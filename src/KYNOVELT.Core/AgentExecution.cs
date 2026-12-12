@@ -469,7 +469,8 @@ public sealed partial class ExecutionTask
 
     private static bool IsDesktopInput(string name) => name is "pointer.act" or "keyboard.act" or "window.invoke" or
         "window.click" or "window.enter_text" or "window.set_state" or "desktop.click" or "desktop.double_click" or
-        "desktop.move" or "desktop.scroll" or "desktop.switch_window" or "desktop.close_window" or "desktop.close_app";
+        "desktop.move" or "desktop.scroll" or "desktop.drag" or "desktop.right_click" or
+        "desktop.switch_window" or "desktop.close_window" or "desktop.close_app";
 
     private static bool CompactSupersededObservations(List<AgentExchange> exchanges, Func<bool> withinBudget)
     {

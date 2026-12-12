@@ -26,6 +26,34 @@ public sealed partial class DesktopMonitorVisionTests
         Assert.Throws<RejectedRequest>(() => frame.ImageToScreen(1280, 0));
     }
 
+    [Theory]
+    [InlineData(0x08080020, false, 255, 0, true)]
+    [InlineData(0x00080000, true, 0, 2, true)]
+    [InlineData(0x08000000, false, 255, 0, false)]
+    [InlineData(0x00080000, true, 255, 2, false)]
+    public void PassiveOverlaysDoNotOccludeButVisibleContentStillDoes(int style, bool attributes, byte alpha, uint flags, bool passive) =>
+        Assert.Equal(passive, DesktopMonitorCapture.IsPassiveOverlay(style, attributes, alpha, flags));
+
+    [Theory]
+    [InlineData("Take a screenshot", true)]
+    [InlineData("Open Chrome and save a screenshot.", true)]
+    [InlineData("Please take a screenshot but don't save it", false)]
+    [InlineData("Look at the screen", false)]
+    [InlineData("Explain how to take a screenshot", false)]
+    public void ScreenshotSavingRequiresDirectInstruction(string request, bool allowed) =>
+        Assert.Equal(allowed, DesktopMonitorCapture.RequestsSave(request));
+
+    [Fact]
+    public void SpanningBrowserPreservesMasksOnlyInsideTheObservedMonitor()
+    {
+        var monitor = new DesktopDisplayGeometry.MonitorGeometry(1, new(-1920, 0, 0, 1080), new(-1920, 0, 1920, 1080), 144);
+        var geometry = DesktopMonitorCapture.Describe(monitor) with { ClientX = -300, ClientY = -8, Width = 1200 };
+        var clipped = DesktopTarget.ClipMonitorRegions(geometry, [(285, 3, 400, 60), (320, 100, 380, 120)], monitor.Bounds);
+        Assert.Equal(300, clipped.Geometry.Width);
+        Assert.Equal(0, clipped.Geometry.ClientY);
+        Assert.Equal((285, 0, 300, 52), Assert.Single(clipped.Masks));
+    }
+
     [Fact]
     public void ProtectedForegroundLayerMasksTheUnderlyingApplicationPixels()
     {

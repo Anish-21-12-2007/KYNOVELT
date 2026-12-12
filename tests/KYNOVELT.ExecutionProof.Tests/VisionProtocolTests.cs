@@ -53,6 +53,36 @@ public sealed class VisionProtocolTests
     }
 
     [Theory]
+    [InlineData(ApiProtocol.ChatCompletions)]
+    [InlineData(ApiProtocol.Responses)]
+    public async Task LunaReceivesMonitorPngImmediatelyAfterCaptureToolResult(ApiProtocol protocol)
+    {
+        var config = Config(protocol, true) with { Model = "gpt-6-luna" };
+        using var credential = new SessionCredential(config, "offline-only-key");
+        using var handler = new Transport(protocol);
+        using var connection = new ProviderConnection(config, credential, handler);
+        var native = protocol == ApiProtocol.Responses
+            ? """[{"type":"function_call","call_id":"cap","name":"desktop_capture_screen","arguments":"{}"}]"""
+            : """{"role":"assistant","tool_calls":[{"id":"cap","type":"function","function":{"name":"desktop_capture_screen","arguments":"{}"}}]}""";
+        using var json = JsonDocument.Parse(native);
+        var reply = new AgentReply("", [new ToolRequest("cap", "desktop.capture_screen", "{}")], json.RootElement);
+        var result = new ToolFeedback("Verified", "None", "Captured", true, null, """{"imagePendingReview":true}""");
+        var draft = Draft() with { Exchanges = [new AgentExchange(reply, [result])] };
+        var approved = new ApprovedAgentImage(Png(), Guid.NewGuid(), draft.TaskId, config.ImageRoute,
+            ApprovedAgentImage.Digest(draft), DateTimeOffset.UtcNow.AddMinutes(1), TimeProvider.System, allowContinuationTurn: true);
+        await connection.ContinueAsync(draft with { Image = approved }, default);
+        using var body = JsonDocument.Parse(Assert.Single(handler.Bodies));
+        Assert.Equal("gpt-6-luna", body.RootElement.GetProperty("model").GetString());
+        var items = body.RootElement.GetProperty(protocol == ApiProtocol.Responses ? "input" : "messages").EnumerateArray().ToArray();
+        Assert.Contains("imagePendingReview", items[^2].GetRawText());
+        var block = items[^1].GetProperty("content")[1];
+        Assert.Equal(protocol == ApiProtocol.Responses ? "input_image" : "image_url", block.GetProperty("type").GetString());
+        var url = block.GetProperty("image_url");
+        Assert.Equal("data:image/png;base64," + Pixel, (protocol == ApiProtocol.Responses ? url : url.GetProperty("url")).GetString());
+        Assert.True(approved.TransportStarted);
+    }
+
+    [Theory]
     [InlineData("provider")]
     [InlineData("destination")]
     [InlineData("credential")]

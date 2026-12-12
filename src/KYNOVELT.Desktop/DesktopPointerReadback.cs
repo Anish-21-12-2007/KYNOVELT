@@ -13,10 +13,10 @@ internal static class DesktopPointerReadback
     }
 
     internal static Measurement? Read(DesktopTarget target, DesktopTarget.Geometry geometry, int x, int y,
-        string operation, bool horizontal, Func<string, bool> sensitive, CancellationToken token)
+        string operation, bool horizontal, Func<string, bool> sensitive, CancellationToken token, bool requireForeground = true)
     {
         token.ThrowIfCancellationRequested();
-        var element = DesktopCoordinateInput.HitTestEligible(target, geometry, x, y, sensitive);
+        var element = DesktopCoordinateInput.HitTestEligible(target, geometry, x, y, sensitive, requireForeground);
         var root = AutomationElement.FromHandle(target.ActiveSurfaceHandle);
         for (int depth = 0; element != null && depth < 32; depth++, element = TreeWalker.RawViewWalker.GetParent(element))
         {

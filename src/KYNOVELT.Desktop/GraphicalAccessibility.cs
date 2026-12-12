@@ -230,7 +230,7 @@ internal sealed partial class GraphicalWindows
     public UiPixels Capture(UiWindow window, CancellationToken token) =>
         CaptureClient(() => CaptureGeometry(window), token);
 
-    internal static UiPixels CaptureClient(Func<UiCaptureGeometry> geometry, CancellationToken token)
+    internal static UiPixels CaptureClient(Func<UiCaptureGeometry> geometry, CancellationToken token, bool composited = false)
     {
         using var dpiScope = new ThreadDpiScope();
         token.ThrowIfCancellationRequested();
@@ -250,12 +250,12 @@ internal sealed partial class GraphicalWindows
                 throw new RejectedRequest("Windows could not allocate the bounded bitmap.");
             token.ThrowIfCancellationRequested();
             if (actual != geometry()) throw new RejectedRequest("The authorized window changed before capture.");
-            bool rendered = PrintWindow(hwnd, dc, 1);
+            bool rendered = composited ? CopyCompositedClient(dc, actual) : PrintWindow(hwnd, dc, 3);
             byte[] buffer = new byte[checked(width * height * 4)];
             if (rendered) Marshal.Copy(bits, buffer, 0, buffer.Length);
-            if (!rendered || !HasColorVariation(buffer))
+            if (!composited && (!rendered || !HasColorVariation(buffer)))
             {
-                if (!PrintWindow(hwnd, dc, 3))
+                if (!PrintWindow(hwnd, dc, 1))
                 {
                     if (!rendered) throw new RejectedRequest("Windows did not render the authorized client area.");
                 }
@@ -264,6 +264,7 @@ internal sealed partial class GraphicalWindows
                     Marshal.Copy(bits, buffer, 0, buffer.Length);
                 }
             }
+            if (!rendered && composited) throw new RejectedRequest("Windows could not read the composited client pixels.");
             token.ThrowIfCancellationRequested();
             var verified = geometry();
             if (actual != verified)
@@ -277,6 +278,20 @@ internal sealed partial class GraphicalWindows
             if (bitmap != 0) DeleteObject(bitmap);
             DeleteDC(dc);
         }
+    }
+
+    private static bool CopyCompositedClient(nint destination, UiCaptureGeometry area)
+    {
+        const uint sourceCopy = 0x00CC0020;
+        const uint captureLayeredWindows = 0x40000000;
+        nint screen = GetDC(0);
+        if (screen == 0) return false;
+        try
+        {
+            return BitBlt(destination, 0, 0, area.Width, area.Height, screen, area.ClientX, area.ClientY,
+                sourceCopy | captureLayeredWindows);
+        }
+        finally { ReleaseDC(0, screen); }
     }
 
     public UiCaptureGeometry CaptureGeometry(UiWindow window) => DescribeClient(RequireWindow(window));
@@ -299,7 +314,7 @@ internal sealed partial class GraphicalWindows
             monitor.ToInt64(), monitorInfo.Monitor.Left, monitorInfo.Monitor.Top, monitorInfo.Monitor.Right, monitorInfo.Monitor.Bottom);
     }
 
-    private static bool HasColorVariation(byte[] pixels)
+    internal static bool HasColorVariation(byte[] pixels)
     {
         for (int i = 4; i < pixels.Length; i += 4)
             if (pixels[i] != pixels[0] || pixels[i + 1] != pixels[1] || pixels[i + 2] != pixels[2]) return true;
@@ -326,4 +341,8 @@ internal sealed partial class GraphicalWindows
     [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(nint destination, int x, int y, int width, int height,
+        nint source, int sourceX, int sourceY, uint operation);
+    [DllImport("user32.dll")] private static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);
 }

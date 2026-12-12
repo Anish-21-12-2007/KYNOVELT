@@ -31,7 +31,7 @@ public sealed class ChatGptWorkspaceTests
 public partial class WorkspaceTests
 {
     private const string ModelList = """
-        {"models":[{"slug":"fixture-model","display_name":"Offline model fixture","visibility":"list"},
+        {"models":[{"slug":"gpt-6-luna","display_name":"Offline model fixture","visibility":"list"},
                    {"slug":"hidden-model","display_name":"Hidden","visibility":"hide"}]}
         """;
     private const string Greeting = """
@@ -192,7 +192,8 @@ public partial class WorkspaceTests
             Assert.False(vm.Configured);
             Assert.Equal("Ask Me", vm.ModeLabel);
             await vm.RefreshChatGptModelsAsync();
-            Assert.Equal("fixture-model", Assert.Single(vm.ChatGptModels).Slug);
+            Assert.Equal("gpt-6-luna", Assert.Single(vm.ChatGptModels).Slug);
+            Assert.Equal("gpt-6-luna", vm.ChatGptSelectedModel?.Slug);
             Assert.Equal("Model available", vm.ChatGptState);
             Assert.False(vm.UsingChatGpt);
             await vm.TestChatGptAsync();
@@ -905,7 +906,7 @@ public partial class WorkspaceTests
             seedStore.SaveChatGpt(new(Guid.NewGuid(), [FixtureAccount()]));
         const string twoModels = """
             {"models":[
-              {"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"list"},
+              {"slug":"gpt-6-luna","display_name":"GPT-6 Luna","visibility":"list"},
               {"slug":"gpt-5.4-mini","display_name":"GPT-5.4 Mini","visibility":"list"}
             ]}
             """;

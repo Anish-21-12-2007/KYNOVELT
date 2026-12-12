@@ -295,14 +295,16 @@ internal sealed partial class WorkspaceViewModel
             token.ThrowIfCancellationRequested();
             ResetPlanModel();
             foreach (var model in models) ChatGptModels.Add(model);
-            chatGptModel = ChatGptModels.FirstOrDefault();
+            chatGptModel = ChatGptModels.FirstOrDefault(model => model.Slug == "gpt-6-luna");
             SyncReasoningEffortFromModel(chatGptModel?.SupportedEfforts, chatGptModel?.DefaultEffort);
             chatGptOAuth.Diagnostics.Picker(ChatGptModels.Count, chatGptModel != null);
             selected.VerifiedModel = null;
             if (ChatGptModels.Count > 0)
             {
                 selected.Status = ChatGptStatus.ModelAvailable;
-                ChatGptNotice = $"Loaded {ChatGptModels.Count} eligible ChatGPT model(s). Select or test a model.";
+                ChatGptNotice = chatGptModel == null
+                    ? "GPT-6 Luna is unavailable on this account. No model was selected."
+                    : $"Loaded {ChatGptModels.Count} eligible ChatGPT model(s). Select or test a model.";
             }
             else
             {

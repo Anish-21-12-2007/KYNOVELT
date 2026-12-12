@@ -23,6 +23,7 @@ public partial class ComputerUseBadgeWindow : Window
             const int noActivate = 0x08000000;
             const int toolWindow = 0x80;
             SetWindowLongW(handle, exStyle, GetWindowLongW(handle, exStyle) | noActivate | toolWindow);
+            DesktopMonitorCapture.ExcludeCompanionFromCapture(handle);
         };
     }
 

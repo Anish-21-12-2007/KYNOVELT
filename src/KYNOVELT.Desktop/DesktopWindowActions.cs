@@ -101,18 +101,27 @@ internal sealed partial class DesktopWindowNavigation
     {
         private ActionDetails? accepted;
         private DesktopCandidate[] reviewed = [];
+        private Risk risk = Risk.HighImpact;
         public ToolSchema Schema => schema;
-        public Risk Risk => Risk.HighImpact;
+        public Risk Risk => risk;
         public ActionDetails Validate(string arguments) => Validate(arguments, CancellationToken.None);
 
         public ActionDetails Validate(string arguments, CancellationToken token)
         {
             accepted = null;
+            risk = Risk.HighImpact;
             var active = owner.RequireDesktop();
             if (arguments.Length > 512) throw new RejectedRequest("Window arguments exceed their limit.");
             using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
             string name = ReadWindowName(json.RootElement);
             reviewed = owner.ReadWindowsAsync(ct => owner.ResolveWindows(name, schema == CloseAppSchema, ct), token).GetAwaiter().GetResult();
+            if (schema == CloseWindowSchema && active.AllowsRoutineFullAccess &&
+                owner.ReadWindowsAsync(ct =>
+                {
+                    var target = active.BindTarget(reviewed[0], owner.CatalogEntries, ct);
+                    return target.IsOrdinarySurface(target.Require());
+                }, token).GetAwaiter().GetResult())
+                risk = Risk.Sensitive;
             string target = reviewed[0].Application;
             string preview = $"Close {target} normally. Windows may ask to save unsaved work.\n" +
                 string.Join("\n", reviewed.Select(window => $"{window.Title} · PID {window.Pid} · HWND 0x{window.Handle:X}"));
