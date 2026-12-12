@@ -6,18 +6,13 @@ KYNOVELT is a native Windows 11 workspace for AI chat, local projects, voice, an
 
 ![KYNOVELT home and empty task canvas](docs/assets/home.png)
 
-<details>
-<summary>See the chat timeline, voice settings, and floating controls</summary>
+## Interface & Capabilities
 
-![Chat timeline with a multi-step fixture task](docs/assets/chat-timeline.png)
-
-![Voice and Audio settings with a sample microphone diagnostic](docs/assets/voice-settings.png)
-
-![Floating Computer Use capsule](docs/assets/computer-use-capsule.png)
-
-![Floating KYNOVELT voice core](docs/assets/voice-core.png)
-
-</details>
+| Chat & execution timeline | Voice & Audio settings |
+| --- | --- |
+| ![Chat with an expanded multi-step execution timeline](docs/assets/chat-timeline.png) | ![Voice settings showing Parakeet TDT and the microphone diagnostic](docs/assets/voice-settings.png) |
+| **Floating Computer Use capsule** | **Audio-reactive Voice Core** |
+| ![Floating command capsule with permission and voice controls](docs/assets/computer-use-capsule.png) | ![KYNOVELT Voice Core showing concentric rings and a live caption](docs/assets/voice-core.png) |
 
 The screenshots use isolated WPF fixtures. Account information, microphone recordings, and personal chat history are excluded.
 
