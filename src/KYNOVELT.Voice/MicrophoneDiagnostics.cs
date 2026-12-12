@@ -3,7 +3,10 @@ using KYNOVELT.Core;
 namespace KYNOVELT.Voice;
 
 public sealed record MicrophoneDiagnosticResult(VoiceAudioFormat SourceFormat, double PeakRmsDb,
-    string Engine, string Transcript);
+    string Engine, string Transcript)
+{
+    public bool HasAudibleInput => PeakRmsDb >= 20 * Math.Log10(SpeechPreRoll.MinimumSpeechRms);
+}
 
 public static class MicrophoneDiagnostics
 {
@@ -46,10 +49,18 @@ public static class MicrophoneDiagnostics
             var recognizer = VoiceEngineFactory.CreateSpeechRecognizer(config, manager);
             using var lifetime = recognizer as IDisposable;
             var format = capture.SourceFormat ?? throw new InvalidOperationException("Windows did not report the microphone format.");
-            string transcript = await recognizer.TranscribeAsync(new EncodedAudio("audio/pcm;rate=16000", pcm), cancellation)
-                .ConfigureAwait(false);
+            string transcript = await TranscribeIfAudibleAsync(recognizer, pcm, peak, cancellation).ConfigureAwait(false);
             return new(format, peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity, recognizer.BackendName, transcript);
         }
         finally { Array.Clear(pcm); }
+    }
+
+    internal static Task<string> TranscribeIfAudibleAsync(IEmotionAwareSpeechRecognizer recognizer,
+        ReadOnlyMemory<byte> pcm, float peak, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        return peak >= SpeechPreRoll.MinimumSpeechRms
+            ? recognizer.TranscribeAsync(new EncodedAudio("audio/pcm;rate=16000", pcm), cancellation)
+            : Task.FromResult(string.Empty);
     }
 }

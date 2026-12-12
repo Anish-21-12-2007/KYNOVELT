@@ -8,6 +8,16 @@ public sealed class VoiceSessionCoordinatorTests
 {
     private static readonly TimeSpan FixtureTimeout = TimeSpan.FromSeconds(5);
 
+    [Fact]
+    public async Task MicrophoneDiagnosticSkipsSilentAudioAndPreservesAnAudibleTranscript()
+    {
+        var recognizer = new FakeSpeechRecognizer("Open Microsoft Edge.");
+        Assert.Empty(await MicrophoneDiagnostics.TranscribeIfAudibleAsync(recognizer, new byte[3200], 0, CancellationToken.None));
+        var signal = PcmAudioUtilities.Float32ToPcm16(Enumerable.Repeat(0.06f, 1600).ToArray());
+        Assert.Equal("Open Microsoft Edge.", await MicrophoneDiagnostics.TranscribeIfAudibleAsync(
+            recognizer, signal, 0.06f, CancellationToken.None));
+    }
+
     [Theory]
     [InlineData("22.", false)]
     [InlineData("In.", false)]

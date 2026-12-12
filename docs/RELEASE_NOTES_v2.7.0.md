@@ -11,7 +11,7 @@
 
 - Offline Whisper Small EN and Parakeet TDT recognition, Silero activity detection, and Kokoro speech synthesis.
 - Interrupted model downloads can retry and resume when the server confirms the same artifact. The English voice installer tries Parakeet TDT when Whisper installation fails.
-- The Voice & Audio page shows the active recognizer and microphone diagnostic. The native voice core responds to microphone and playback levels.
+- The Voice & Audio page shows the active recognizer, input level, and microphone diagnostic transcript. Recognition skips near-silent input. The native voice core responds to microphone and playback levels.
 - Optional OpenAI cloud transcription uses an eligible API profile after an explicit session opt-in.
 
 See the [build instructions](../README.md#build-from-source) and [Windows package verification](../scripts/packaging/README.md). The README screenshots use synthetic fixture data.
@@ -20,6 +20,6 @@ The browser-use reference informed checking the newly active browser surface aft
 
 ## Verification
 
-The Debug and Release solution builds reported zero warnings and zero errors. The standard-user Release suite recorded 1,013 passes, zero failures, and four skips. The separately enabled Calculator test passed. The remaining skips require symbolic-link privilege or separately supplied Whisper and Parakeet release fixtures. The idle WPF fixture measured 247.6 MiB working set and 175.3 MiB private bytes at 2.5 seconds. Eleven snapshots found zero WebView2 child processes. The tests cover synthetic audio and real Windows fixtures. They leave physical speech recognition accuracy and live signed-in browser workflows unverified.
+The Debug and Release solution builds reported zero warnings and zero errors. The standard-user Release suite recorded 1,017 passes, zero failures, and one skip for a test requiring symbolic-link privileges. This run included the live Windows Calculator check and the official Whisper and Parakeet English audio fixtures. The idle WPF fixture measured 247.6 MiB working set and 175.3 MiB private bytes at 2.5 seconds. Eleven snapshots found zero WebView2 child processes. Physical speech recognition accuracy and live signed-in browser workflows remain unverified.
 
-The Windows x64 package passed exact inventory and independent archive read-back checks with 691 entries. Its SHA-256 is `F34B884CD26E9CEEB0720325C8C8ABECD4E560AB6EAA77CDE6380376FA59DEC0`.
+The packaged microphone diagnostic reported 48 kHz stereo input and correctly skipped recognition on silence. The Windows x64 package passed exact inventory and independent archive read-back checks with 691 entries. Its SHA-256 is `A5376C76E17522D2CCB699C8B94C13BB4CF51710E8F90B36E59C2541EA4337F7`.

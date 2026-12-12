@@ -1228,7 +1228,8 @@ internal sealed partial class WorkspaceViewModel
             var result = await MicrophoneDiagnostics.RunAsync(BuildVoiceConfig(), voiceModelManager, diagnostic.Token);
             diagnostic.Token.ThrowIfCancellationRequested();
             string peak = double.IsNegativeInfinity(result.PeakRmsDb) ? "silent" : $"{result.PeakRmsDb:F1} dBFS";
-            string transcript = string.IsNullOrWhiteSpace(result.Transcript) ? "No speech recognized" : result.Transcript;
+            string transcript = !result.HasAudibleInput ? "Input was too quiet to transcribe." :
+                string.IsNullOrWhiteSpace(result.Transcript) ? "No speech recognized" : result.Transcript;
             Set(ref microphoneDiagnosticText,
                 $"{result.SourceFormat.SampleRate:N0} Hz input · {result.SourceFormat.Channels} channel(s) · Peak RMS {peak}\n" +
                 $"{result.Engine} · {transcript}", nameof(MicrophoneDiagnosticText));
