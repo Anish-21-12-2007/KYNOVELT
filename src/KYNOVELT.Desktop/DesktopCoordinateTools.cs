@@ -32,7 +32,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
     private static readonly ToolSchema KeyboardActSchema = new(
         "keyboard.act",
         "keyboard_act",
-        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (Ctrl+L and Ctrl+T in Chrome/Edge, Ctrl+Alt+I to open Chat in Visual Studio Code). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
+        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (Ctrl+L and Ctrl+T in Chrome/Edge, Ctrl+W to close a tab in Full Access, Ctrl+Alt+I to open Chat in Visual Studio Code). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
         """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["type","key","shortcut"]},"element":{"type":"string"},"text":{"type":"string"},"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}}},"required":["target","obs","op"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -253,16 +253,14 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
     {
         using var dpi = new ThreadDpiScope();
         var monitor = rec.IsMonitor ? RequireMonitorObservation(rec.ObsId, approved: true).Frame : null;
-        if (monitor != null) DesktopMonitorCapture.EnsureCurrent(monitor.Monitor, monitor.Layers, ct);
         if (rec.Target.Require() != rec.Geometry || rec.Target.Generation != rec.Transform.Generation)
             throw new RejectedRequest("The observed window geometry or generation changed. Capture a fresh image.");
         var fresh = monitor == null
             ? rec.Target.CaptureMasked(ct, rec.RequiresOrdinarySurface ? Sensitive : null)
-            : rec.Target.RecaptureMonitorRegion(monitor.Monitor.Bounds, ct, Sensitive);
+            : DesktopMonitorCapture.RecaptureRegion(monitor.Monitor, rec.VisualGeometry, Sensitive, ct);
         try
         {
-            if (monitor != null) DesktopMonitorCapture.EnsureCurrent(monitor.Monitor, monitor.Layers, ct);
-            if (fresh.Geometry != rec.VisualGeometry ||
+            if (rec.Target.Require() != rec.Geometry || fresh.Geometry != rec.VisualGeometry ||
                 !string.Equals(Convert.ToHexString(SHA256.HashData(fresh.Bgr32)), rec.MaskedPixelHash, StringComparison.Ordinal))
                 throw new RejectedRequest("The visible window content changed after image review.",
                     rec.IsMonitor ? FailureKind.DesktopFocusChanged : FailureKind.Validation);
@@ -288,12 +286,16 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
 
     public string DescribeCheck(string kind, string reference) => kind == "controlState"
         ? operations.Describe(reference) : ResolveTarget(reference).Identity.Application +
-            (kind == "titleContains" ? " · Window title" : " · Open window");
+            (kind switch { "titleContains" => " · Window title", "windowOpened" => " · Opened",
+                "windowClosed" => " · Closed", _ => " · Open window" });
 
     public RequirementState CheckDesktop(string kind, string reference, string? expected, string? observation,
         Guid task, CancellationToken token)
     {
         if (kind == "controlState") return operations.Check(reference, expected!, token);
+        if (kind is "windowOpened" or "windowClosed")
+            return operations.HasWindowEvent(reference, closing: kind == "windowClosed")
+                ? RequirementState.Verified : RequirementState.Unverifiable;
         try
         {
             var target = ResolveTarget(reference);
@@ -912,7 +914,9 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                     new UiEvidence(details.Target, measureEffect ? "Independent scoped UIA value comparison" : "Grounded coordinate pointer input and UIA readback",
                         plan.Target.Identity.Pid, Schema.Name, plan.Op), ModelData: postData)
                 {
-                    PointerEffect = effect
+                    PointerEffect = effect,
+                    RefreshMonitor = plan.Monitor && plan.Op is ("click" or "doubleClick") &&
+                        plan.Target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)
                 };
             }
             catch (RejectedRequest changed) when (changed.Failure == FailureKind.DesktopFocusChanged)
@@ -1131,8 +1135,9 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                     !TryResolveAppLocalShortcut(mods, keyName, out modifierVks, out keyVk, out keyExtended))
                     throw new RejectedRequest("Unsupported or blocked keyboard shortcut.");
                 if (DesktopCoordinateInput.IsSupportedBrowser(target) &&
-                    (modifierVks.Length != 1 || modifierVks[0] != 0x11 || keyVk is not ('L' or 'T')))
-                    throw new RejectedRequest("Browser shortcuts are limited to Ctrl+L and Ctrl+T.");
+                    (modifierVks.Length != 1 || modifierVks[0] != 0x11 ||
+                     (keyVk is not ('L' or 'T') && !(keyVk == 'W' && owner.operations.AllowsRoutineFullAccess))))
+                    throw new RejectedRequest("Browser shortcuts support Ctrl+L and Ctrl+T, plus Ctrl+W in Full Access.");
                 if (modifierVks.Contains((ushort)0x10) && keyVk == 'S' &&
                     (owner.workspace?.Writable != true || !string.Equals(target.Identity.Application, "Notepad", StringComparison.OrdinalIgnoreCase) || !target.Identity.BuiltIn))
                     throw new RejectedRequest("Save As requires enrolled Notepad and a writable workspace.", FailureKind.ScopeOrPermission);

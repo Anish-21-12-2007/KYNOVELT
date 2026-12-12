@@ -8,6 +8,9 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using KYNOVELT.Core;
+using KYNOVELT.Providers;
+using KYNOVELT.Tools;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -280,6 +283,74 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         finally { aura.Close(); }
     });
 
+    private sealed class CaptureProvider : IDesktopConnection, IAgentProvider
+    {
+        public int Calls { get; private set; }
+        public ApprovedAgentImage? Image { get; private set; }
+        public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken token)
+        {
+            Image = request.Image;
+            return Task.FromResult(++Calls == 1
+                ? new AgentReply("", [new ToolRequest("fixture", "desktop.capture_screen", "{}")])
+                : new AgentReply("Observed the offline desktop fixture.", []));
+        }
+        public Task<ProviderReply> RequestAsync(string text, CancellationToken token) => throw new NotSupportedException();
+        public Task CheckAsync(CancellationToken token) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public Task DesktopMonitorVisionTests_MaximizedWorkspaceYieldsBeforeFullMonitorCapture() => host.RunAsync(async () =>
+    {
+        var provider = new CaptureProvider();
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider,
+            automaticAppDiscovery: _ => new ApplicationCatalog([]));
+        vm.NewProfile();
+        vm.Form.Kind = ProviderKind.OpenAI;
+        vm.Form.DisplayName = "Offline desktop fixture";
+        vm.Form.Model = "gpt-6-luna";
+        vm.Form.Tools = vm.Form.Vision = true;
+        Assert.True(vm.Configure(Guid.NewGuid().ToString("N")), vm.Feedback);
+        vm.ComputerUseEnabled = true;
+        Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
+        // The test process cannot be enrolled. Its colored surface must still appear in a monitor image.
+        var backdrop = new Window { WindowStyle = WindowStyle.None, WindowState = WindowState.Maximized,
+            Background = Brushes.MediumPurple, ShowInTaskbar = false, Content = new TextBlock { Text = "Offline capture" } };
+        var main = new MainWindow(vm) { WindowState = WindowState.Maximized, ShowInTaskbar = false };
+        try
+        {
+            backdrop.Show();
+            main.Show();
+            main.Activate();
+            WaitForTransitions(main);
+            Assert.Equal(WindowState.Maximized, main.WindowState);
+            main.StateChanged += (_, _) =>
+            {
+                if (main.WindowState == WindowState.Minimized) backdrop.Activate();
+            };
+            vm.Input = "Take a screenshot and tell me exactly what apps are visible on my screen right now";
+            await vm.SubmitComposerAsync().WaitAsync(TimeSpan.FromSeconds(25));
+            Assert.Equal(WindowState.Minimized, main.WindowState);
+            Assert.True(vm.DesktopCompanionActive);
+            Assert.Equal(2, provider.Calls);
+            Assert.NotNull(provider.Image);
+            Assert.NotNull(vm.DesktopPreview);
+            var bitmap = new FormatConvertedBitmap(vm.DesktopPreview, PixelFormats.Bgr32, null, 0);
+            byte[] pixel = new byte[4];
+            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 2, bitmap.PixelHeight / 2, 1, 1), pixel, 4, 0);
+            Assert.InRange(pixel[0], 205, 235);
+            Assert.InRange(pixel[1], 95, 130);
+            Assert.InRange(pixel[2], 135, 165);
+        }
+        finally
+        {
+            vm.CancelCurrent();
+            main.Close();
+            backdrop.Close();
+            Settle(main);
+        }
+    });
+
     [Fact]
     public void CompanionCapsuleAndBadgeStayAvailableWhenMainWindowIsMinimized() => host.Run(() =>
     {
@@ -457,6 +528,7 @@ public sealed class LayoutDispatcher : IDisposable
     }
 
     public void Run(Action action) => ready.Task.GetAwaiter().GetResult().Invoke(action);
+    public Task RunAsync(Func<Task> action) => ready.Task.GetAwaiter().GetResult().InvokeAsync(action).Task.Unwrap();
     public void Dispose()
     {
         if (ready.Task.IsCompletedSuccessfully) Run(() => Application.Current.Shutdown());

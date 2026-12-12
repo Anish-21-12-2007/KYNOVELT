@@ -24,6 +24,20 @@ internal static partial class AssistantReply
             _ => "desktop action"
         }).Trim();
 
+    internal static string VerifiedWindowSequence(string reply, IReadOnlyList<string> actions)
+    {
+        // Only summarize a verified sequence of launches followed by a matching close.
+        // Preserve unrelated warnings and failures for non-window tasks.
+        if (actions.Count < 2 || !actions[^1].StartsWith("Closed ", StringComparison.Ordinal) ||
+            actions.Take(actions.Count - 1).Any(a => !a.StartsWith("Opened ", StringComparison.Ordinal)))
+            return reply;
+        string[] opened = actions.Take(actions.Count - 1).Select(a => a[7..].TrimEnd('.')).ToArray();
+        string closed = actions[^1][7..].TrimEnd('.');
+        if (!opened.Contains(closed, StringComparer.OrdinalIgnoreCase)) return reply;
+        string list = opened.Length == 1 ? opened[0] : string.Join(", ", opened[..^1]) + " and " + opened[^1];
+        return $"Opened {list}, then closed {closed}.";
+    }
+
     internal static string DisplaySavedReply(string text, bool localSummary)
     {
         if (localSummary && (InternalStatus().IsMatch(text) || ToolIdentifier().IsMatch(text)))

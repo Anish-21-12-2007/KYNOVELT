@@ -635,7 +635,9 @@ internal sealed partial class WorkspaceViewModel
             activeDesktopOperations?.Revoke();
             RevokeDesktopWindows();
         }
-        bool cancelDedicated = dedicatedGraphicalWork && (!keepEnrolled || !activeTaskFromBar || HasGraphicalGrant || CanRevokeCalculator);
+        bool continueDesktop = keepCompanion && !hadLegacyGraphical && activeDesktopOperations is { IsRevoked: false };
+        bool cancelDedicated = dedicatedGraphicalWork && !continueDesktop &&
+            (!keepEnrolled || !activeTaskFromBar || HasGraphicalGrant || CanRevokeCalculator);
         if (cancelDedicated)
         {
             execution?.Stop();

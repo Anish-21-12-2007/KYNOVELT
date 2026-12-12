@@ -180,7 +180,7 @@ public partial class WorkspaceTests
     public Task DesktopObjectiveVisionTests_FullCapturesThroughOverlayClicksUnenrolledPickerAndClosesWithoutReview() => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
-        var chrome = InstallObjectiveFixture(fixture, "chrome-fixture", "Google Chrome fixture", "desktop-chrome");
+        var chrome = InstallObjectiveFixture(fixture, "chrome-fixture", "Profile picker fixture", "desktop-chrome");
         using var app = Process.Start(new ProcessStartInfo(chrome.ExecutablePath) { UseShellExecute = false })!;
         var overlay = new System.Windows.Window
         {
@@ -222,10 +222,11 @@ public partial class WorkspaceTests
             vm.UseChatGpt();
             vm.ComputerUseEnabled = true;
             Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
-            vm.Input = "Click the Perplexity profile in the active Chrome fixture and close that window.";
+            vm.Input = "Click the Perplexity profile in the active Chrome fixture, search codex and close that window.";
             var approvals = await RunObjectiveFixture(vm);
             Assert.True(error == null, error + "\n" + WindowRunSummary(vm));
             Assert.Empty(approvals);
+            Assert.True(vm.Inspected!.Steps.Count(s => s.Name == "keyboard.act" && s.IsVerified) == 3, WindowRunSummary(vm));
             foreach (string tool in new[] { "desktop.capture_screen", "vision.authorize_image", "desktop.click", "desktop.close_window" })
                 Assert.True(vm.Inspected!.Steps.Any(s => s.Name == tool && s.IsVerified), WindowRunSummary(vm));
             Assert.False(IsFixtureWindow(hwnd));
@@ -259,6 +260,27 @@ public partial class WorkspaceTests
                         case 3:
                             app.Refresh();
                             Assert.Equal("Perplexity browser fixture", app.MainWindowTitle);
+                            return Call("desktop_capture_screen", new { });
+                        case 4:
+                        case 5:
+                        case 6:
+                            if (turn == 4) Assert.Equal("input_image", items[^1].GetProperty("content")[1].GetProperty("type").GetString());
+                            using (var feedback = JsonDocument.Parse(items[turn == 4 ? ^2 : ^1].GetProperty("output").GetString()!))
+                            using (var data = JsonDocument.Parse(feedback.RootElement.GetProperty("data").GetString()!))
+                            {
+                                var target = data.RootElement.GetProperty("target").GetString();
+                                var obs = data.RootElement.GetProperty("obs").GetString();
+                                Assert.Equal(hwnd, GetForegroundWindow());
+                                return turn switch
+                                {
+                                    4 => Call("keyboard_act", new { target, obs, op = "shortcut", modifiers = new[] { "Ctrl" }, key = "L" }),
+                                    5 => Call("keyboard_act", new { target, obs, op = "type", text = "codex" }),
+                                    _ => Call("keyboard_act", new { target, obs, op = "key", key = "Enter" })
+                                };
+                            }
+                        case 7:
+                            app.Refresh();
+                            Assert.Equal("codex search results · Perplexity fixture", app.MainWindowTitle);
                             return Call("desktop_close_window", new { nameOrHandle = hwnd.ToString() });
                         default: return ChatGptEvent(Greeting);
                     }
@@ -301,7 +323,7 @@ public partial class WorkspaceTests
     }, timeoutSeconds: 55);
 
     [Fact]
-    public Task DesktopObjectiveVisionTests_CloseAppUsesOneReviewedActionAndVerifiesTheWindowIsGone() => OnDesktop(async () =>
+    public Task DesktopObjectiveVisionTests_FullClosesAppWithoutApprovalAndVerifiesTheWindowIsGone() => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
         var app = InstallObjectiveFixture(fixture, "lenovo-fixture", "Lenovo Vantage fixture", "desktop-code");
@@ -325,7 +347,7 @@ public partial class WorkspaceTests
         var close = Assert.Single(vm.Inspected!.Steps, step => step.Name == "desktop.close_app");
         Assert.True(close.IsVerified, WindowRunSummary(vm));
         Assert.False(IsFixtureWindow(new nint(hwnd)));
-        Assert.Contains(reviews, review => review.Action.Tool == "desktop.close_app" && review.Action.Risk == Risk.HighImpact);
+        Assert.DoesNotContain(reviews, review => review.Action.Tool == "desktop.close_app");
         Assert.Equal(reply, Assert.Single(vm.SelectedThread.Messages, message => message.IsAssistant).DisplayText);
 
         AgentReply CloseApp(AgentRequest request)
@@ -342,6 +364,91 @@ public partial class WorkspaceTests
             Assert.Equal(1, closed.GetProperty("requested").GetInt32());
             return new AgentReply(reply, []);
         }
+    }, timeoutSeconds: 55);
+
+    [Theory]
+    [InlineData("desktop-tab-dialog", true)]
+    [InlineData("desktop-save-dialog", false)]
+    public Task DesktopObjectiveVisionTests_OnlyConfirmsUnambiguousOwnedTabDialog(string scenario, bool shouldClose) => OnDesktop(async () =>
+    {
+        using var fixture = new TerminalFixtureScope();
+        var entry = InstallObjectiveFixture(fixture, "tab-fixture", "Tab dialog fixture", scenario);
+        using var process = Process.Start(new ProcessStartInfo(entry.ExecutablePath) { UseShellExecute = false })!;
+        try
+        {
+            var candidate = await FindWindow(window => window.Pid == process.Id);
+            using var target = DesktopTarget.Enroll(candidate, []);
+            await WaitForSettledGeometry(target);
+            var worker = new GraphicalWorker();
+            var desktop = new DesktopOperations([target], worker, "offline fixture", _ => false, allowRoutineFullAccess: true);
+            Assert.True(process.CloseMainWindow());
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            nint dialog = 0;
+            while (dialog == 0)
+            {
+                await Task.Delay(60, timeout.Token);
+                try { dialog = target.Require().ActivePopupHandle; }
+                catch (RejectedRequest) { }
+            }
+            await Task.Delay(600, timeout.Token);
+            await worker.RunAsync(ct =>
+            {
+                DesktopWindowNavigation.ConfirmTabClose(target, dialog, desktop, ct);
+                return true;
+            }, timeout.Token);
+            if (shouldClose) await process.WaitForExitAsync(timeout.Token);
+            Assert.Equal(shouldClose, process.HasExited);
+            Assert.Equal(!shouldClose, IsFixtureWindow(dialog));
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            await process.WaitForExitAsync();
+        }
+    });
+
+    [Theory]
+    [InlineData("windowOpened")]
+    [InlineData("windowOpen")]
+    public Task DesktopObjectiveVisionTests_VerifiedLaunchSurvivesLaterClose(string firstCheck) => OnDesktop(async () =>
+    {
+        using var fixture = new TerminalFixtureScope();
+        var edge = InstallObjectiveFixture(fixture, "edge-fixture", "Microsoft Edge", "");
+        var code = InstallObjectiveFixture(fixture, "code-fixture", "Visual Studio Code", "desktop-code");
+        string edgeId = "", codeId = "";
+        int turn = 0;
+        Exception? error = null;
+        var provider = new AgentFixture((request, _) => FixtureReply(() =>
+        {
+            switch (++turn)
+            {
+                case 1: return ActionReply("application.launch", new { appId = edge.Id }, turn);
+                case 2:
+                    edgeId = LastData(request).GetProperty("target").GetString()!;
+                    return ActionReply("application.launch", new { appId = code.Id }, turn);
+                case 3:
+                    codeId = LastData(request).GetProperty("target").GetString()!;
+                    return ActionReply("desktop.close_app", new { nameOrHandle = edgeId }, turn);
+                case 4:
+                    Assert.Equal(1, LastData(request).GetProperty("closed").GetInt32());
+                    return ActionReply("desktop.verify", new { checks = new[] {
+                        new { kind = firstCheck, reference = edgeId },
+                        new { kind = "windowOpen", reference = codeId },
+                        new { kind = "windowClosed", reference = edgeId }
+                    } }, turn);
+                default:
+                    Assert.All(LastData(request).EnumerateArray(), row => Assert.Equal("Verified", row.GetProperty("outcome").GetString()));
+                    return new AgentReply("Because Edge was already closed, I couldn't independently verify its earlier open state.", []);
+            }
+        }, ex => error = ex));
+        await using var vm = ObjectiveFixtureWorkspace(new ApplicationCatalog([edge, code]), provider, vision: false);
+        vm.Input = "Open Microsoft Edge, then open VS Code, then close Microsoft Edge";
+        var reviews = await RunObjectiveFixture(vm);
+        Assert.True(error == null, error + "\n" + WindowRunSummary(vm));
+        Assert.DoesNotContain(reviews, review => review.Action.Tool is "desktop.close_app" or "desktop.verify");
+        Assert.Equal(ObjectiveState.Completed, vm.Inspected!.ObjectiveStatus);
+        Assert.Equal("Opened Microsoft Edge and Visual Studio Code, then closed Microsoft Edge.",
+            Assert.Single(vm.SelectedThread.Messages, m => m.IsAssistant).DisplayText);
     }, timeoutSeconds: 55);
 
     [Fact]

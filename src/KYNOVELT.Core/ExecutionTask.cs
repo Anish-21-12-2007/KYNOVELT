@@ -16,6 +16,7 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
     private readonly Dictionary<Guid, ActionState> actions = [];
     private readonly List<ExecutionEvent> events = [];
     private readonly Dictionary<Guid, (string Tool, PermissionMode Mode, PolicyDecision Decision)> decisions = [];
+    private readonly Func<string, CancellationToken, Task>? prepareAuthorizedTool;
     private int pendingTurns;
     private int turns;
     private TaskState state = TaskState.Active;
@@ -28,13 +29,15 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
     }
 
     public ExecutionTask(IToolRegistry tools, IActionPolicy policy, IApprovalChannel approval,
-        ExecutionBudget budget, TimeProvider? clock = null, Guid? taskId = null)
+        ExecutionBudget budget, TimeProvider? clock = null, Guid? taskId = null,
+        Func<string, CancellationToken, Task>? prepareAuthorizedTool = null)
     {
         if (budget.MaxSteps is < 1 or > 10000 || budget.Duration <= TimeSpan.Zero || budget.Duration > TimeSpan.FromDays(1) ||
             budget.ApprovalWindow <= TimeSpan.Zero || budget.ApprovalWindow > TimeSpan.FromDays(1))
             throw new ArgumentOutOfRangeException(nameof(budget));
         Id = taskId ?? Guid.NewGuid();
         this.tools = tools;
+        this.prepareAuthorizedTool = prepareAuthorizedTool;
         this.policy = policy;
         this.approval = approval;
         this.budget = budget;
@@ -164,6 +167,11 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
                 run.Token.ThrowIfCancellationRequested();
                 Transition(id, ActionState.Running);
                 running = true;
+            }
+            if (prepareAuthorizedTool != null)
+            {
+                await prepareAuthorizedTool(call.Name, run.Token);
+                run.Token.ThrowIfCancellationRequested();
             }
             var result = await tool.ExecuteAsync(details, new(new(Id, id), Deadline, run.Token));
             if (result.Status == ExecutionStatus.Verified && result.Evidence is { } evidence &&

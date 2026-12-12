@@ -49,6 +49,16 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         get { lock (stateGate) return [.. windows, .. taskTargets]; }
     }
     private readonly List<DesktopTarget> taskTargets = [];
+    // This instance lives for exactly one objective. Preserve verified events even when
+    // a later WM_CLOSE makes live observation of that same target impossible.
+    private readonly HashSet<string> opened = new(StringComparer.Ordinal);
+    private readonly HashSet<string> closed = new(StringComparer.Ordinal);
+    internal void RecordOpened(DesktopTarget target) { lock (stateGate) opened.Add(target.Id); }
+    internal void RecordClosed(DesktopTarget target) { lock (stateGate) closed.Add(target.Id); }
+    internal bool HasWindowEvent(string reference, bool closing)
+    {
+        lock (stateGate) return !IsRevoked && (closing ? closed : opened).Contains(reference);
+    }
     private GraphicalWorker Worker => worker;
     private string Destination => destination;
     private AuthorizedWorkspace? Workspace => workspace;
@@ -301,6 +311,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                 data = JsonSerializer.Serialize(new
                 {
                     observedState,
+                    target = target.Id,
                     truncated,
                     obs = currentObsId,
                     generation = currentGen,
@@ -314,6 +325,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                 {
                     obs = currentObsId,
                     generation = currentGen,
+                    target = target.Id,
                     dialogActive,
                     controls
                 });

@@ -19,21 +19,22 @@ public interface IDesktopObjectiveObserver
 }
 
 public sealed class DesktopObjectiveVerifier(string scope, string objective, IDesktopObjectiveObserver observer,
-    Func<string, bool> sensitive) : ITool
+    Func<string, bool> sensitive, bool allowRoutineFullAccess = false) : ITool
 {
     public static ToolSchema Definition { get; } = new("desktop.verify", "desktop_verify",
         "Independently check the whole requested desktop outcome. Include every sub-goal in order. " +
-        "Use windowOpen with a target from a launch or focus result, controlState with a fresh window_observe element and expected state (name=, contains=, text=), " +
+        "Use windowOpen for a currently open window. Use windowOpened and windowClosed with the target from the original launch to verify past events, controlState with a fresh window_observe element and expected state (name=, contains=, text=), " +
         "or titleContains with a target, an expected title substring, and the matching fresh observation from window_observe, screen_observe or the approved monitor frame. " +
         "Use unsupported for a requirement Windows cannot read back. Never use your own written claim as evidence.",
-        """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["windowOpen","controlState","titleContains","unsupported"]},"reference":{"type":"string"},"expected":{"type":"string"},"observation":{"type":"string"}},"required":["kind","reference"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}""",
+        """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["windowOpen","windowOpened","windowClosed","controlState","titleContains","unsupported"]},"reference":{"type":"string"},"expected":{"type":"string"},"observation":{"type":"string"}},"required":["kind","reference"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}""",
         FeedbackBytes: 2048, AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private sealed record Check(string Kind, string Reference, string? Expected, string? Observation, string Label);
     private ActionDetails? accepted;
     private Check[] checks = [];
     public ToolSchema Schema => Definition;
-    public Risk Risk => Risk.HighImpact;
+    public Risk Risk => allowRoutineFullAccess && checks.Length > 0 &&
+        checks.All(c => c.Kind is "windowOpen" or "windowOpened" or "windowClosed") ? Risk.Sensitive : Risk.HighImpact;
 
     public ActionDetails Validate(string arguments)
     {
@@ -58,7 +59,7 @@ public sealed class DesktopObjectiveVerifier(string scope, string objective, IDe
                 throw new RejectedRequest("Invalid desktop completion check.");
             string? Get(string field) => item.TryGetProperty(field, out var value) ? value.GetString() : null;
             string? kind = Get("kind"), reference = Get("reference"), expected = Get("expected"), observation = Get("observation");
-            if (reference is null || kind is not ("windowOpen" or "controlState" or "titleContains" or "unsupported") ||
+            if (reference is null || kind is not ("windowOpen" or "windowOpened" or "windowClosed" or "controlState" or "titleContains" or "unsupported") ||
                 (expected != null) != (kind is "controlState" or "titleContains") ||
                 (observation != null) != (kind == "titleContains") || observation != null && !Guid.TryParse(observation, out _))
                 throw new RejectedRequest("The desktop completion check does not match its schema.");
@@ -83,9 +84,14 @@ public sealed class DesktopObjectiveVerifier(string scope, string objective, IDe
         foreach (var check in checks)
         {
             context.Cancellation.ThrowIfCancellationRequested();
-            var state = check.Kind == "unsupported" ? RequirementState.Unsupported :
-                observer.CheckDesktop(check.Kind, check.Reference, check.Expected, check.Observation, context.Identity.TaskId, context.Cancellation);
-            rows.Add(new(check.Kind, check.Label, state));
+            // A later requested close supersedes a live-open check for the same task-local
+            // target. Only a verified launch can satisfy the earlier step.
+            bool historical = check.Kind == "windowOpen" &&
+                checks.Skip(rows.Count + 1).Any(c => c.Kind == "windowClosed" && c.Reference == check.Reference);
+            string kind = historical ? "windowOpened" : check.Kind;
+            var state = kind == "unsupported" ? RequirementState.Unsupported :
+                observer.CheckDesktop(kind, check.Reference, check.Expected, check.Observation, context.Identity.TaskId, context.Cancellation);
+            rows.Add(new(kind, historical ? observer.DescribeCheck(kind, check.Reference) : check.Label, state));
         }
         return Task.FromResult(new ToolResult(ExecutionStatus.Verified, "Checked the requested desktop outcome.",
             new ObjectiveEvidence(details.Target, rows.AsReadOnly()),

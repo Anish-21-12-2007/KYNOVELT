@@ -54,6 +54,38 @@ public sealed partial class DesktopMonitorVisionTests
         Assert.Equal((285, 0, 300, 52), Assert.Single(clipped.Masks));
     }
 
+    [Theory]
+    [InlineData("Open Microsoft Edge, then open VS Code, then close Microsoft Edge", "msedge", true)]
+    [InlineData("Close Chrome", "chrome", true)]
+    [InlineData("Please quit Mozilla Firefox.", "firefox", true)]
+    [InlineData("Close Brave", "brave", true)]
+    [InlineData("Don't close Chrome", "chrome", false)]
+    [InlineData("Close Edge", "chrome", false)]
+    [InlineData("Close Chrome settings", "chrome", false)]
+    [InlineData("Close Notepad", "notepad", false)]
+    public void OnlyExplicitBrowserCloseCanConfirmTabs(string instruction, string browser, bool permitted) =>
+        Assert.Equal(permitted, DesktopWindowNavigation.ExplicitBrowserClose(instruction, browser));
+
+    [Fact]
+    public void FullMonitorKeepsUnenrolledPixelsAndMasksOnlyProtectedBounds()
+    {
+        var monitor = new DesktopPixelBounds(-10, 0, 10, 10);
+        byte[] pixels = Enumerable.Repeat((byte)201, 20 * 10 * 4).ToArray();
+        DesktopMonitorCapture.MaskProtected(pixels, monitor, []);
+        Assert.All(pixels, value => Assert.Equal(201, value));
+        Assert.True(DesktopMonitorCapture.ProtectedWindow("Bitwarden", "", ""));
+        Assert.True(DesktopMonitorCapture.ProtectedWindow("chrome", "Online banking", "Chrome_WidgetWin_1"));
+        Assert.False(DesktopMonitorCapture.ProtectedWindow("chrome", "Who's using Chrome?", "Chrome_WidgetWin_1"));
+        DesktopMonitorCapture.MaskProtected(pixels, monitor, [
+            new(1, 1, monitor, Passive: true),
+            new(2, 2, new(-2, 1, 4, 9), Protected: true),
+            new(3, 3, monitor)
+        ]);
+        Assert.Equal(38, pixels[(1 * 20 + 8) * 4]);
+        Assert.Equal(201, pixels[(1 * 20 + 7) * 4]);
+        Assert.Equal(201, pixels[(1 * 20 + 14) * 4]);
+    }
+
     [Fact]
     public void ProtectedForegroundLayerMasksTheUnderlyingApplicationPixels()
     {

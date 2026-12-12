@@ -15,7 +15,7 @@ internal sealed partial class DesktopCoordinateTools
         bool Approved = false);
 
     private static readonly ToolSchema MonitorCaptureSchema = new("desktop.capture_screen", "desktop_capture_screen",
-        "Capture a fresh masked screenshot of the active Windows monitor. Use this tool when asked to take a screenshot. Full Access attaches eligible pixels to the next model request. Use obs, imageWidth, and imageHeight for desktop pointer actions in visible app content. Use a fresh frame after changes.",
+        "Capture the full active Windows monitor including wallpaper, taskbar and visible apps. Protected windows are masked. The PNG is attached to the next request even without an input target. Use obs, imageWidth and imageHeight for pointer actions inside eligible visible apps. Recapture after changes.",
         """{"type":"object","properties":{"saveToDisk":{"type":"boolean","description":"Save a PNG to Pictures only when the user asks to take or save a screenshot. Defaults to false."}},"additionalProperties":false}""", AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private static readonly IReadOnlyDictionary<string, (ToolSchema Schema, string Gesture)> MonitorPointerSchemas =
@@ -123,7 +123,7 @@ internal sealed partial class DesktopCoordinateTools
                 throw new RejectedRequest("Saving a screenshot requires a direct user request.", FailureKind.ScopeOrPermission);
             return accepted = new(owner.operations.Scope, "Active Windows monitor", arguments,
                 save ? "Capture the monitor and save the reviewed PNG in Pictures." :
-                    "Capture the eligible Windows app content on the active monitor for the selected vision provider.");
+                    "Capture the active monitor with protected windows masked for the selected vision provider.");
         }
 
         public async Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context)
@@ -135,23 +135,11 @@ internal sealed partial class DesktopCoordinateTools
             Volatile.Write(ref owner.pendingVisionObservation, null);
             try
             {
-                var frame = await owner.worker.RunAsync(ct =>
-                {
-                    try { return DesktopMonitorCapture.Capture(owner.monitorNavigation, owner.Sensitive, ct); }
-                    catch (RejectedRequest rejected) when (rejected.Failure == FailureKind.DesktopFocusChanged)
-                    {
-                        if (ct.WaitHandle.WaitOne(150)) ct.ThrowIfCancellationRequested();
-                        return DesktopMonitorCapture.Capture(owner.monitorNavigation, owner.Sensitive, ct);
-                    }
-                }, context.Cancellation, TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+                var frame = await owner.worker.RunAsync(
+                    ct => DesktopMonitorCapture.Capture(owner.monitorNavigation, owner.Sensitive, ct),
+                    context.Cancellation, TimeSpan.FromSeconds(12)).ConfigureAwait(false);
                 context.Cancellation.ThrowIfCancellationRequested();
                 if (owner.operations.IsRevoked) throw new RejectedRequest("Desktop access was revoked.", FailureKind.ScopeOrPermission);
-                if (!frame.NonBlank)
-                {
-                    System.Diagnostics.Trace.TraceInformation(
-                        $"desktop.capture_screen {frame.Png.Width}x{frame.Png.Height} byteLength={frame.Png.ByteCount} nonBlankPixelCheck=false attachedToModelRequest=false");
-                    throw new RejectedRequest("No eligible app pixels were visible. Focus an app and capture again.", FailureKind.DesktopFocusChanged);
-                }
                 var id = Guid.NewGuid();
                 var captured = owner.clock.GetUtcNow();
                 var monitor = frame.Monitor;
@@ -159,7 +147,7 @@ internal sealed partial class DesktopCoordinateTools
                 var transform = DesktopMonitorCapture.Transform(monitor, frame.Png.Width, frame.Png.Height, frame.Foreground?.Generation ?? 0);
                 var geometry = DesktopMonitorCapture.Describe(monitor);
                 var observation = new VisionObservation(id, new(id, captured, geometry, [], Transform: transform), frame.Png,
-                    captured.AddSeconds(MonitorObservationLifetimeSeconds), transform, IsMonitor: true);
+                    captured.AddSeconds(MonitorObservationLifetimeSeconds), transform, IsMonitor: true, NonBlank: frame.NonBlank);
                 Volatile.Write(ref owner.latestMonitor, new(context.Identity.TaskId, observation, frame));
                 Volatile.Write(ref owner.pendingVisionObservation, observation);
                 owner.stageVisionObservation?.Invoke(observation);
@@ -182,7 +170,7 @@ internal sealed partial class DesktopCoordinateTools
                     }
                 }
                 return new(ExecutionStatus.Verified, save ? $"Saved screenshot in Pictures\\{savedInPictures}." : "Captured the masked active monitor.",
-                    new UiEvidence(details.Target, "Physical monitor geometry and independently captured masked application surfaces", 0,
+                    new UiEvidence(details.Target, "Physical monitor geometry and composited desktop PNG", 0,
                         Schema.Name, "Monitor observed"), ModelData: JsonSerializer.Serialize(new
                         {
                             obs = id,
@@ -191,7 +179,7 @@ internal sealed partial class DesktopCoordinateTools
                             monitor = new { left = bounds.Left, top = bounds.Top, right = bounds.Right, bottom = bounds.Bottom, dpi = monitor.Dpi },
                             target = frame.Foreground?.Target.Id,
                             application = frame.Foreground?.Target.Identity.Application,
-                            visibleApps = frame.VisibleApps,
+                            inputTargets = frame.VisibleApps,
                             savedInPictures,
                             imagePendingReview = true
                         }));
@@ -202,7 +190,7 @@ internal sealed partial class DesktopCoordinateTools
             }
             catch (Exception error) when (error is TimeoutException or InvalidOperationException or System.Runtime.InteropServices.COMException)
             {
-                return new(ExecutionStatus.Rejected, "Windows could not capture the monitor. Try a fresh capture.", Failure: FailureKind.DesktopFocusChanged);
+                return new(ExecutionStatus.Rejected, "Windows could not capture the monitor. Try a fresh capture.", Failure: FailureKind.Execution);
             }
         }
     }

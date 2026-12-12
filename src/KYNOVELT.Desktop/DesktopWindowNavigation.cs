@@ -9,7 +9,8 @@ using KYNOVELT.Tools;
 namespace KYNOVELT.Desktop;
 
 internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop, GraphicalWorker worker,
-    ApplicationCatalog catalog, Func<string, bool> containsSecret, Task<ApplicationCatalog>? discovery = null) : IApplicationWindowHandoff
+    ApplicationCatalog catalog, Func<string, bool> containsSecret, Task<ApplicationCatalog>? discovery = null,
+    string userInstruction = "") : IApplicationWindowHandoff
 {
     private static readonly ToolSchema ListSchema = new("desktop.list_windows", "desktop_list_windows",
         "List eligible visible Windows apps and their task-local aliases. Filter by app name or use nextOffset to page, then call desktop_focus_window.",
@@ -154,6 +155,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
 
             using var readiness = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             readiness.CancelAfter(TimeSpan.FromSeconds(9));
+            var focusWait = Stopwatch.StartNew();
             try
             {
                 while (true)
@@ -164,14 +166,15 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                         var candidates = Discover(ct)
                             .Select(w => (Window: w, Foreground: DesktopTarget.IsForegroundSurface(w)))
                             .Where(w => IsLaunchWindow(app, w.Window, activation.ProcessId, w.Foreground, before.Windows))
-                            .OrderByDescending(w => w.Foreground)
+                            .OrderByDescending(w => DesktopTarget.IsChromePicker(w.Window.Image, w.Window.Title))
+                            .ThenByDescending(w => w.Foreground)
                             .ThenByDescending(w => w.Window.Pid == activation.ProcessId);
                         foreach (var candidate in candidates)
                         {
                             try
                             {
                                 var target = active.BindTarget(candidate.Window, [app with { ApprovedByUser = true }], ct);
-                                try { target.Focus(active.Targets, ct); }
+                                try { target.Focus(active.Targets, ct, authorizedLaunch: active.AllowsRoutineFullAccess); }
                                 catch (DesktopForegroundRequired) { }
                                 return (Target: target, Focused: target.SampleForeground() != null);
                             }
@@ -182,7 +185,8 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                         }
                         return (Target: (DesktopTarget?)null, Focused: false);
                     }, readiness.Token).ConfigureAwait(false);
-                    if (found.Target != null)
+                    if (found.Target != null && (found.Focused || !active.AllowsRoutineFullAccess ||
+                        !DesktopCoordinateInput.IsSupportedBrowser(found.Target) || focusWait.ElapsedMilliseconds >= 1800))
                         return Report(found.Focused ? "LaunchedAndFocused" : "LaunchedBackground", found.Target,
                             found.Focused ? null : "A visible window was verified. Use desktop_focus_window if input requires foreground focus.");
                     await Task.Delay(150, readiness.Token).ConfigureAwait(false);
@@ -210,6 +214,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
 
         ToolResult Report(string outcome, DesktopTarget? target = null, string? reason = null, string? modelReason = null)
         {
+            if (target != null) RequireDesktop().RecordOpened(target);
             var identity = target?.Identity;
             string? title = identity?.Title is { } t && !Sensitive(t) ? t : null;
             int? pid = identity?.Pid ?? activation?.ProcessId;
@@ -221,7 +226,12 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                 target = target?.Id, reason = modelReason ?? reason });
             return new(target != null ? ExecutionStatus.Verified : ExecutionStatus.Unverified,
                 reason == null ? outcome : $"{outcome}. {reason}", evidence,
-                target != null ? FailureKind.None : FailureKind.Verification, ModelData: data);
+                target != null ? FailureKind.None : FailureKind.Verification, ModelData: data)
+            {
+                RefreshMonitor = target != null && target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase) &&
+                    (userInstruction.Contains("profile", StringComparison.OrdinalIgnoreCase) ||
+                     userInstruction.Contains("account", StringComparison.OrdinalIgnoreCase))
+            };
         }
     }
 

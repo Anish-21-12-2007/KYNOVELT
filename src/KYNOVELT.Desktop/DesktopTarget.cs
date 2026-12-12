@@ -182,7 +182,7 @@ internal sealed partial class DesktopTarget : IDisposable
         }
     }
 
-    private static string SanitizeWindowTitle(nint hwnd)
+    internal static string SanitizeWindowTitle(nint hwnd)
     {
         var title = new StringBuilder(256);
         GetWindowTextW(hwnd, title, title.Capacity);
@@ -478,19 +478,19 @@ internal sealed partial class DesktopTarget : IDisposable
         return (client.Left, client.Top, client.Width, client.Height, coordinates.WindowDpi);
     }
 
-    internal bool Focus(IReadOnlyList<DesktopTarget> enrolled, CancellationToken token)
+    internal bool Focus(IReadOnlyList<DesktopTarget> enrolled, CancellationToken token, bool authorizedLaunch = false)
     {
         token.ThrowIfCancellationRequested();
         var geometry = Require();
         nint foreground = GetForegroundWindow();
         if (MatchesTargetForeground(foreground, geometry)) return true;
 
-        if (foreground != 0 && !MayRequestActivation(foreground, enrolled))
+        if (!authorizedLaunch && foreground != 0 && !MayRequestActivation(foreground, enrolled))
             throw new DesktopForegroundRequired(this, DesktopFocusReason.OtherApplication);
 
         // The foreground queue can settle asynchronously. Windows still decides whether to activate.
         nint focusTarget = geometry.ActivePopupHandle != 0 ? geometry.ActivePopupHandle : Identity.Handle;
-        if (foreground != 0 && foreground == GetForegroundWindow()) SetForegroundWindow(focusTarget);
+        if ((foreground != 0 || authorizedLaunch) && foreground == GetForegroundWindow()) SetForegroundWindow(focusTarget);
         var wait = Stopwatch.StartNew();
         do
         {

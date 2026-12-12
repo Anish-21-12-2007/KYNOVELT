@@ -1,12 +1,13 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 
 namespace ProcessFixture;
 
 internal static class DesktopObjectiveWindow
 {
-    internal static int Run(bool browser, bool checkbox = false)
+    internal static int Run(bool browser, bool checkbox = false, string? closePrompt = null)
     {
         var panel = new StackPanel { Margin = new Thickness(60) };
         var window = new Window
@@ -19,6 +20,21 @@ internal static class DesktopObjectiveWindow
             Background = Brushes.WhiteSmoke,
             Content = panel
         };
+        if (closePrompt != null)
+        {
+            window.Closing += (_, e) =>
+            {
+                var close = new Button { Content = "Close all tabs" };
+                var dialog = new Window
+                {
+                    Owner = window, Width = 360, Height = 150, Title = "Offline tab close fixture",
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    Content = new StackPanel { Children = { new TextBlock { Text = closePrompt }, close } }
+                };
+                close.Click += (_, _) => dialog.DialogResult = true;
+                e.Cancel = dialog.ShowDialog() != true;
+            };
+        }
         if (checkbox)
         {
             panel.Children.Add(new CheckBox { Content = "Show sample details", HorizontalAlignment = HorizontalAlignment.Left });
@@ -36,6 +52,22 @@ internal static class DesktopObjectiveWindow
                     window.Title = "codex search results · Perplexity fixture";
                     AddText("Search results for codex");
                 });
+                var address = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+                panel.Children.Add(address);
+                window.PreviewKeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+                    {
+                        address.Focus();
+                        address.SelectAll();
+                        e.Handled = true;
+                    }
+                    else if (e.Key == Key.Enter && address.IsKeyboardFocused)
+                    {
+                        window.Title = address.Text + " search results · Perplexity fixture";
+                        e.Handled = true;
+                    }
+                };
             });
         }
         else

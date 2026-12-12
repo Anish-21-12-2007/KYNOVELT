@@ -30,6 +30,8 @@ internal static class Program
                 return File.ReadAllText(marker) switch
                 {
                     "desktop-code" => DesktopObjectiveWindow.Run(browser: false),
+                    "desktop-tab-dialog" => DesktopObjectiveWindow.Run(browser: false, closePrompt: "Close all tabs?"),
+                    "desktop-save-dialog" => DesktopObjectiveWindow.Run(browser: false, closePrompt: "Close all tabs? Unsaved changes will be lost."),
                     "desktop-chrome" => DesktopObjectiveWindow.Run(browser: true),
                     _ => RunWindow(["--window", "KYNOVELT isolated provider launch fixture"])
                 };

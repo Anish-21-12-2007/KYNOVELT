@@ -133,7 +133,7 @@ public partial class WorkWindow : Window
         bool readOnly = tag == "ReadOnly";
         var mode = readOnly ? PermissionMode.ApproveForMe : Enum.Parse<PermissionMode>(tag);
         if (!vm.SelectMode(mode, () => MessageBox.Show(this,
-            "Allow routine work and automatic sharing of masked monitor and window screenshots with the selected AI provider? High-impact actions require approval.",
+            "Allow routine actions, including opening and closing apps, and automatic sharing of full desktop screenshots with the selected AI provider? Screenshots include other apps, notifications and the taskbar. Recognized protected windows are masked. High-impact actions require approval.",
             "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)) return;
         vm.SetCapsuleReadOnly(readOnly);
     }

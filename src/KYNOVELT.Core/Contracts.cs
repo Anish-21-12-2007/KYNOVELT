@@ -158,6 +158,9 @@ public sealed record ToolResult(ExecutionStatus Status, string Message, Verifica
     FailureKind Failure = FailureKind.None, ActionIdentity? Identity = null, string? ModelData = null)
 {
     public PointerEffect? PointerEffect { get; init; }
+    // Host-only continuation hint. Never read from provider arguments or tool text.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RefreshMonitor { get; init; }
 }
 public sealed record ActionIdentity(Guid TaskId, Guid ActionId);
 public sealed record ActionExecutionContext(ActionIdentity Identity, DateTimeOffset TaskDeadline, CancellationToken Cancellation);

@@ -269,7 +269,7 @@ internal sealed partial class GraphicalWindows
             var verified = geometry();
             if (actual != verified)
                 throw new RejectedRequest("Window geometry, protection or DPI changed during capture.");
-            if (!HasColorVariation(buffer)) throw new RejectedRequest("Windows returned a blank capture.");
+            if (!composited && !HasColorVariation(buffer)) throw new RejectedRequest("Windows returned a blank capture.");
             return new UiPixels(width, height, verified.Window.Dpi, buffer, verified);
         }
         finally

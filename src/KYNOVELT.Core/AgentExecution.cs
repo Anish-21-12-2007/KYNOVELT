@@ -255,6 +255,7 @@ public sealed partial class ExecutionTask
                         return End(ExecutionStatus.TimedOut, "Provider request timed out.", FailureKind.Provider);
                 }
                 token.ThrowIfCancellationRequested();
+                if (monitorRecovery && request.Image != null && imageReview == null) currentObjective = objective.Text;
                 if (Size(reply) > limits.MaxOutputBytes)
                     return Exhausted("Provider output exceeded the task limit.");
                 if (onStreamDelta != null && !emittedDeltaThisTurn && !string.IsNullOrEmpty(reply.Text))
@@ -340,7 +341,7 @@ public sealed partial class ExecutionTask
                     progress?.Report(new(turn, reply.Text.Length > 800 ? reply.Text[..800] : reply.Text));
                 var feedback = new List<ToolFeedback>();
                 FailureKind? reobserveDesktop = null;
-                bool captureForRecovery = false;
+                bool captureForRecovery = false, captureForHandoff = false;
                 foreach (var call in reply.Calls)
                 {
                     if (reobserveDesktop is { } reason)
@@ -383,7 +384,10 @@ public sealed partial class ExecutionTask
                     }
 
                     if (result.Status == ExecutionStatus.Verified)
+                    {
                         desktopRetries.Remove(call.Name);
+                        captureForHandoff = monitorRecovery && result.RefreshMonitor && turnImageReview != null;
+                    }
                     bool recoverDesktop = monitorRecovery &&
                         result.Status is (ExecutionStatus.Rejected or ExecutionStatus.Unverified or ExecutionStatus.ExecutionFailed) &&
                         (result.Failure is FailureKind.DesktopFocusUnavailable or FailureKind.DesktopFocusChanged ||
@@ -431,19 +435,22 @@ public sealed partial class ExecutionTask
                     feedback.Add(ToolFeedback.From(result, callSchema));
                 }
                 if (imageReview == null) exchanges.Add(new(reply, feedback.AsReadOnly()));
-                if (captureForRecovery && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions &&
+                if ((captureForRecovery || captureForHandoff) && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions &&
                     claims.Count < budget.MaxSteps)
                 {
                     if (waitToContinue != null) await waitToContinue(token);
                     attemptedCalls++;
                     const string capture = "desktop.capture_screen";
                     progress?.Report(new(turn, null) { ActiveTool = capture });
-                    var recovered = await DispatchAsync(new($"host-monitor-recovery-{Guid.NewGuid():N}", capture, "{}"), token, fromAgent: true);
+                    if (captureForHandoff) await Task.Delay(300, token);
+                    var recovered = await DispatchAsync(new($"host-monitor-{Guid.NewGuid():N}", capture, "{}"), token, fromAgent: true);
                     var action = new AgentAction(capture, recovered);
                     results.Add(action);
                     progress?.Report(new(turn, null, action));
                     currentObjective = recovered is { Status: ExecutionStatus.Verified, ModelData.Length: > 0 and <= 2048 }
-                        ? objective.Text + "\n\nExecution update: Inspect the fresh recovery monitor frame if available and verify the previous action before choosing the next step. Recovery monitor metadata: " + recovered.ModelData
+                        ? objective.Text + (captureForHandoff
+                            ? "\n\nExecution update: Inspect the attached monitor frame and verify the last action. If the requested profile picker is visible, click the matching card. For a requested search once the correct browser is ready, use its target and obs for Ctrl+L, type the query and press Enter. Monitor metadata: "
+                            : "\n\nExecution update: Inspect the fresh recovery monitor frame if available and verify the previous action before choosing the next step. Recovery monitor metadata: ") + recovered.ModelData
                         : objective.Text + "\n\nExecution update: The automatic recovery capture did not succeed. Rediscover or focus the target and capture again before retrying input.";
                 }
             }

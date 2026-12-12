@@ -9,7 +9,7 @@ namespace KYNOVELT.Desktop;
 
 internal static class DesktopMonitorCapture
 {
-    internal sealed record Layer(nint Handle, uint Process, DesktopPixelBounds Bounds, bool Passive = false);
+    internal sealed record Layer(nint Handle, uint Process, DesktopPixelBounds Bounds, bool Passive = false, bool Protected = false);
     internal sealed record PrimaryWindow(DesktopTarget Target, DesktopTarget.Geometry Geometry, UiCaptureGeometry CaptureGeometry,
         long Generation, string PixelHash);
     internal sealed record Frame(DesktopDisplayGeometry.MonitorGeometry Monitor, IReadOnlyList<Layer> Layers,
@@ -21,7 +21,7 @@ internal static class DesktopMonitorCapture
         {
             var layer = Layers.FirstOrDefault(layer => !layer.Passive &&
                 x >= layer.Bounds.Left && x < layer.Bounds.Right && y >= layer.Bounds.Top && y < layer.Bounds.Bottom);
-            return layer == null ? null : Windows.FirstOrDefault(window => window.Target.Identity.Handle == layer.Handle &&
+            return layer == null || layer.Protected ? null : Windows.FirstOrDefault(window => window.Target.Identity.Handle == layer.Handle &&
                 window.Geometry.Coordinates?.Client is { } client &&
                 x >= client.Left && x < client.Right && y >= client.Top && y < client.Bottom);
         }
@@ -65,80 +65,69 @@ internal static class DesktopMonitorCapture
         if (bounds.Width > GraphicalWindows.MaxRawWidth || bounds.Height > GraphicalWindows.MaxRawHeight)
             throw new RejectedRequest("The active monitor exceeds the 3840 × 2160 capture limit.");
 
-        var layers = ReadLayers(bounds, token);
-        var candidates = navigation.ListCaptureCandidates(token).ToDictionary(w => w.Handle);
-        var prepared = new Dictionary<nint, (DesktopTarget Target, DesktopTarget.Geometry State, DesktopTarget.MonitorRegions Regions)>();
-        for (int i = 0; i < layers.Count; i++)
-        {
-            var layer = layers[i];
-            if (layer.Passive || !candidates.TryGetValue(layer.Handle, out var candidate) ||
-                layers.Take(i).Any(top => !top.Passive && top.Bounds.Contains(Clip(layer.Bounds, bounds))) ||
-                sensitive(candidate.Title) || InteractiveActionSafety.IsProtectedSurface(candidate.Title) ||
-                sensitive(candidate.Application) || InteractiveActionSafety.IsProtectedSurface(candidate.Application))
-                continue;
-            try
-            {
-                var target = navigation.BindCaptureCandidate(candidate, token);
-                var state = target.Require();
-                if (target.IsOrdinarySurface(state) && state.Coordinates?.Client is { } client && layer.Bounds.Contains(client)
-                    && Clip(client, bounds).IsValid)
-                    prepared[layer.Handle] = (target, state, target.ScanMonitorRegions(bounds, token, sensitive));
-            }
-            catch (Exception ex) when (Unavailable(ex)) { /* Leave this layer masked. */ }
-        }
-
-        var visible = new List<PrimaryWindow>();
-        PrimaryWindow? foreground = null;
+        // Visibility is independent of the set of windows that can receive input.
+        // Pin the monitor, not the foreground HWND. A focus transition is normal here.
+        var before = ReadLayers(bounds, sensitive, token);
         var geometry = Describe(monitor);
-        EnsureCurrent(monitor, layers, token);
-        // One physical screen-DC read keeps accelerated and overlapping surfaces in the same frame.
-        // Only verified client regions are copied out of this short-lived raw buffer.
         var raw = GraphicalWindows.CaptureClient(() => geometry, token, composited: true).Bgr32;
-        byte[] canvas = new byte[raw.Length];
         try
         {
-            EnsureCurrent(monitor, layers, token);
-            Array.Fill<byte>(canvas, 38);
-            foreach (var layer in layers.Reverse())
+            var layers = ReadLayers(bounds, sensitive, token);
+            if (DesktopDisplayGeometry.ReadMonitor(monitor.Handle) != monitor)
+                throw new RejectedRequest("Display geometry changed during capture. Capture again.");
+            MaskProtected(raw, bounds, before);
+            MaskProtected(raw, bounds, layers);
+            bool nonBlank = GraphicalWindows.HasColorVariation(raw);
+            var png = VisionImageEncoder.EncodeMaskedMonitor(new(bounds.Width, bounds.Height, monitor.Dpi, raw), token);
+
+            // Optional input bindings must never decide whether a screenshot can be shared.
+            var visible = new List<PrimaryWindow>();
+            PrimaryWindow? foreground = null;
+            var candidates = navigation.ListCaptureCandidates(token).ToDictionary(w => w.Handle);
+            for (int i = 0; i < layers.Count; i++)
             {
-                token.ThrowIfCancellationRequested();
-                if (layer.Passive) continue;
-                Paint(canvas, bounds, layer.Bounds, null);
-                if (!prepared.TryGetValue(layer.Handle, out var entry)) continue;
-                var (target, state, before) = entry;
-                var client = Clip(state.Coordinates!.Client, bounds);
+                var layer = layers[i];
+                if (layer.Passive || layer.Protected || !candidates.TryGetValue(layer.Handle, out var candidate) ||
+                    layers.Take(i).Any(top => !top.Passive && top.Bounds.Contains(Clip(layer.Bounds, bounds)))) continue;
                 try
                 {
-                    var after = target.ScanMonitorRegions(bounds, token, sensitive);
-                    if (target.Require() != state || after.Geometry != before.Geometry ||
-                        !after.Masks.SequenceEqual(before.Masks)) continue;
-                    if (after.Geometry.ClientX != client.Left || after.Geometry.ClientY != client.Top ||
-                        after.Geometry.Width != client.Width || after.Geometry.Height != client.Height) continue;
+                    var target = navigation.BindCaptureCandidate(candidate, token);
+                    var state = target.Require();
+                    if (!target.IsOrdinarySurface(state) || state.Coordinates?.Client is not { } area) continue;
+                    var client = Clip(area, bounds);
+                    if (!client.IsValid) continue;
+                    var region = DesktopTarget.ClipMonitorRegions(target.VisualGeometry(), [], bounds).Geometry;
+                    if (region.ClientX != client.Left || region.ClientY != client.Top ||
+                        region.Width != client.Width || region.Height != client.Height) continue;
                     var pixels = new byte[checked(client.Width * client.Height * 4)];
                     try
                     {
                         Paint(pixels, client, bounds, raw);
-                        DesktopTarget.ApplyMasks(pixels, client.Width, after.Masks, token);
-                        if (!GraphicalWindows.HasColorVariation(pixels)) continue;
-                        Paint(canvas, bounds, client, pixels);
-                        var observed = new PrimaryWindow(target, state, after.Geometry, target.Generation,
+                        var observed = new PrimaryWindow(target, state, region, target.Generation,
                             Convert.ToHexString(SHA256.HashData(pixels)));
                         visible.Add(observed);
-                        if (DesktopTarget.IsForegroundSurface(candidates[layer.Handle])) foreground = observed;
+                        if (DesktopTarget.IsForegroundSurface(candidate)) foreground = observed;
                     }
                     finally { Array.Clear(pixels); }
                 }
-                catch (Exception ex) when (Unavailable(ex)) { /* Keep only this layer masked. */ }
+                catch (Exception ex) when (ex is RejectedRequest or InvalidOperationException or COMException or IOException or
+                    System.Windows.Automation.ElementNotAvailableException) { /* The window is visible but cannot receive input. */ }
             }
-            bool nonBlank = visible.Count > 0 && GraphicalWindows.HasColorVariation(canvas);
-            var png = VisionImageEncoder.EncodeMaskedMonitor(new(bounds.Width, bounds.Height, monitor.Dpi, canvas), token);
-            EnsureCurrent(monitor, layers, token);
             return new(monitor, layers, png, foreground, visible.AsReadOnly(), nonBlank);
         }
-        finally { Array.Clear(raw); Array.Clear(canvas); }
+        finally { Array.Clear(raw); }
+    }
 
-        static bool Unavailable(Exception ex) => ex is RejectedRequest or InvalidOperationException or COMException or
-            System.Windows.Automation.ElementNotAvailableException or IOException;
+    internal static void MaskProtected(byte[] pixels, DesktopPixelBounds bounds, IReadOnlyList<Layer> layers)
+    {
+        for (int i = 0; i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            if (!layer.Protected) continue;
+            var region = Clip(layer.Bounds, bounds);
+            if (!layers.Take(i).Any(top => !top.Passive && top.Bounds.Contains(region)))
+                Paint(pixels, bounds, region, null);
+        }
     }
 
     internal static UiCaptureGeometry Describe(DesktopDisplayGeometry.MonitorGeometry monitor)
@@ -149,11 +138,20 @@ internal static class DesktopMonitorCapture
             bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
     }
 
-    internal static void EnsureCurrent(DesktopDisplayGeometry.MonitorGeometry monitor, IReadOnlyList<Layer> layers, CancellationToken token)
+    internal static UiPixels RecaptureRegion(DesktopDisplayGeometry.MonitorGeometry monitor, UiCaptureGeometry geometry,
+        Func<string, bool> sensitive, CancellationToken token)
     {
-        if (DesktopDisplayGeometry.ReadActiveMonitor() != monitor ||
-            !ReadLayers(monitor.Bounds, token).Where(layer => !layer.Passive).SequenceEqual(layers.Where(layer => !layer.Passive)))
-            throw new RejectedRequest("The active monitor or visible windows changed. Capture again.", FailureKind.DesktopFocusChanged);
+        if (DesktopDisplayGeometry.ReadMonitor(monitor.Handle) != monitor)
+            throw new RejectedRequest("The monitor geometry changed. Capture again.", FailureKind.DesktopFocusChanged);
+        var pixels = GraphicalWindows.CaptureClient(() => geometry, token, composited: true);
+        try
+        {
+            var bounds = new DesktopPixelBounds(geometry.ClientX, geometry.ClientY,
+                geometry.ClientX + geometry.Width, geometry.ClientY + geometry.Height);
+            MaskProtected(pixels.Bgr32, bounds, ReadLayers(bounds, sensitive, token));
+            return pixels;
+        }
+        catch { Array.Clear(pixels.Bgr32); throw; }
     }
 
     internal static FrameTransform Transform(DesktopDisplayGeometry.MonitorGeometry monitor, int width, int height, long generation) =>
@@ -190,26 +188,24 @@ internal static class DesktopMonitorCapture
             (style & layered) != 0 && hasLayeredAttributes && (attributes & alphaFlag) != 0 && alpha == 0;
     }
 
-    private static bool IsGameOverlay(uint pid, int style)
-    {
-        // A normal interactive NVIDIA or Xbox settings window is still a content surface.
-        if ((style & 0x08000000) == 0) return false;
-        try
-        {
-            using var process = System.Diagnostics.Process.GetProcessById((int)pid);
-            return process.ProcessName is "NVIDIA Overlay" or "NVIDIA Share" or "GameBar" or "GameBarFTServer" or "GameBarWidget";
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return false;
-        }
-    }
+    private static bool IsGameOverlay(string process, int style) => (style & 0x08000000) != 0 &&
+        process is "NVIDIA Overlay" or "NVIDIA Share" or "GameBar" or "GameBarFTServer" or "GameBarWidget";
 
     internal static void ExcludeCompanionFromCapture(nint window) => SetWindowDisplayAffinity(window, 0x11);
 
-    private static IReadOnlyList<Layer> ReadLayers(DesktopPixelBounds bounds, CancellationToken token)
+    internal static bool ProtectedWindow(string process, string title, string windowClass) =>
+        process.ToLowerInvariant() is "credentialuibroker" or "consent" or "logonui" or "keepass" or "keepassxc" or
+            "bitwarden" or "1password" or "dashlane" or "lastpass" ||
+        windowClass is "Credential Dialog Xaml Host" or "CredentialUIBroker" ||
+        InteractiveActionSafety.IsProtectedSurface(title) ||
+        title.Contains("Windows Hello", StringComparison.OrdinalIgnoreCase) ||
+        title.Contains("Enter your password", StringComparison.OrdinalIgnoreCase) ||
+        title.Contains("Sign in to your account", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<Layer> ReadLayers(DesktopPixelBounds bounds, Func<string, bool> sensitive, CancellationToken token)
     {
         var layers = new List<Layer>();
+        var processes = new Dictionary<uint, string>();
         int visited = 0;
         bool complete = EnumWindows((window, state) =>
         {
@@ -223,13 +219,30 @@ internal static class DesktopMonitorCapture
                 area.Top >= bounds.Bottom || area.Bottom <= bounds.Top)
                 return true;
             GetWindowThreadProcessId(window, out uint pid);
-            bool companion = pid == (uint)Environment.ProcessId && DesktopTarget.IsOwnCompanionOverlay(window);
-            if (companion && GetWindowDisplayAffinity(window, out uint affinity) && affinity == 0x11)
-                return true;
+            if (pid == (uint)Environment.ProcessId && DesktopTarget.IsOwnCompanionOverlay(window)) return true;
+            // Excluded overlays are absent from the screen DC. Masking their rectangles
+            // would hide the underlying application a second time.
+            bool hasAffinity = GetWindowDisplayAffinity(window, out uint affinity);
+            if (hasAffinity && affinity == 0x11) return true;
+            if (!processes.TryGetValue(pid, out var name))
+            {
+                try
+                {
+                    using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+                    name = process.ProcessName;
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                { name = ""; }
+                processes[pid] = name;
+            }
+            string title = DesktopTarget.SanitizeWindowTitle(window);
+            bool protect = sensitive(title) || ProtectedWindow(name, title, DesktopTarget.Class(window)) ||
+                hasAffinity && affinity == 1;
             int style = GetWindowLongW(window, -20);
             bool hasLayeredAttributes = GetLayeredWindowAttributes(window, out _, out byte alpha, out uint attributes);
-            layers.Add(new(window, pid, area, companion || IsPassiveOverlay(style, hasLayeredAttributes, alpha, attributes) ||
-                IsGameOverlay(pid, style)));
+            bool passive = pid == (uint)Environment.ProcessId || IsPassiveOverlay(style, hasLayeredAttributes, alpha, attributes) ||
+                IsGameOverlay(name, style);
+            layers.Add(new(window, pid, area, passive, protect));
             return true;
         }, 0);
         token.ThrowIfCancellationRequested();

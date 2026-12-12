@@ -5,7 +5,7 @@ using KYNOVELT.Core;
 namespace KYNOVELT.Tools;
 
 internal sealed record VisionObservation(Guid Id, UiVisualState State, AgentPng Png, DateTimeOffset ExpiresAt,
-    FrameTransform? Transform = null, bool IsMonitor = false)
+    FrameTransform? Transform = null, bool IsMonitor = false, bool NonBlank = true)
 {
     internal FrameTransform? EffectiveTransform => Transform ?? State.Transform;
 
@@ -285,7 +285,7 @@ internal sealed class ContinuationVisionReviewTool(
             (current.Observation.IsMonitor ? "Active Windows monitor\n" : $"Application  {frame.Window.Title} · PID {frame.Window.ProcessId}\n") +
             $"{current.Observation.Describe()}\nScope  {scope}\nObjective\n{current.Objective}\n" +
             (current.Observation.IsMonitor
-                ? "The exact monitor image contains only eligible application content."
+                ? "The image includes the full desktop, taskbar and visible apps. Recognized protected windows are masked."
                 : "Editable regions are masked in the exact PNG shown above.");
         return new ActionDetails(scope, route.Destination, JsonSerializer.Serialize(current.Binding), preview);
     }
@@ -332,6 +332,6 @@ internal sealed class ContinuationVisionReviewTool(
         }
         return new ApprovedAgentImage(current.Observation.Png, current.Observation.Id, request.TaskId, binding.Route,
             binding.RequestDigest, current.Observation.ExpiresAt, clock, allowContinuationTurn: true,
-            nonBlankMonitor: current.Observation.IsMonitor);
+            nonBlankMonitor: current.Observation.IsMonitor ? current.Observation.NonBlank : null);
     }
 }

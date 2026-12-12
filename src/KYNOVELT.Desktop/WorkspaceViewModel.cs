@@ -39,6 +39,19 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     private Task operation = Task.CompletedTask;
     private bool activeTaskFromBar;
     private DesktopOperations? activeDesktopOperations;
+    internal event Func<bool>? YieldDesktopRequested;
+
+    private async Task PrepareDesktopAsync(string tool, CancellationToken token)
+    {
+        if (tool is not ("application.launch" or "screen.observe" or "keyboard.act" or "pointer.act") &&
+            !tool.StartsWith("desktop.", StringComparison.Ordinal) && !tool.StartsWith("window.", StringComparison.Ordinal))
+            return;
+        if (tool is "desktop.verify" or "window.list" or "desktop.list_windows") return;
+        bool yielded = await ui.InvokeAsync(() => !closing && !stopped && mode == PermissionMode.FullAccess &&
+            activeDesktopOperations is { IsRevoked: false } && YieldDesktopRequested?.Invoke() == true,
+            DispatcherPriority.Send, token);
+        if (yielded) await Task.Delay(120, token);
+    }
     private string foregroundAttention = "";
 
     private readonly Func<CancellationToken, ApplicationCatalog>? automaticAppDiscovery;
@@ -486,7 +499,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets, allowRoutineFullAccess)
                 : null;
             DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
-                new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret, applicationDiscovery);
+                new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret, applicationDiscovery, instruction);
             activeDesktopOperations = desktop;
             bool allowVisionTurn = selected.Config.Capabilities is { Vision: true, NativeFunctions: true } && desktop != null;
             generalDesktop |= allowDesktopWindows;
@@ -512,7 +525,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (automaticTargets && allowRoutineFullAccess && capabilities.CanMutate)
                 {
-                    var verifier = new DesktopObjectiveVerifier(desktop.Scope, requestText, coordinateTools, ContainsSessionSecret);
+                    var verifier = new DesktopObjectiveVerifier(desktop.Scope, requestText, coordinateTools, ContainsSessionSecret,
+                        allowRoutineFullAccess: allowRoutineFullAccess);
                     registries.Add(new RegisteredTools((verifier.Schema, () => verifier)));
                 }
                 if (allowVisionTurn)
@@ -683,7 +697,9 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             work && (!generalDesktop || ExtendedWorkBudget) ? WorkExecutionBudget :
             generalDesktop ? DesktopExecutionBudget :
             multiStep ? ExecutionTask.AgentBudget : ExecutionBudget.Default;
-        using var task = new ExecutionTask(tools, observedPolicy, this, taskBudget, taskId: run.Id);
+        using var task = new ExecutionTask(tools, observedPolicy, this, taskBudget, taskId: run.Id,
+            prepareAuthorizedTool: generalDesktop && mode == PermissionMode.FullAccess && YieldDesktopRequested != null
+                ? PrepareDesktopAsync : null);
         execution = task;
         inspected = run;
         if (isGraphical) lastGraphicalRun = run;
@@ -851,6 +867,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             }
             bool normalChat = imageReview == null && outcome.Status == ExecutionStatus.ConversationalReply;
             string modelReply = AssistantReply.Clean(outcome.ModelReply ?? "");
+            if (assessment.State == ObjectiveState.Completed && outcome.Actions.All(a =>
+                a.Result.Status == ExecutionStatus.Verified && a.Name is "application.launch" or "desktop.close_app" or
+                    "desktop.close_window" or "desktop.verify" or "application.list" or "desktop.list_windows"))
+                modelReply = AssistantReply.VerifiedWindowSequence(modelReply, VerifiedAppActions(outcome));
             bool desktopReply = outcome.Actions.Any(action => action.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
                 action.Name.StartsWith("window.", StringComparison.Ordinal) ||
                 action.Name is "application.launch" or "application.list" or "screen.observe" or "keyboard.act" or "pointer.act");

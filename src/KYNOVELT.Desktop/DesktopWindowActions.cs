@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Windows.Automation;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using KYNOVELT.Core;
@@ -115,12 +117,11 @@ internal sealed partial class DesktopWindowNavigation
             using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
             string name = ReadWindowName(json.RootElement);
             reviewed = owner.ReadWindowsAsync(ct => owner.ResolveWindows(name, schema == CloseAppSchema, ct), token).GetAwaiter().GetResult();
-            if (schema == CloseWindowSchema && active.AllowsRoutineFullAccess &&
-                owner.ReadWindowsAsync(ct =>
+            if (active.AllowsRoutineFullAccess && owner.ReadWindowsAsync(ct => reviewed.All(item =>
                 {
-                    var target = active.BindTarget(reviewed[0], owner.CatalogEntries, ct);
-                    return target.IsOrdinarySurface(target.Require());
-                }, token).GetAwaiter().GetResult())
+                    var target = active.BindTarget(item, owner.CatalogEntries, ct);
+                    return owner.SafeWindow(item) && target.IsOrdinarySurface(target.Require());
+                }), token).GetAwaiter().GetResult())
                 risk = Risk.Sensitive;
             string target = reviewed[0].Application;
             string preview = $"Close {target} normally. Windows may ask to save unsaved work.\n" +
@@ -172,16 +173,34 @@ internal sealed partial class DesktopWindowNavigation
             }
             var wait = Stopwatch.StartNew();
             int closed;
+            var checkedDialogs = new HashSet<nint>();
+            var browserTargets = active.AllowsRoutineFullAccess
+                ? targets.Take(submitted).Select(t => t.Target)
+                    .Where(t => ExplicitBrowserClose(owner.UserInstruction, t.Identity.ProcessName)).ToArray()
+                : [];
             do
             {
                 token.ThrowIfCancellationRequested();
                 closed = reviewed.Take(submitted).Count(window => !IsWindow(window.Handle));
-                if (closed == submitted || wait.ElapsedMilliseconds >= 260) break;
-                if (token.WaitHandle.WaitOne(15)) token.ThrowIfCancellationRequested();
+                if (closed == submitted || active.IsRevoked || wait.ElapsedMilliseconds >= 2400) break;
+                if (wait.ElapsedMilliseconds >= 600)
+                {
+                    foreach (var target in browserTargets)
+                    {
+                        if (active.IsRevoked || !IsWindow(target.Identity.Handle)) continue;
+                        var dialog = GetLastActivePopup(target.Identity.Handle);
+                        if (dialog != 0 && dialog != target.Identity.Handle && checkedDialogs.Add(dialog))
+                            ConfirmTabClose(target, dialog, active, token);
+                    }
+                }
+                if (token.WaitHandle.WaitOne(35)) token.ThrowIfCancellationRequested();
             }
             while (true);
 
-            string data = JsonSerializer.Serialize(new { application = details.Target, closed, requested = reviewed.Length });
+            if (closed == reviewed.Length)
+                foreach (var (target, _) in targets) active.RecordClosed(target);
+            string data = JsonSerializer.Serialize(new { application = details.Target, closed, requested = reviewed.Length,
+                targets = targets.Select(pair => pair.Target.Id) });
             return closed == reviewed.Length
                 ? new(ExecutionStatus.Verified, $"Closed {details.Target}.",
                     new UiEvidence(details.Target, "Independent Win32 window destruction check", reviewed[0].Pid, Schema.Name, "Closed"), ModelData: data)
@@ -190,6 +209,76 @@ internal sealed partial class DesktopWindowNavigation
         }
     }
 
+    private string UserInstruction => userInstruction;
+
+    internal static bool ExplicitBrowserClose(string instruction, string processName)
+    {
+        string name = System.IO.Path.GetFileNameWithoutExtension(processName).ToLowerInvariant() switch
+        {
+            "msedge" => @"(?:microsoft\s+)?edge",
+            "chrome" => @"(?:google\s+)?chrome",
+            "brave" => @"brave(?:\s+browser)?",
+            "firefox" => @"(?:mozilla\s+)?firefox",
+            _ => ""
+        };
+        const RegexOptions flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        return name.Length != 0 && !Regex.IsMatch(instruction, @"\b(?:not|never|don['’]?t|without|except|avoid)\b", flags) &&
+            Regex.IsMatch(instruction, @"(?:^|[.,;]\s*|\b(?:then|and)\s+)(?:(?:please|can you|could you)\s+)*(?:close|quit|exit)\s+(?:the\s+)?" +
+                name + @"(?:\s+(?:browser|app|window))?(?=\s*(?:$|[.,;!?]|\band\b|\bthen\b))", flags);
+    }
+
+    internal static void ConfirmTabClose(DesktopTarget target, nint dialog, DesktopOperations active, CancellationToken token)
+    {
+        // Only a browser-owned native dialog. Never invoke page content, discard
+        // changes, suppress future prompts, or terminate the shared browser process.
+        bool Owned() => active.AllowsRoutineFullAccess && !active.IsRevoked && GetLastActivePopup(target.Identity.Handle) == dialog &&
+            GetWindow(dialog, 4) == target.Identity.Handle && GetWindowThreadProcessId(dialog, out uint pid) != 0 &&
+            pid == target.Identity.Pid && IsWindowVisible(dialog);
+        try
+        {
+            if (!Owned() || target.Require().ActivePopupHandle != dialog) return;
+            var root = AutomationElement.FromHandle(dialog);
+            if (root.Current.ProcessId != target.Identity.Pid || root.Current.ControlType != ControlType.Window) return;
+            var walker = TreeWalker.ControlViewWalker;
+            int visited = 0;
+            AutomationElement? button = null;
+            bool prompt = false, blocked = false;
+            Visit(root, 0);
+            token.ThrowIfCancellationRequested();
+            if (blocked || !prompt || button == null || !button.Current.IsEnabled || button.Current.IsOffscreen ||
+                !button.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke) || !Owned() ||
+                target.Require().ActivePopupHandle != dialog) return;
+            ((InvokePattern)invoke).Invoke();
+
+            void Visit(AutomationElement element, int depth)
+            {
+                token.ThrowIfCancellationRequested();
+                if (++visited > 48 || depth > 8) { blocked = true; return; }
+                var info = element.Current;
+                string text = (info.Name ?? "").Trim();
+                if (info.ProcessId != target.Identity.Pid || info.IsPassword || info.ControlType == ControlType.Document ||
+                    info.ControlType == ControlType.Edit || InteractiveActionSafety.IsProtectedSurface(text) ||
+                    Regex.IsMatch(text, @"\b(save|discard|unsaved|downloads?|leave|changes|delete)\b", RegexOptions.IgnoreCase))
+                { blocked = true; return; }
+                if (info.ControlType == ControlType.Button && Regex.IsMatch(text, @"^Close (?:(?:all|\d+) )?tabs$", RegexOptions.IgnoreCase))
+                {
+                    if (button != null) blocked = true;
+                    button = element;
+                }
+                else if (Regex.IsMatch(text, @"\bclos(?:e|ing) (?:all |multiple |\d+ )?(?:the )?tabs\b", RegexOptions.IgnoreCase))
+                    prompt = true;
+                for (var child = walker.GetFirstChild(element); child != null && !blocked; child = walker.GetNextSibling(child))
+                    Visit(child, depth + 1);
+            }
+        }
+        catch (Exception ex) when (ex is RejectedRequest or COMException or InvalidOperationException or ElementNotAvailableException)
+        { /* A disappearing dialog is not proof of closure. Check the original HWND. */ }
+    }
+
+    [DllImport("user32.dll")] private static extern nint GetLastActivePopup(nint window);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
 

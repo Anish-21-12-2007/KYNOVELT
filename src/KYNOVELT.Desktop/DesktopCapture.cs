@@ -49,20 +49,6 @@ internal sealed partial class DesktopTarget
 
     internal sealed record MonitorRegions(UiCaptureGeometry Geometry, List<(int Left, int Top, int Right, int Bottom)> Masks);
 
-    internal MonitorRegions ScanMonitorRegions(DesktopPixelBounds monitor, CancellationToken token, Func<string, bool> sensitive)
-    {
-        var geometry = VisualGeometry();
-        try
-        {
-            var masks = CaptureMasks(geometry, token, sensitive, monitor: true);
-            return ClipMonitorRegions(geometry, masks, monitor);
-        }
-        catch (UnboundCaptureControl)
-        {
-            throw new RejectedRequest("Windows could not confirm the monitor region ownership.");
-        }
-    }
-
     internal static MonitorRegions ClipMonitorRegions(UiCaptureGeometry geometry,
         List<(int Left, int Top, int Right, int Bottom)> masks, DesktopPixelBounds monitor)
     {
@@ -76,22 +62,7 @@ internal sealed partial class DesktopTarget
                 Math.Min(w, m.Right - x), Math.Min(h, m.Bottom - y))).ToList());
     }
 
-    internal UiPixels RecaptureMonitorRegion(DesktopPixelBounds monitor, CancellationToken token, Func<string, bool> sensitive)
-    {
-        var before = ScanMonitorRegions(monitor, token, sensitive);
-        var pixels = GraphicalWindows.CaptureClient(() => before.Geometry, token, composited: true);
-        try
-        {
-            var after = ScanMonitorRegions(monitor, token, sensitive);
-            if (after.Geometry != before.Geometry || !after.Masks.SequenceEqual(before.Masks))
-                throw new RejectedRequest("The protected regions changed. Capture again.", FailureKind.DesktopFocusChanged);
-            ApplyMasks(pixels.Bgr32, pixels.Width, after.Masks, token);
-            return pixels;
-        }
-        catch { Array.Clear(pixels.Bgr32); throw; }
-    }
-
-    internal static void ApplyMasks(byte[] pixels, int width,
+    private static void ApplyMasks(byte[] pixels, int width,
         List<(int Left, int Top, int Right, int Bottom)> masks, CancellationToken token)
     {
         foreach (var (left, top, right, bottom) in masks)
@@ -107,7 +78,7 @@ internal sealed partial class DesktopTarget
     private UiPixels CaptureValidatedFrame(CancellationToken token, Func<string, bool>? sensitiveLabel)
     {
         var (geometry, display) = DescribeVisualGeometry();
-        var masks = CaptureMasks(geometry, token, sensitiveLabel, monitor: false);
+        var masks = CaptureMasks(geometry, token, sensitiveLabel);
         var pixels = GraphicalWindows.CaptureClient(() =>
         {
             var (current, currentDisplay) = DescribeVisualGeometry();
@@ -117,7 +88,7 @@ internal sealed partial class DesktopTarget
         }, token);
         try
         {
-            if (pixels.Geometry != geometry || !CaptureMasks(geometry, token, sensitiveLabel, monitor: false).SequenceEqual(masks) ||
+            if (pixels.Geometry != geometry || !CaptureMasks(geometry, token, sensitiveLabel).SequenceEqual(masks) ||
                 Require().Coordinates != display)
                 throw new RejectedRequest("The protected regions changed during capture.");
             ApplyMasks(pixels.Bgr32, pixels.Width, masks, token);
@@ -127,7 +98,7 @@ internal sealed partial class DesktopTarget
     }
 
     private List<(int Left, int Top, int Right, int Bottom)> CaptureMasks(
-        UiCaptureGeometry g, CancellationToken token, Func<string, bool>? sensitiveLabel, bool monitor)
+        UiCaptureGeometry g, CancellationToken token, Func<string, bool>? sensitiveLabel)
     {
         using var dpiScope = new ThreadDpiScope();
         var masks = new List<(int, int, int, int)>();
@@ -167,17 +138,12 @@ internal sealed partial class DesktopTarget
             bool protectedRegion = sensitiveLabel != null && (credential ||
                 InteractiveActionSafety.IsProtectedSurface(info.Name) ||
                 (!string.IsNullOrEmpty(info.Name) && sensitiveLabel(info.Name)));
-            if (!monitor && protectedRegion)
+            if (protectedRegion)
                 throw new RejectedRequest("Automatic screenshot sharing is disabled for protected windows.", FailureKind.ScopeOrPermission);
 
-            // Chromium exposes the entire picker/page as a Document. Mask the actual
-            // input fields and protected descendants, not their read-only container.
-            bool browserPage = monitor && info.ControlType == ControlType.Document &&
-                DesktopCoordinateInput.UsesChromiumControls(this);
-            bool isStrictEditable = credential || protectedRegion ||
-                info.ControlType == ControlType.Edit ||
-                info.ControlType == ControlType.Document && !browserPage && !IsReadOnlyBrowserDocument(element);
-            bool hasValuePattern = !browserPage && !isStrictEditable && element.TryGetCurrentPattern(ValuePattern.Pattern, out _);
+            bool isStrictEditable = credential || info.ControlType == ControlType.Edit ||
+                info.ControlType == ControlType.Document && !IsReadOnlyBrowserDocument(element);
+            bool hasValuePattern = !isStrictEditable && element.TryGetCurrentPattern(ValuePattern.Pattern, out _);
 
             if (isStrictEditable || hasValuePattern)
             {

@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         if (Application.Current is App app) app.SetDark(vm.Dark);
 
         vm.RestoreRequested += RestoreFromBackground;
+        vm.YieldDesktopRequested += YieldDesktop;
         vm.FloatingWorkRequested += ShowFloatingWork;
         vm.FocusWorkInputRequested += FocusWorkInput;
         vm.VoiceModeWindowRequested += ShowVoiceModeWindow;
@@ -292,7 +293,7 @@ public partial class MainWindow : Window
     internal void SelectMode(object sender, RoutedEventArgs e) =>
         vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
             () => MessageBox.Show(this,
-                "Allow routine work in KYNOVELT’s granted scope? Masked monitor and window screenshots and enabled workspace reads can be sent to the selected AI provider without a separate prompt. Protected windows stay masked and high-impact actions require approval.",
+                "Allow routine actions, including opening and closing apps? Full desktop screenshots, including the taskbar, notifications and other apps, and enabled workspace reads can go to the selected AI provider without another prompt. Recognized protected windows are masked. High-impact actions require approval.",
                 "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void ShowVoiceModeWindow()
@@ -315,6 +316,14 @@ public partial class MainWindow : Window
             };
         }
         if (!voiceWindow.IsVisible) voiceWindow.Show();
+    }
+
+    private bool YieldDesktop()
+    {
+        if (!IsLoaded || !IsVisible || disposed || exiting || WindowState == WindowState.Minimized ||
+            !vm.WorkBarAvailable || vm.CanReview) return false;
+        EnterDesktopCompanion();
+        return WindowState == WindowState.Minimized;
     }
 
     private void EnterDesktopCompanion()
@@ -535,6 +544,7 @@ public partial class MainWindow : Window
         exiting = true;
         IsEnabled = false;
         vm.RestoreRequested -= RestoreFromBackground;
+        vm.YieldDesktopRequested -= YieldDesktop;
         vm.FloatingWorkRequested -= ShowFloatingWork;
         vm.FocusWorkInputRequested -= FocusWorkInput;
         vm.VoiceModeWindowRequested -= ShowVoiceModeWindow;
