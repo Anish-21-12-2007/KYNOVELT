@@ -55,6 +55,16 @@ public sealed partial class ApplicationCatalog
         get { lock (gate) return entries.ToArray(); }
     }
 
+    internal void IncludePathApplication(string query)
+    {
+        if (ResolveMatches(query).Count != 0 || WindowsAppDiscovery.FromPath(query) is not { } entry) return;
+        lock (gate)
+        {
+            if (!entries.Any(app => app.Id == entry.Id || app.ExecutablePath.Equals(entry.ExecutablePath, StringComparison.OrdinalIgnoreCase)))
+                entries.Add(entry);
+        }
+    }
+
     public ApprovedApplicationEntry? Find(string appId)
     {
         var matches = ResolveMatches(appId);
@@ -123,6 +133,8 @@ public sealed partial class ApplicationCatalog
         return name switch
         {
             "VSCODE" => "VISUALSTUDIOCODE",
+            "WINDOWSPOWERSHELL" => "POWERSHELL",
+            "WINDOWSTERMINAL" => "TERMINAL",
             "GOOGLECHROME" => "CHROME",
             "MICROSOFTEDGE" => "EDGE",
             "FILEEXPLORER" => "EXPLORER",

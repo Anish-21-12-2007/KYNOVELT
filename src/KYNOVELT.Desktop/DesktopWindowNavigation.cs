@@ -36,6 +36,16 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
     private DesktopOperations RequireDesktop() => desktop is { IsRevoked: false } active
         ? active : throw new RejectedRequest("Desktop actions require an active foreground desktop session.", FailureKind.ScopeOrPermission);
 
+    public bool FullLaunchAccess => desktop is { AllowsRoutineFullAccess: true, IsRevoked: false, Capabilities.CanMutate: true };
+
+    private string? requestedDirectory;
+    public string? ChromeProfileDirectory(ApprovedApplicationEntry app)
+    {
+        if (!FullLaunchAccess || desktop?.RequestedChromeProfile is not { } name ||
+            !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)) return null;
+        return requestedDirectory ??= ChromeProfiles.Read(name, desktop.ChromeLocalState).Directory;
+    }
+
     public void RequireLaunchAccess()
     {
         if (!RequireDesktop().Capabilities.CanMutate)
@@ -111,7 +121,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                 var successor = find(source, token);
                 if (successor != null) return successor;
             }
-            else if (!whileSourceIsForeground)
+            else if (!whileSourceIsForeground || !source.IsChromeProfilePicker)
                 return null;
             TimeSpan remaining = timeout - watch.Elapsed;
             if (remaining <= TimeSpan.Zero) return null;
@@ -143,7 +153,9 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                 }
                 return (Windows: windows, Target: (DesktopTarget?)null);
             }, cancellation).ConfigureAwait(false);
-            if (before.Target is { } existing)
+            bool directProfile = requestedDirectory != null &&
+                Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);
+            if (!directProfile && before.Target is { } existing)
                 return Report("AlreadyRunningFocused", existing);
 
             cancellation.ThrowIfCancellationRequested();
@@ -166,7 +178,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                         var candidates = Discover(ct)
                             .Select(w => (Window: w, Foreground: DesktopTarget.IsForegroundSurface(w)))
                             .Where(w => IsLaunchWindow(app, w.Window, activation.ProcessId, w.Foreground, before.Windows))
-                            .OrderByDescending(w => DesktopTarget.IsChromePicker(w.Window.Image, w.Window.Title))
+                            .OrderByDescending(w => !directProfile && DesktopTarget.IsChromePicker(w.Window.Image, w.Window.Title))
                             .ThenByDescending(w => w.Foreground)
                             .ThenByDescending(w => w.Window.Pid == activation.ProcessId);
                         foreach (var candidate in candidates)
@@ -223,7 +235,8 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
             var evidence = new ApplicationLaunchEvidence(details.Target, app.Id, outcome, pid,
                 activation?.TrackedId, title, activation?.InJobObject == true && pid == activation.ProcessId, hwnd, reason, displayName);
             string data = JsonSerializer.Serialize(new { outcome, appId = app.Id, application = displayName, processId = pid, windowHandle = hwnd,
-                target = target?.Id, reason = modelReason ?? reason });
+                target = target?.Id, reason = modelReason ?? reason,
+                chromeProfileVerified = target != null && RequireDesktop().ConfirmChromeProfile(target) });
             return new(target != null ? ExecutionStatus.Verified : ExecutionStatus.Unverified,
                 reason == null ? outcome : $"{outcome}. {reason}", evidence,
                 target != null ? FailureKind.None : FailureKind.Verification, ModelData: data)

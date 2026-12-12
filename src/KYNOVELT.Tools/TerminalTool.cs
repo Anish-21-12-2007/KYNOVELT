@@ -9,6 +9,8 @@ public sealed record ApplicationActivation(int? ProcessId, Guid? TrackedId, bool
 
 public interface IApplicationWindowHandoff
 {
+    bool FullLaunchAccess => false;
+    string? ChromeProfileDirectory(ApprovedApplicationEntry app) => null;
     void RequireLaunchAccess();
     Task<ToolResult> LaunchAsync(ActionDetails details, ApprovedApplicationEntry app,
         Func<CancellationToken, Task<ApplicationActivation>> activate, CancellationToken cancellation);
@@ -212,7 +214,7 @@ public sealed class TerminalTool : ITool
 
         Declare(
             "application.list",
-            "List installed application IDs and approval status. Provide a short query for an ordinary app name.",
+            "List installed application IDs and current launch availability. The host applies permissions when you call application_launch. Provide a short query for an ordinary app name.",
             Risk.Routine,
             isApplicationScope: true,
             allowRepeated: true,
@@ -401,6 +403,7 @@ public sealed class TerminalTool : ITool
         validatedRisk = null;
         if (appId is not { Length: > 0 and <= 128 } || appId.Any(char.IsControl))
             throw new RejectedRequest("Use a short local application name or catalog ID.");
+        if (windowHandoff?.FullLaunchAccess == true) apps.IncludePathApplication(appId);
         var matches = apps.ResolveMatches(appId);
         if (matches.Count != 1)
         {
@@ -423,11 +426,13 @@ public sealed class TerminalTool : ITool
         if (windowHandoff != null)
         {
             windowHandoff.RequireLaunchAccess();
-            if (app.Kind == ApplicationKind.Console || validatedArgs.Count != 0 || requestedWorkingDir != null)
+            if ((app.Kind == ApplicationKind.Console && !LaunchOnlyShell(app)) || validatedArgs.Count != 0 || requestedWorkingDir != null)
                 throw new RejectedRequest("Desktop application launch supports graphical apps without arguments or a custom working directory.");
-            validatedRisk = !InteractiveActionSafety.IsProtectedSurface(app.DisplayName) &&
-                (app.Kind == ApplicationKind.Packaged || IsStandardInstallation(app))
-                ? Risk.Routine : Risk.HighImpact;
+            validatedRisk = RoutineLaunch(app) ? Risk.Routine : Risk.HighImpact;
+            if (windowHandoff.FullLaunchAccess && IsStandardInstallation(app) &&
+                Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
+                windowHandoff.ChromeProfileDirectory(app) is { } directory && ChromeProfiles.ValidDirectory(directory))
+                validatedArgs = ["--profile-directory=" + directory];
         }
         if (app.Kind == ApplicationKind.Packaged)
         {
@@ -472,12 +477,30 @@ public sealed class TerminalTool : ITool
         return new ActionDetails(applicationScope, target, JsonSerializer.Serialize(plan), preview);
     }
 
+    private static bool LaunchOnlyShell(ApprovedApplicationEntry app) =>
+        app.AppUserModelId == "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" ||
+        app.Kind == ApplicationKind.Console && app.ExecutablePath.Equals(
+            Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), StringComparison.OrdinalIgnoreCase);
+
+    private bool RoutineLaunch(ApprovedApplicationEntry app) =>
+        IsRoutineLaunch(app, windowHandoff?.FullLaunchAccess == true);
+
+    internal static bool IsRoutineLaunch(ApprovedApplicationEntry app, bool fullAccess)
+    {
+        if (!app.Available || InteractiveActionSafety.IsImpactfulControl(app.DisplayName)) return false;
+        if (app.Kind == ApplicationKind.Packaged) return true;
+        if (app.Kind == ApplicationKind.Console && !LaunchOnlyShell(app)) return false;
+        string name = Path.GetFileNameWithoutExtension(app.ExecutablePath).ToLowerInvariant();
+        if (name.StartsWith("unins", StringComparison.Ordinal) || name.Contains("setup", StringComparison.Ordinal) ||
+            name is "install" or "installer" or "runas" or "regedit" or "msiexec" or "mmc") return false;
+        return IsStandardInstallation(app) || (fullAccess && app.Sha256 is { Length: 64 });
+    }
+
+    private bool LaunchAllowed(ApprovedApplicationEntry app) => app.Available &&
+        (windowHandoff?.FullLaunchAccess == true ? RoutineLaunch(app) : app.ApprovedByUser);
+
     private static bool IsStandardInstallation(ApprovedApplicationEntry app)
     {
-        string fileName = Path.GetFileNameWithoutExtension(app.ExecutablePath);
-        if (fileName.StartsWith("unins", StringComparison.OrdinalIgnoreCase) ||
-            fileName.Equals("setup", StringComparison.OrdinalIgnoreCase) ||
-            fileName.Equals("install", StringComparison.OrdinalIgnoreCase)) return false;
         if (app.Source == "Windows System32" || app.ExecutablePath.Equals(
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), StringComparison.OrdinalIgnoreCase))
             return true;
@@ -498,8 +521,9 @@ public sealed class TerminalTool : ITool
     {
         if (query is { Length: > 90 } || query?.Any(char.IsControl) == true)
             throw new RejectedRequest("Enter a brief application name.");
+        if (query != null && windowHandoff?.FullLaunchAccess == true) apps.IncludePathApplication(query);
         var entries = apps.Search(query);
-        int approvedCount = entries.Count(e => e.ApprovedByUser && e.Available);
+        int approvedCount = entries.Count(LaunchAllowed);
         int availableCount = entries.Count(e => e.Available);
         var plan = new Plan("application.list", AppQuery: query);
         string preview =
@@ -827,7 +851,7 @@ public sealed class TerminalTool : ITool
     private ToolResult ExecuteApplicationList(ActionDetails details, Plan plan)
     {
         var entries = apps.Search(plan.AppQuery);
-        int approvedCount = entries.Count(e => e.ApprovedByUser && e.Available);
+        int approvedCount = entries.Count(LaunchAllowed);
         int availableCount = entries.Count(e => e.Available);
         var evidence = new ApplicationListEvidence(details.Target, approvedCount, availableCount);
 
@@ -835,14 +859,15 @@ public sealed class TerminalTool : ITool
         {
             id = e.Id,
             displayName = e.DisplayName,
-            approvedByUser = e.ApprovedByUser,
+            canLaunchWithoutReview = windowHandoff?.FullLaunchAccess == true && LaunchAllowed(e),
             available = e.Available,
             kind = e.Kind.ToString()
         }));
 
         return new ToolResult(
             ExecutionStatus.Verified,
-            $"Inspected local application catalog: {approvedCount} approved of {availableCount} available.",
+            windowHandoff != null ? $"Found {availableCount} available apps. Use application_launch to open the requested app." :
+                $"Inspected local application catalog: {approvedCount} approved of {availableCount} available.",
             evidence,
             ModelData: modelData);
     }
@@ -860,7 +885,13 @@ public sealed class TerminalTool : ITool
 
         if (app.Kind != plan.AppKind || app.AppUserModelId != plan.AppUserModelId)
             throw new RejectedRequest("Application identity changed after review.");
-        if (windowHandoff != null)
+        if (windowHandoff != null && LaunchOnlyShell(app))
+        {
+            // A shell can be opened, but it is never bound as an input target.
+            windowHandoff.RequireLaunchAccess();
+            app = app with { ApprovedByUser = true };
+        }
+        else if (windowHandoff != null)
         {
             if (app.Kind != ApplicationKind.Packaged) EnsurePinnedIdentityMatchesPlan(app.ExecutablePath, plan);
             return await windowHandoff.LaunchAsync(details, app, async ct =>
@@ -871,6 +902,12 @@ public sealed class TerminalTool : ITool
                     return new(pid, null, false, null);
                 }
                 // The dispatcher has authorized the exact launch plan. Keep the legacy service check intact.
+                if (plan.ExtraArguments is [var arg] &&
+                    Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
+                    windowHandoff.FullLaunchAccess && windowHandoff.ChromeProfileDirectory(app) is { } directory &&
+                    ChromeProfiles.ValidDirectory(directory) && arg == "--profile-directory=" + directory)
+                    app = app with { AllowArguments = true, ArgumentValidator = args =>
+                        args is [var value] && value == arg ? args : throw new RejectedRequest("Chrome profile argument changed.") };
                 var started = await service.LaunchApplicationAsync(app with { ApprovedByUser = true }, plan.ExtraArguments,
                     plan.WorkingDirectory, workingDirectoryRoot, ct, plan.ExecutableSha256).ConfigureAwait(false);
                 return new(started.ProcessId, started.AuraProcessId, started.InJobObject,

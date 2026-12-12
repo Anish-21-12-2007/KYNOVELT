@@ -13,7 +13,8 @@ internal static partial class AssistantReply
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ToolIdentifier();
 
-    internal static string Clean(string text) => ToolIdentifier().Replace(InternalStatus().Replace(text, ""), match =>
+    internal static string Clean(string text) => ToolIdentifier().Replace(InternalStatus().Replace(
+        text.Replace("See the activity timeline for what happened.", "", StringComparison.OrdinalIgnoreCase), ""), match =>
         match.Value.ToLowerInvariant().Replace('.', '_') switch
         {
             "desktop_capture_screen" or "screen_observe" => "monitor capture",
@@ -23,6 +24,20 @@ internal static partial class AssistantReply
             "desktop_press_keys" or "keyboard_act" => "keyboard shortcut",
             _ => "desktop action"
         }).Trim();
+
+    internal static string WithConfirmedProfile(string reply, string profile)
+    {
+        string clean = Regex.Replace(reply,
+            @"(?im)(?:^|(?<=[.!?])\s+)(?:I (?:couldn['’]t|could not|can['’]t|cannot|was unable to) (?:independently )?(?:confirm|verify) (?:the )?(?:active )?Chrome profile(?: after it opened)?)[.!]?(?=\s|$)", "").Trim();
+        return clean.Length == 0 ? $"Selected the {profile} Chrome profile." : clean;
+    }
+
+    internal static string WithSavedScreenshot(string reply, string path)
+    {
+        string description = Regex.Replace(reply,
+            @"(?im)(?:^|(?<=[.!?])\s+)(?:I (?:haven['’]t|didn['’]t|couldn['’]t|have not|did not) sav(?:e|ed) (?:the |this |a )?(?:screenshot|image)|I saved (?:the |this |a )?(?:screenshot|image)|Saved screenshot|The screenshot (?:was|is) (?:not )?saved)\b[^\r\n.!?]*(?:\.png)?[.!?]?", "").Trim();
+        return (description.Length == 0 ? "" : description + "\n\n") + $"Saved screenshot to {path}";
+    }
 
     internal static string VerifiedWindowSequence(string reply, IReadOnlyList<string> actions)
     {
@@ -40,9 +55,11 @@ internal static partial class AssistantReply
 
     internal static string DisplaySavedReply(string text, bool localSummary)
     {
+        if (text.Trim().Equals("See the activity timeline for what happened.", StringComparison.OrdinalIgnoreCase))
+            return "The saved record doesn't confirm the final outcome.";
         if (localSummary && (InternalStatus().IsMatch(text) || ToolIdentifier().IsMatch(text)))
             return text.Contains("Cancelled.", StringComparison.OrdinalIgnoreCase) ? "Stopped." :
-                "See the activity timeline for what happened.";
+                "The saved record doesn't confirm the final outcome.";
         if (!InternalStatus().IsMatch(text) && !ToolIdentifier().IsMatch(text)) return text;
 
         string clean = Clean(text);

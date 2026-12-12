@@ -41,8 +41,14 @@ internal static class DesktopMonitorCapture
         var directory = Directory.CreateDirectory(Path.Combine(pictures, "KYNOVELT Screenshots"));
         if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Screenshot folder redirects to another location.");
-        string name = $"Screenshot-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.png";
+        string stem = $"KYNOVELT-{DateTime.Now:yyyyMMdd-HHmmss}";
+        string name = stem + ".png";
         string path = Path.Combine(directory.FullName, name);
+        if (File.Exists(path))
+        {
+            name = $"{stem}-{Guid.NewGuid():N}.png";
+            path = Path.Combine(directory.FullName, name);
+        }
         var bytes = png.CopyBytes();
         try
         {

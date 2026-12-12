@@ -105,7 +105,8 @@ internal sealed partial class WorkspaceViewModel
                 t.Messages.Select(m => new SavedMessage(m.Author, m.Text, m.Time, m.ContextRole, m.ContextSummary, m.Run?.Id)).ToArray(),
                 t.Runs.Where(r => (r.Finished != null || r.Started == null) && Enum.TryParse<ExecutionStatus>(r.State, out _))
                     .Select(r => new SavedRun(r.Id, r.Title, r.Model, r.State, r.Time, r.Detail, r.Started, r.Finished,
-                        r.Steps.Select(a => new SavedAction(a.Id, a.Name, a.State, a.Target, a.Detail, a.Evidence, a.At)).ToArray(), r.ObjectiveStatus))
+                        r.Steps.Select(a => new SavedAction(a.Id, a.Name, a.State,
+                            a.Name.StartsWith("cli.", StringComparison.Ordinal) ? "" : a.Target, a.Detail, a.Evidence, a.At)).ToArray(), r.ObjectiveStatus))
                     .ToArray(), t.Session.Id)).ToArray(),
             RecentProjects.Take(24).ToArray(),
             SnapshotBehaviorSettings(),

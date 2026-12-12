@@ -13,6 +13,12 @@ namespace KYNOVELT.Desktop;
 internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel, IAsyncDisposable
 {
     private readonly Dispatcher ui;
+    private readonly CliSession cliSession = new();
+    internal AuthorizedWorkspace? DeveloperHomeOverride { get; init; }
+    internal string? ChromeLocalState { get; init; }
+    internal Func<string, string>? UserFolderResolver { get; init; }
+    internal string PicturesDirectory { get; init; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
     private readonly Func<ProviderConfiguration, SessionCredential, IDesktopConnection> connect;
     private readonly DispatcherTimer pulse;
     private string page = "Conversation", feedback = "", input = "", activity = "Idle";
@@ -441,21 +447,31 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         int userMessage = thread.Messages.Count;
         thread.Messages.Add(new("You", instruction));
         bool multiStep = selected.Connection is IAgentProvider;
-        AuthorizedWorkspace? syntheticScope = null;
-        if (work && !conversationOnly && ActiveWorkspace == null)
+        AuthorizedWorkspace? taskWorkspace = null;
+        if (multiStep && !conversationOnly && !isVision)
         {
-            try { syntheticScope = workspace.Value.OpenIsolatedFiles(); }
+            try
+            {
+                if (mode == PermissionMode.FullAccess && !readOnlyCompanion && ActiveWorkspace is not { Writable: false })
+                    taskWorkspace = UserFolderScope.FromInstruction(instruction, UserFolderResolver);
+                if (taskWorkspace == null && ActiveWorkspace == null && mode == PermissionMode.FullAccess &&
+                    !readOnlyCompanion && !graphicalIntent && !calculatorIntent &&
+                    (automaticAppDiscovery != null || AllowTerminalExecution))
+                    taskWorkspace = DeveloperHomeOverride ?? AuthorizedWorkspace.OpenProfile();
+                if (work && taskWorkspace == null && ActiveWorkspace == null)
+                    taskWorkspace = workspace.Value.OpenIsolatedFiles();
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or RejectedRequest)
             {
-                RestoreSubmission();
-                thread.Messages.RemoveAt(userMessage);
-                Feedback = "Windows could not prepare an isolated workspace. Select an authorized folder to continue.";
+                Feedback = ex is RejectedRequest ? ex.Message : "Windows could not open the requested folder.";
+                thread.Messages.Add(new("KYNOVELT", Feedback));
                 activeTaskFromBar = false;
                 End();
                 return;
             }
         }
-        var scope = multiStep && !isVision && !conversationOnly ? ActiveWorkspace ?? syntheticScope : null;
+        var scope = multiStep && !isVision && !conversationOnly ? taskWorkspace ?? ActiveWorkspace : null;
+        DeveloperPaths? developer = null;
         IToolRegistry tools;
         UserAuthority owner;
         ProjectContextReview? contextReview = null;
@@ -497,7 +513,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             var desktop = allowDesktopWindows || automaticTargets
                 ? new DesktopOperations(desktopTargets, graphicalWorker, selected.Label + " · " + selected.Config.Destination,
                     ContainsSessionSecret, ActiveWorkspace, ShowForegroundAttentionAsync, capabilities, automaticTargets, allowRoutineFullAccess)
-                : null;
+                {
+                    ChromeLocalState = ChromeLocalState,
+                    RequestedChromeProfile = allowRoutineFullAccess ? ChromeProfiles.RequestedName(instruction) : null
+                } : null;
             DesktopWindowNavigation? windowNavigation = automaticAppDiscovery == null ? null :
                 new(desktop, graphicalWorker, applicationCatalog, ContainsSessionSecret, applicationDiscovery, instruction);
             activeDesktopOperations = desktop;
@@ -520,7 +539,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     automaticTargets: automaticTargets,
                     followForeground: automaticTargets ? windowNavigation!.TryFollowForeground : null,
                     monitorNavigation: allowVisionTurn && allowRoutineFullAccess && automaticTargets ? windowNavigation : null,
-                    allowScreenshotSave: DesktopMonitorCapture.RequestsSave(instruction));
+                    allowScreenshotSave: DesktopMonitorCapture.RequestsSave(instruction)) { PicturesDirectory = PicturesDirectory };
                 registries.Add(coordinateTools);
                 if (automaticTargets) registries.Add(windowNavigation!.Register(capabilities.CanMutate));
                 if (automaticTargets && allowRoutineFullAccess && capabilities.CanMutate)
@@ -543,7 +562,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             }
             if (scope != null)
             {
-                if (work)
+                bool userRoot = scope.UserFolder != null || scope.IsProfileRoot;
+                if (userRoot)
+                {
+                    var verifier = new FilesystemTool.ObjectiveVerifier(scope, requestText, ContainsSessionSecret,
+                        allowRoutineFullAccess: allowRoutineFullAccess);
+                    registries.Add(new RegisteredTools((verifier.Schema, () => verifier)));
+                }
+                else if (work)
                 {
                     var verifier = new FilesystemTool.ObjectiveVerifier(scope, requestText, ContainsSessionSecret, desktop, allowRoutineFullAccess);
                     string destination = selected.Config.Destination.AbsoluteUri;
@@ -554,11 +580,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                         (SourceCheckTool.Definition, () => new SourceCheckTool(scope, destination, ContainsSessionSecret, allowRoutineFullAccess)),
                         (clarification.Schema, () => clarification)));
                 }
-                registries.Add(FilesystemTool.Register(scope, recoveryJournal, ShareFilePages ? selected.Config.Destination.AbsoluteUri : null,
-                    ContainsSessionSecret, includeArchives: work, includeManifestValidation: work, allowRoutineContentSharing: allowRoutineFullAccess));
-                if (syntheticScope == null) registries.Add(ProjectTool.Register(scope, recoveryJournal, processRegistry, commandCatalog,
+                registries.Add(FilesystemTool.Register(scope, !userRoot ? recoveryJournal : null,
+                    ShareFilePages || userRoot ? selected.Config.Destination.AbsoluteUri : null,
+                    ContainsSessionSecret, includeArchives: work && !userRoot, includeManifestValidation: work && !userRoot, allowRoutineContentSharing: allowRoutineFullAccess));
+                if (taskWorkspace == null) registries.Add(ProjectTool.Register(scope, recoveryJournal, processRegistry, commandCatalog,
                     ShareFilePages ? selected.Config.Destination.AbsoluteUri : null, ContainsSessionSecret, allowRoutineFullAccess));
-                if (IncludeProjectContext)
+                if (IncludeProjectContext && !userRoot)
                 {
                     contextReview = new ProjectContextReview(scope.Root, selected.Config.Destination.AbsoluteUri,
                         selected.DisplayName, selected.Config.Model);
@@ -567,6 +594,25 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 }
             }
 
+            // Native CLI and physical desktop capabilities coexist in this task. Read-only
+            // and dedicated practice sessions never acquire shell or write authority.
+            if (!readOnlyCompanion && !graphicalIntent && !calculatorIntent && !isVision &&
+                (automaticAppDiscovery != null || AllowTerminalExecution) && (allowRoutineFullAccess || scope != null))
+            {
+                var primary = allowRoutineFullAccess ? ActiveWorkspace : scope;
+                developer = new DeveloperPaths(primary, allowRoutineFullAccess, DeveloperHomeOverride, UserFolderResolver)
+                {
+                    ReportOutput = (id, output) => ui.BeginInvoke(() =>
+                    {
+                        if (!closing && !stopped && execution != null && inspected == run)
+                            run.Step(id, "cli.run").CommandOutput = output;
+                    }),
+                    OpenRecovery = () => store == null || store.NeedsReset ? null : recoveryJournal ??= new(store.RootDirectory)
+                };
+                registries.Add(UnifiedFiles.Register(developer, ContainsSessionSecret, recoveryJournal));
+                if (developer.Writable)
+                    registries.Add(CliTool.Register(developer, ContainsSessionSecret, cliSession, recoveryJournal));
+            }
             string? terminalScope = null;
             string applicationScope = "applications://approved";
             bool hasTerminalOrApp = AllowTerminalExecution || AllowApplicationControl || windowNavigation != null;
@@ -658,6 +704,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 : composed;
             var grants = tools.Declarations.Select(schema => new ScopeGrant(
                 schema.Name,
+                schema.Name.StartsWith("cli.", StringComparison.Ordinal) || schema.Name.StartsWith("fs.", StringComparison.Ordinal)
+                    ? developer!.Scope :
                 schema.Name == DesktopGlobalHotkey.Name ? DesktopGlobalHotkey.Scope :
                 schema.Name.StartsWith("window.", StringComparison.Ordinal) ||
                 schema.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
@@ -694,6 +742,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         owner.ChangeMode(mode); authority = owner;
         var observedPolicy = new ObservedPolicy(owner.Policy, ObserveProposal);
         var taskBudget = imageReview != null ? new ExecutionBudget(visionTurns * 2, TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(90)) :
+            developer != null ? UnifiedExecutionBudget :
             work && (!generalDesktop || ExtendedWorkBudget) ? WorkExecutionBudget :
             generalDesktop ? DesktopExecutionBudget :
             multiStep ? ExecutionTask.AgentBudget : ExecutionBudget.Default;
@@ -713,6 +762,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             if (multiStep)
             {
                 string agentObjective = observation?.Objective(instruction) ?? requestText;
+                if (scope?.UserFolder is { } folder)
+                    agentObjective += $"\n\nThe real Windows user folder {folder} is the authorized root for this task. " +
+                        "Use directory_create with a relative path or fs_mkdir with the user folder prefix. For directory_list use . for the root. " +
+                        "Use objective_verify for directory_create or text checks. For compound developer tasks use fs and cli tools with explicit folder paths.";
                 ToolRequest? contextRequest = null;
                 if (contextReview != null && scope != null)
                 {
@@ -746,6 +799,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 }
                 var effectiveLimits = imageReview != null ? new AgentLimits(visionTurns, visionTurns, 1, 64 * 1024, 32 * 1024) :
                     pureCalculator ? new AgentLimits(MaxTurns: 2, MaxActions: 1, MaxFailures: 1) :
+                    developer != null ? UnifiedAgentLimits :
                     generalDesktop ? DesktopAgentLimits : work ? WorkAgentLimits : AgentLimits.Default;
                 effectiveMaxTurns = effectiveLimits.MaxTurns;
                 var progress = new Progress<AgentProgress>(p =>
@@ -839,7 +893,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 {
                     outcome = await Task.Run(() => task.RunAgentAsync(new(agentObjective), provider, history,
                         offerFunctions, selected.Config.Timeout, effectiveLimits, token, progress, imageReview,
-                        contextRequest, work ? WaitForWorkAvailabilityAsync : null, turnImageReview, OnStreamDelta, effectiveEffort));
+                        contextRequest, work ? WaitForWorkAvailabilityAsync : null, turnImageReview, OnStreamDelta, effectiveEffort,
+                        requireScreenshot: mode == PermissionMode.FullAccess && DesktopMonitorCapture.RequestsSave(instruction)));
                 }
             }
             else
@@ -871,11 +926,20 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 a.Result.Status == ExecutionStatus.Verified && a.Name is "application.launch" or "desktop.close_app" or
                     "desktop.close_window" or "desktop.verify" or "application.list" or "desktop.list_windows"))
                 modelReply = AssistantReply.VerifiedWindowSequence(modelReply, VerifiedAppActions(outcome));
+            if (activeDesktopOperations?.ConfirmedChromeProfile is { } confirmed)
+                modelReply = AssistantReply.WithConfirmedProfile(modelReply, confirmed);
+            if (coordinateTools?.SavedScreenshot is { } saved)
+                modelReply = AssistantReply.WithSavedScreenshot(modelReply, saved);
+            else if (coordinateTools?.ScreenshotSaveFailed == true)
+                modelReply = "I captured the monitor, but Windows couldn't save and verify the PNG in Pictures.";
             bool desktopReply = outcome.Actions.Any(action => action.Name.StartsWith("desktop.", StringComparison.Ordinal) ||
+                action.Name.StartsWith("cli.", StringComparison.Ordinal) || action.Name.StartsWith("fs.", StringComparison.Ordinal) ||
                 action.Name.StartsWith("window.", StringComparison.Ordinal) ||
                 action.Name is "application.launch" or "application.list" or "screen.observe" or "keyboard.act" or "pointer.act");
+            bool userFolderReply = scope?.UserFolder != null && outcome.Status == ExecutionStatus.Verified &&
+                outcome.Actions.Any(a => a.Name is "file.read" or "directory.list" or "file.search" or "file.metadata");
             bool showModelReply = imageReview == null && modelReply.Length != 0 &&
-                (normalChat || !work || desktopReply || assessment.State == ObjectiveState.Completed);
+                (normalChat || !work || desktopReply || userFolderReply || assessment.State == ObjectiveState.Completed);
             bool rememberTurn = !isVision && (normalChat || outcome.Actions.Count != 0);
             string? recap = rememberTurn && !normalChat ? DescribeOutcome(outcome, assessment) : null;
             if (rememberTurn)
@@ -986,7 +1050,15 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         var step = run.Step(action.Id, action.Name);
         step.State = RunItem.Describe(result.Status.ToString());
         step.Detail = result.Message;
-        if (result.Evidence is ObjectiveEvidence objective)
+        if (result.Evidence is CliEvidence cli)
+        {
+            step.Target = cli.Command;
+            step.Badge = "CLI · " + cli.Command + " · " + (cli.TimedOut ? "timeout" : cli.Running ? "running" :
+                action.Name == "cli.background_stop" ? "stopped" : $"exit {cli.ExitCode}");
+            step.CommandOutput = cli.DisplayOutput;
+            step.Evidence = $"{cli.ElapsedMs} ms" + (cli.Pid == 0 ? "" : $" · PID {cli.Pid}");
+        }
+        else if (result.Evidence is ObjectiveEvidence objective)
         {
             step.Target = objective.Target;
             step.Evidence = string.Join("\n", objective.Requirements.Select(r => $"{r.Check} · {r.Target} · {r.State}"));
@@ -1004,6 +1076,13 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         }
         else if (result.Evidence is UiEvidence ui)
         {
+            if (action.Name == "desktop.capture_screen" && result.ModelData != null)
+            {
+                using var frame = System.Text.Json.JsonDocument.Parse(result.ModelData);
+                if (frame.RootElement.TryGetProperty("imageWidth", out var width) &&
+                    frame.RootElement.TryGetProperty("imageHeight", out var height))
+                    step.Badge = $"Vision · Captured {width}×{height}";
+            }
             step.Target = ui.Control;
             step.Evidence = $"{ui.Method}\nPractice PID {ui.ProcessId}\n{ui.Outcome}";
             run.Evidence = step.Evidence;
@@ -1022,6 +1101,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         }
         else if (result.Evidence is FilesystemEvidence fs)
         {
+            if (action.Name == "fs.patch") step.Badge = "Patch · " + result.Message.Replace("Updated ", "", StringComparison.Ordinal);
             step.Target = fs.Path;
             step.Evidence = fs.Method + "\n" + fs.Path + "\nObject " + fs.Identity +
                 (fs.Fingerprint == null ? "" : "\nSHA-256 " + fs.Fingerprint) +
@@ -1173,6 +1253,9 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         if (outcome.Status == ExecutionStatus.Cancelled) return "Stopped.";
         var actions = VerifiedAppActions(outcome);
         string summary = actions.Length == 0 ? "" : string.Join(" ", actions) + " ";
+        if (outcome.Actions.Count == 1 && outcome.Actions[0].Result.Status == ExecutionStatus.Verified &&
+            outcome.Actions[0].Name is "directory.create" or "file.create")
+            return outcome.Actions[0].Name == "directory.create" ? "Created the requested folder." : "Created the requested file.";
         if (assessment.State == ObjectiveState.Completed)
             return actions.Length == 0 ? "Done." : summary.TrimEnd();
         if (outcome.Status == ExecutionStatus.Verified && actions.Length > 0) return summary.TrimEnd();
@@ -1193,7 +1276,12 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 "The AI connection ended before I could finish.",
             _ when outcome.Status == ExecutionStatus.ConversationalReply => "I didn't get a usable reply.",
             FailureKind.Verification => "The last action's effect could not be verified.",
-            _ => "See the activity timeline for what happened."
+            FailureKind.ScopeOrPermission => "The requested action was outside the allowed workspace or permissions.",
+            FailureKind.Budget => "The task reached its execution limit before I could finish.",
+            _ when outcome.Actions.LastOrDefault()?.Result.Message == "Destination already exists." =>
+                "That name already exists, so I left it unchanged.",
+            _ when outcome.Actions.LastOrDefault()?.Name == "directory.create" => "I couldn't create the folder at the requested location.",
+            _ => "I couldn't verify that the requested task finished."
         });
     }
 
@@ -1369,7 +1457,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     }
     public void CancelCurrent()
     {
-        ui.VerifyAccess(); thread.Session.DiscardAmendment(); cancel?.Cancel();
+        ui.VerifyAccess(); thread.Session.DiscardAmendment(); cancel?.Cancel(); cliSession.StopAll();
         workClarification?.Clear();
         pending = null; answer = null; Refresh();
     }
@@ -1434,6 +1522,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         RevokeDesktopWindows();
     }
 
+    private static readonly ExecutionBudget UnifiedExecutionBudget = new(100, TimeSpan.FromMinutes(20), TimeSpan.FromMinutes(2));
+    private static readonly AgentLimits UnifiedAgentLimits = new(MaxTurns: 40, MaxActions: 60, MaxFailures: 8, MaxContextBytes: 384 * 1024);
     private static readonly ExecutionBudget DesktopExecutionBudget = new(40, TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(2));
     private static readonly AgentLimits DesktopAgentLimits = new(MaxTurns: 28, MaxActions: 36, MaxFailures: 4);
 
@@ -1511,6 +1601,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         await Task.WhenAny(codexShutdown, Task.Delay(TimeSpan.FromSeconds(2)));
         pulse.Stop();
         processRegistry.Changed -= OnProcessRegistryChanged;
+        cliSession.Dispose();
         processRegistry.Dispose();
         try { if (store != null && !store.NeedsReset) WriteLocal(Snapshot()); }
         catch (ObjectDisposedException) { }

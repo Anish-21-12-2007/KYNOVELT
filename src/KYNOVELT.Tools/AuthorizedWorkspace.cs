@@ -10,6 +10,12 @@ public sealed class AuthorizedWorkspace
     private readonly string identity;
     public string Root { get; }
     public bool Writable { get; }
+    internal bool IsProfileRoot { get; private init; }
+    internal static AuthorizedWorkspace OpenProfile() =>
+        new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), true, true) { IsProfileRoot = true };
+    internal string? UserFolder { get; private init; }
+    internal static AuthorizedWorkspace OpenNamed(string root, string alias) =>
+        new(root, writable: true, internalArea: false) { UserFolder = alias };
     internal string Identity => identity;
 
     private AuthorizedWorkspace(string path, bool writable, bool internalArea)
@@ -27,7 +33,7 @@ public sealed class AuthorizedWorkspace
             throw new RejectedRequest("Workspace folders require fixed local NTFS.");
         if (!internalArea)
         {
-            if (Root.Split('\\').Contains("AI_REFERENCES", StringComparer.OrdinalIgnoreCase))
+            if (Root.Split('\\').Any(IsReferenceDirectory))
                 throw new RejectedRequest("The owner's reference collection cannot be granted as a workspace.");
             string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (Within(profile, Root)) throw new RejectedRequest("Choose a specific workspace below the user profile.");
@@ -53,6 +59,16 @@ public sealed class AuthorizedWorkspace
 
     public string Resolve(string path, bool allowRoot = false)
     {
+        if (UserFolder is { } alias)
+        {
+            path = path.Replace('/', '\\');
+            foreach (var prefix in new[] { Root, alias, "~\\" + alias, "%USERPROFILE%\\" + alias,
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), alias) })
+            {
+                if (path.Equals(prefix, IgnoreCase)) { path = "."; break; }
+                if (path.StartsWith(prefix + "\\", IgnoreCase)) { path = path[(prefix.Length + 1)..]; break; }
+            }
+        }
         if (allowRoot && path == ".") return Root;
         if (ProjectIndexer.IsResearchPath(path))
             throw new RejectedRequest("The owner's reference collection is outside the workspace tools.");
@@ -64,6 +80,9 @@ public sealed class AuthorizedWorkspace
             CheckProtectedName(part);
         }
         var target = Path.Combine(Root, string.Join('\\', parts));
+        if ((IsProfileRoot || UserFolder != null) && parts.Any(IsReferenceDirectory) ||
+            IsProfileRoot && ProtectedRoots().Any(root => Within(target, root)))
+            throw new RejectedRequest("This location is outside the user file tools.");
         if (target.Length > 240) throw new RejectedRequest("Workspace paths are limited to 240 characters.");
         return target;
     }
@@ -86,6 +105,9 @@ public sealed class AuthorizedWorkspace
             Path.Combine(profile, ".kube"), Path.Combine(profile, ".gnupg") }
             .Where(x => x.Length > 3);
     }
+
+    internal static bool IsReferenceDirectory(string name) =>
+        name.Equals("AI_REFERENCES", IgnoreCase) || name.Equals("AI_REFFERENCES", IgnoreCase);
 
     internal static void CheckProtectedName(string value)
     {

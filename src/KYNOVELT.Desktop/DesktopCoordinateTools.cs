@@ -286,7 +286,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
 
     public string DescribeCheck(string kind, string reference) => kind == "controlState"
         ? operations.Describe(reference) : ResolveTarget(reference).Identity.Application +
-            (kind switch { "titleContains" => " · Window title", "windowOpened" => " · Opened",
+            (kind switch { "chromeProfile" => " · Chrome profile", "titleContains" => " · Window title", "windowOpened" => " · Opened",
                 "windowClosed" => " · Closed", _ => " · Open window" });
 
     public RequirementState CheckDesktop(string kind, string reference, string? expected, string? observation,
@@ -306,11 +306,23 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                 var geometry = target.Require();
                 if (!target.IsOrdinarySurface(geometry)) return RequirementState.Unverifiable;
                 if (kind == "windowOpen") return RequirementState.Verified;
+                bool requestedProfile = operations.RequestedChromeProfile is { } name &&
+                    name.Equals(expected, StringComparison.OrdinalIgnoreCase) &&
+                    target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase) && !target.IsChromeProfilePicker;
+                if (requestedProfile && operations.ConfirmChromeProfile(target)) return RequirementState.Verified;
+                if (kind == "chromeProfile" && !requestedProfile) return RequirementState.Unverifiable;
                 if (observation == null || !TryResolveObservation(observation, target, out var id, out var seen, out long generation, out _) ||
                     seen != geometry || generation != target.Generation)
                     return RequirementState.Unverifiable;
                 if (Volatile.Read(ref latestMonitor) is { } latest && id == latest.Observation.Id && latest.Task != task)
                     return RequirementState.Unverifiable;
+                if (kind == "chromeProfile")
+                {
+                    // Visual confirmation must refer to this task's current approved post-launch frame.
+                    return latestMonitor is { Approved: true } frame && frame.Task == task && frame.Observation.Id == id &&
+                        frame.Frame.Foreground?.Target == target && operations.ConfirmVisualProfile(target)
+                        ? RequirementState.Verified : RequirementState.Unverifiable;
+                }
                 string title = target.ReadTitle(geometry);
                 if (Sensitive(title) || InteractiveActionSafety.IsProtectedSurface(title))
                     return RequirementState.Unverifiable;
@@ -404,6 +416,8 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
     {
         string baseJson = operations.RecordPostActionSample(target, postSample);
         var node = JsonNode.Parse(baseJson)!.AsObject();
+        if (operations.ConfirmedChromeProfile != null && operations.ConfirmChromeProfile(target))
+            node["chromeProfileVerified"] = true;
         if (node["obs"] != null)
             node["postObs"] = node["obs"]!.DeepClone();
         if (!string.IsNullOrWhiteSpace(focusedRole))
@@ -806,6 +820,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                             throw new RejectedRequest("Window access was revoked.", FailureKind.ScopeOrPermission);
                     }
 
+                    string? pickerCard = null;
                     void ConfirmObservedSurface()
                     {
                         ct.ThrowIfCancellationRequested();
@@ -816,6 +831,10 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                                  DesktopCoordinateInput.HitTestEligible(plan.Target, plan.Geometry,
                                      plan.ScreenAtX, plan.ScreenAtY, owner.Sensitive, requireForeground: !plan.Monitor).Current.Name))))
                             throw new RejectedRequest("The pointer target now requires explicit review.", FailureKind.ScopeOrPermission);
+                        if (owner.operations.RequestedChromeProfile != null && plan.Op is ("click" or "doubleClick") &&
+                            plan.Target.IsChromeProfilePicker)
+                            pickerCard = DesktopCoordinateInput.HitTestEligible(plan.Target, plan.Geometry,
+                                plan.ScreenAtX, plan.ScreenAtY, owner.Sensitive, requireForeground: !plan.Monitor).Current.Name;
                         if (frame != null) owner.VerifyScreenPixels(frame, ct);
                         else
                         {
@@ -901,6 +920,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                     var observed = plan.Op is "click" or "doubleClick"
                         ? owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: true) : plan.Target;
                     var postSample = observed.Inspect(owner.Sensitive, ct);
+                    if (pickerCard != null) owner.operations.ConfirmChromeProfile(observed, pickerCard);
                     return (owner.BuildPostActionPayload(observed, postSample), measured);
                 }, context.Cancellation).ConfigureAwait(false);
 

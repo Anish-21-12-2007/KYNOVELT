@@ -10,13 +10,17 @@ internal sealed partial class DesktopCoordinateTools
     private readonly DesktopWindowNavigation? monitorNavigation;
     private MonitorObservation? latestMonitor;
     private readonly bool allowScreenshotSave;
+    internal string PicturesDirectory { get; init; } = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
+    internal string? SavedScreenshot { get; private set; }
+    internal bool ScreenshotSaveFailed { get; private set; }
 
     private sealed record MonitorObservation(Guid Task, VisionObservation Observation, DesktopMonitorCapture.Frame Frame,
         bool Approved = false);
 
     private static readonly ToolSchema MonitorCaptureSchema = new("desktop.capture_screen", "desktop_capture_screen",
         "Capture the full active Windows monitor including wallpaper, taskbar and visible apps. Protected windows are masked. The PNG is attached to the next request even without an input target. Use obs, imageWidth and imageHeight for pointer actions inside eligible visible apps. Recapture after changes.",
-        """{"type":"object","properties":{"saveToDisk":{"type":"boolean","description":"Save a PNG to Pictures only when the user asks to take or save a screenshot. Defaults to false."}},"additionalProperties":false}""", AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
+        """{"type":"object","properties":{"saveToDisk":{"type":"boolean","description":"Save a PNG to Pictures only when the user asks to take or save a screenshot. An explicit screenshot request automatically saves the first capture."}},"additionalProperties":false}""", AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private static readonly IReadOnlyDictionary<string, (ToolSchema Schema, string Gesture)> MonitorPointerSchemas =
         new Dictionary<string, (ToolSchema, string)>(StringComparer.Ordinal)
@@ -122,7 +126,7 @@ internal sealed partial class DesktopCoordinateTools
             if (save && !owner.allowScreenshotSave)
                 throw new RejectedRequest("Saving a screenshot requires a direct user request.", FailureKind.ScopeOrPermission);
             return accepted = new(owner.operations.Scope, "Active Windows monitor", arguments,
-                save ? "Capture the monitor and save the reviewed PNG in Pictures." :
+                owner.allowScreenshotSave && owner.SavedScreenshot == null ? "Capture the monitor and save the reviewed PNG in Pictures." :
                     "Capture the active monitor with protected windows masked for the selected vision provider.");
         }
 
@@ -152,19 +156,21 @@ internal sealed partial class DesktopCoordinateTools
                 Volatile.Write(ref owner.pendingVisionObservation, observation);
                 owner.stageVisionObservation?.Invoke(observation);
                 owner.onLocalFrameCaptured?.Invoke(frame.Png, $"Active monitor · {frame.Png.Width}×{frame.Png.Height}");
-                using var args = JsonDocument.Parse(details.Payload);
-                bool save = args.RootElement.TryGetProperty("saveToDisk", out var flag) && flag.GetBoolean();
+                // Only the user's instruction authorizes persistence. Recovery frames stay in memory.
+                bool save = owner.allowScreenshotSave && owner.SavedScreenshot == null;
                 string? savedInPictures = null;
                 if (save)
                 {
                     try
                     {
                         savedInPictures = DesktopMonitorCapture.SaveScreenshot(frame.Png,
-                            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures"),
-                            context.Cancellation);
+                            owner.PicturesDirectory, context.Cancellation);
+                        owner.SavedScreenshot = System.IO.Path.Combine(owner.PicturesDirectory, savedInPictures);
+                        owner.ScreenshotSaveFailed = false;
                     }
                     catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
                     {
+                        owner.ScreenshotSaveFailed = true;
                         return new(ExecutionStatus.ExecutionFailed, "Monitor captured, but the PNG could not be saved and verified in Pictures.",
                             Failure: FailureKind.Verification);
                     }

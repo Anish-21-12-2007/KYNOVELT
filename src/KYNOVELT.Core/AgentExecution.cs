@@ -41,7 +41,9 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
     {
         bool failedApplicationLaunch = schema?.Name == "application.launch" &&
             result is { Status: ExecutionStatus.Unverified, Evidence: ApplicationLaunchEvidence { Outcome: "Failed" } };
-        string? data = result.Status == ExecutionStatus.Verified || failedApplicationLaunch ? result.ModelData : null;
+        bool developerFailure = result.Status == ExecutionStatus.ExecutionFailed && schema != null &&
+            (schema.Name.StartsWith("cli.", StringComparison.Ordinal) || schema.Name.StartsWith("fs.", StringComparison.Ordinal));
+        string? data = result.Status == ExecutionStatus.Verified || failedApplicationLaunch || developerFailure ? result.ModelData : null;
         if (schema?.Name == "application.launch" && result.Evidence is ApplicationLookupEvidence lookup)
             data = JsonSerializer.Serialize(new { candidates = lookup.Candidates });
         if (data != null)
@@ -123,7 +125,7 @@ public sealed partial class ExecutionTask
         Func<CancellationToken, Task>? waitToContinue = null,
         Func<AgentRequest, CancellationToken, Task<ApprovedAgentImage?>>? turnImageReview = null,
         Action<ProviderTextDelta>? onStreamDelta = null,
-        string? reasoningEffort = null)
+        string? reasoningEffort = null, bool requireScreenshot = false)
     {
         if (limits.MaxTurns is < 1 or > 100 || limits.MaxActions is < 1 or > 100 || limits.MaxFailures is < 1 or > 20 ||
             limits.MaxContextBytes is < 256 or > 1024 * 1024 || limits.MaxOutputBytes is < 128 or > 256 * 1024 ||
@@ -164,6 +166,7 @@ public sealed partial class ExecutionTask
             int failures = 0, attemptedCalls = 0;
             int completionReminders = 0, monitorReviewRetries = 0;
             bool monitorRecovery = names.ContainsKey("desktop.capture_screen");
+            bool unified = names.ContainsKey("cli.run") && names.ContainsKey("fs.patch");
             bool compoundDesktop = names.ContainsKey("desktop.verify") &&
                 (objective.Text.Contains(" then ", StringComparison.OrdinalIgnoreCase) ||
                  objective.Text.Contains(" followed by ", StringComparison.OrdinalIgnoreCase));
@@ -266,9 +269,34 @@ public sealed partial class ExecutionTask
                 }
                 if (reply.Calls.Count == 0)
                 {
+                    // A model may describe an explicit screenshot request without invoking capture.
+                    // Only the trusted host can request this one fallback, through normal authorization.
+                    if (requireScreenshot && monitorRecovery && turnImageReview != null &&
+                        turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && claims.Count < budget.MaxSteps &&
+                        results.All(a => a.Name != "desktop.capture_screen"))
+                    {
+                        const string capture = "desktop.capture_screen";
+                        attemptedCalls++;
+                        progress?.Report(new(turn, null) { ActiveTool = capture });
+                        var frame = await DispatchAsync(new($"host-screenshot-{Guid.NewGuid():N}", capture, "{}"), token, fromAgent: true);
+                        var action = new AgentAction(capture, frame);
+                        results.Add(action);
+                        progress?.Report(new(turn, null, action));
+                        if (frame.Status != ExecutionStatus.Verified) return End(frame.Status, frame.Message, frame.Failure);
+                        currentObjective = objective.Text + "\n\nThe requested screenshot was saved. Describe the attached frame. Monitor metadata: " + frame.ModelData;
+                        continue;
+                    }
                     if (string.IsNullOrWhiteSpace(reply.Text))
                         return End(ExecutionStatus.ProviderFailed, "Provider returned no final text or action.", FailureKind.Provider);
-                    if (compoundDesktop && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && completionReminders < 2 &&
+                    if (unified && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && completionReminders < 2 &&
+                        results.LastOrDefault() is { Name: "cli.run", Result.Status: ExecutionStatus.ExecutionFailed })
+                    {
+                        completionReminders++;
+                        currentObjective = objective.Text + "\n\nThe last command failed. Inspect the returned diagnostics, correct the underlying error within scope with fs_patch, then rerun the check. If blocked, explain the remaining error.";
+                        continue;
+                    }
+                    if (compoundDesktop && !results.Any(a => a.Name.StartsWith("cli.", StringComparison.Ordinal) ||
+                        a.Name.StartsWith("fs.", StringComparison.Ordinal)) && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && completionReminders < 2 &&
                         results.Any(action => action.Result.Status == ExecutionStatus.Verified &&
                             (action.Name == "application.launch" || IsDesktopInput(action.Name))) &&
                         ObjectiveAssessment.From(Id, End(ExecutionStatus.Verified, "")).State != ObjectiveState.Completed)
@@ -386,7 +414,8 @@ public sealed partial class ExecutionTask
                     if (result.Status == ExecutionStatus.Verified)
                     {
                         desktopRetries.Remove(call.Name);
-                        captureForHandoff = monitorRecovery && result.RefreshMonitor && turnImageReview != null;
+                        if (call.Name == "desktop.capture_screen") captureForHandoff = false;
+                        else captureForHandoff |= monitorRecovery && result.RefreshMonitor && turnImageReview != null;
                     }
                     bool recoverDesktop = monitorRecovery &&
                         result.Status is (ExecutionStatus.Rejected or ExecutionStatus.Unverified or ExecutionStatus.ExecutionFailed) &&
@@ -432,7 +461,10 @@ public sealed partial class ExecutionTask
                     if (scrollBoundary || rediscoverAfterLaunch || closeNeedsAttention) reobserveDesktop = FailureKind.Validation;
                     if (scrollBoundary || rediscoverAfterLaunch || closeNeedsAttention || result.Status == ExecutionStatus.Rejected) ineffective.Add((call.Name, call.Arguments));
                     names.TryGetValue(call.Name, out var callSchema);
-                    feedback.Add(ToolFeedback.From(result, callSchema));
+                    var returned = ToolFeedback.From(result, callSchema);
+                    if (unified && result.Status == ExecutionStatus.ExecutionFailed && call.Name == "cli.run")
+                        returned = returned with { Recovery = "Inspect stdout and stderr, correct the source, then rerun the command. Do not retry unchanged failures." };
+                    feedback.Add(returned);
                 }
                 if (imageReview == null) exchanges.Add(new(reply, feedback.AsReadOnly()));
                 if ((captureForRecovery || captureForHandoff) && turn < limits.MaxTurns && attemptedCalls < limits.MaxActions &&

@@ -106,7 +106,8 @@ public static class ProjectIndexer
     {
         int separator = workspaceRelativePath.IndexOfAny(['\\', '/']);
         var topLevelName = separator < 0 ? workspaceRelativePath.AsSpan() : workspaceRelativePath.AsSpan(0, separator);
-        return topLevelName.Equals("AI_REFERENCES", StringComparison.OrdinalIgnoreCase);
+        return topLevelName.Equals("AI_REFERENCES", StringComparison.OrdinalIgnoreCase) ||
+            topLevelName.Equals("AI_REFFERENCES", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static string ResolveProjectPath(AuthorizedWorkspace scope, string path, bool allowRoot = false)

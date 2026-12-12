@@ -246,10 +246,15 @@ internal sealed class ActionCard(Guid id, string name) : Observable
     public string Preview { get => preview; set { if (Set(ref preview, value)) Changed(nameof(HasDetails)); } }
     public bool HasDetails => !string.IsNullOrWhiteSpace(Target) || !string.IsNullOrWhiteSpace(Detail) || !string.IsNullOrWhiteSpace(Evidence);
     public string CompactIcon => IsVerified ? "✓" : IsFailed ? "✕" : IsAwaitingApproval ? "!" : "⋯";
-    public string CompactSummary => FormatCompactSummary(Name, Target, IsVerified);
+    private string badge = "", commandOutput = "";
+    public string Badge { get => badge; set { if (Set(ref badge, value)) Changed(nameof(CompactSummary)); } }
+    public string CommandOutput { get => commandOutput; set { if (Set(ref commandOutput, value)) Changed(nameof(HasCommandOutput)); } }
+    public bool HasCommandOutput => CommandOutput.Length != 0;
+    public string CompactSummary => Badge.Length > 0 ? Badge : FormatCompactSummary(Name, Target, IsVerified);
 
     private static string FormatCompactSummary(string tool, string rawTarget, bool verified)
     {
+        if (tool.StartsWith("cli.", StringComparison.Ordinal)) return "CLI · " + (rawTarget.Length > 0 ? rawTarget : "Command");
         if (tool == "application.list") return "List apps";
         if (tool is "window.list" or "desktop.list_windows") return "List windows";
 
@@ -271,6 +276,16 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "application.launch" => verified ? "Opened" : "Open",
             "application.focus" => verified ? "Focused" : "Focus",
             "application.close" or "desktop.close_app" or "desktop.close_window" => verified ? "Closed" : "Close",
+            "fs.list" => "List folder",
+            "fs.glob" => "Find files",
+            "fs.grep" => "Search text",
+            "fs.read" => "Read",
+            "fs.write" => verified ? "Wrote" : "Write",
+            "fs.patch" => "Patch",
+            "fs.mkdir" => verified ? "Created folder" : "Create folder",
+            "fs.move" => "Move",
+            "fs.copy" => "Copy",
+            "fs.delete" => "Remove",
             "file.create" => verified ? "Created" : "Create",
             "file.edit" or "project.patch" => verified ? "Edited" : "Edit",
             "file.read" or "project.read" => verified ? "Read" : "Read",

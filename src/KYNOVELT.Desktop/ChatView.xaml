@@ -74,6 +74,12 @@
                             <StackPanel Margin="19,4,0,6">
                                 <TextBlock Text="{Binding State}" FontSize="12" Foreground="{DynamicResource Muted}" />
                                 <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12.5" />
+                                <TextBox Text="{Binding CommandOutput,Mode=OneWay}" IsReadOnly="True" TextWrapping="NoWrap"
+                                         Visibility="{Binding HasCommandOutput,Converter={StaticResource Visible}}"
+                                         AutomationProperties.Name="Command output" MaxHeight="178" Padding="9,7" Margin="0,6,0,2"
+                                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                         Background="{DynamicResource HudElevated}" Foreground="{DynamicResource Ink}"
+                                         BorderThickness="0" FontFamily="Cascadia Mono, Consolas" FontSize="12" />
                                 <TextBox Text="{Binding Evidence,Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="110"
                                          VerticalScrollBarVisibility="Auto" Background="Transparent" BorderThickness="0"
                                          Foreground="{DynamicResource Muted}" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" />

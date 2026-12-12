@@ -44,6 +44,33 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
     private readonly ComputerUseCapabilities capabilities = capabilities ?? ComputerUseCapabilities.Full;
     internal ComputerUseCapabilities Capabilities => capabilities;
     internal bool AllowsRoutineFullAccess => allowRoutineFullAccess;
+    internal string? ChromeLocalState { get; init; }
+    internal string? RequestedChromeProfile { get; init; }
+    private string? confirmedProfileTarget;
+    internal string? ConfirmedChromeProfile => confirmedProfileTarget == null ? null : RequestedChromeProfile;
+    internal bool ConfirmVisualProfile(DesktopTarget target)
+    {
+        if (RequestedChromeProfile == null || IsRevoked || !target.MightBeForeground() || target.IsChromeProfilePicker ||
+            !target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase)) return false;
+        confirmedProfileTarget = target.Id;
+        return true;
+    }
+    internal bool ConfirmChromeProfile(DesktopTarget target, string? selectedCard = null)
+    {
+        if (IsRevoked || RequestedChromeProfile is not { } name ||
+            !target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase) ||
+            target.IsChromeProfilePicker) return false;
+        if (confirmedProfileTarget == target.Id) return true;
+        if (selectedCard != null && new ChromeProfiles(name, null, false).MatchesCard(selectedCard))
+        {
+            confirmedProfileTarget = target.Id;
+            return true;
+        }
+        var profile = ChromeProfiles.Read(name, ChromeLocalState);
+        if (!profile.Active) return false;
+        confirmedProfileTarget = target.Id;
+        return true;
+    }
     internal IReadOnlyList<DesktopTarget> Targets
     {
         get { lock (stateGate) return [.. windows, .. taskTargets]; }
@@ -992,11 +1019,11 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
 
                     if (schema.Name == "window.invoke" && desk.capabilities.CanClick &&
                         desk.FindForegroundSuccessor != null && r.Geometry.ActivePopupHandle == 0 &&
-                        DesktopTarget.IsChromePicker(r.Target.Identity.Image, r.Target.Identity.Title))
+                        r.Target.IsChromeProfilePicker)
                     {
                         var (nextTarget, sample) = await desk.Worker.RunAsync(ct =>
                             desk.InvokeChromeProfile(r, Before, ct), token, TimeSpan.FromSeconds(8));
-                        outcome = "Chrome opened the selected profile window.";
+                        outcome = desk.ConfirmChromeProfile(nextTarget, r.Node.Label) ? "Chrome profile selection verified." : "Chrome opened the selected profile window.";
                         data = desk.CommitSampleWithObservedState(nextTarget, sample, outcome);
                     }
                     else if (schema.Name is "window.navigate_text" or "window.drag_select")

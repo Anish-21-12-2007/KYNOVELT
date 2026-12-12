@@ -7,12 +7,29 @@ namespace ProcessFixture;
 
 internal static class DesktopObjectiveWindow
 {
+    // Offline fixture. Open the scaffold as local files and display the verified
+    // sample color in a native window. This is not a browser renderer.
+    internal static int ShowLocalSite()
+    {
+        if (!System.IO.File.ReadAllText("site/index.html").Contains("Ready") ||
+            !System.IO.File.ReadAllText("site/style.css").Contains("#275297") ||
+            !System.IO.File.ReadAllText("site/app.js").Contains("fixture")) return 3;
+        var window = new Window
+        {
+            Background = new SolidColorBrush(Color.FromRgb(39, 82, 151)), Topmost = true,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen, Width = 560, Height = 360,
+            Title = "Offline site preview", Content = new TextBlock { Text = "Ready", Margin = new Thickness(18) }
+        };
+        window.ContentRendered += (_, _) => Console.WriteLine("Preview ready " + Environment.ProcessId);
+        return new Application().Run(window);
+    }
+
     internal static int Run(bool browser, bool checkbox = false, string? closePrompt = null)
     {
         var panel = new StackPanel { Margin = new Thickness(60) };
         var window = new Window
         {
-            Title = checkbox ? "KYNOVELT scratch checkbox fixture" : browser ? "Chrome profile picker fixture" : "Visual Studio Code fixture",
+            Title = checkbox ? "KYNOVELT scratch checkbox fixture" : browser ? "Who's using Chrome? · Chrome profile picker fixture" : "Visual Studio Code fixture",
             WindowState = browser ? WindowState.Maximized : WindowState.Normal,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Width = 590,
@@ -46,9 +63,14 @@ internal static class DesktopObjectiveWindow
                 panel.Children.Clear();
                 window.Title = "Perplexity browser fixture";
                 AddText("Perplexity profile active");
+                AddButton("Search gemini", () =>
+                {
+                    window.Title = "Gemini search results";
+                    AddText("Search results for Gemini");
+                });
                 AddButton("Search codex", () =>
                 {
-                    panel.Children.RemoveAt(1);
+                    panel.Children.RemoveAt(2);
                     window.Title = "codex search results · Perplexity fixture";
                     AddText("Search results for codex");
                 });

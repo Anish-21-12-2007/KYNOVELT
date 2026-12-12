@@ -215,7 +215,7 @@ public partial class WorkspaceTests
             vm.BarInput = "What did we verify?";
             await vm.SubmitBarAsync();
             Assert.Equal("Create a marker.", histories[^1][0].Text);
-            Assert.Equal("See the activity timeline for what happened.", histories[^1][1].Text);
+            Assert.Equal("Created the requested file.", histories[^1][1].Text);
             Assert.DoesNotContain("private-file.txt", histories[^1][1].Text);
             Assert.Equal(2, histories[^1].Length);
             Assert.Equal("Acknowledged.", vm.BarLastReply);

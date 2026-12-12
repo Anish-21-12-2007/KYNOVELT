@@ -293,7 +293,7 @@ public partial class MainWindow : Window
     internal void SelectMode(object sender, RoutedEventArgs e) =>
         vm.SelectMode(Enum.Parse<PermissionMode>((string)((MenuItem)sender).Tag),
             () => MessageBox.Show(this,
-                "Allow routine actions, including opening and closing apps? Full desktop screenshots, including the taskbar, notifications and other apps, and enabled workspace reads can go to the selected AI provider without another prompt. Recognized protected windows are masked. High-impact actions require approval.",
+                "Allow routine actions, including opening and closing apps and creating or reading files in user folders you name? Full desktop screenshots, including the taskbar, notifications and other apps, and enabled workspace reads can go to the selected AI provider without another prompt. Developer commands run as your Windows user without a sandbox. File contents and command output can go to the selected provider. Recognized protected windows are masked. High-impact actions require approval.",
                 "Activate Full Access?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
 
     private void ShowVoiceModeWindow()

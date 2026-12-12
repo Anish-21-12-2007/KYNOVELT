@@ -422,14 +422,17 @@ public partial class WorkspaceTests
         {
             switch (++turn)
             {
-                case 1: return ActionReply("application.launch", new { appId = edge.Id }, turn);
+                case 1: return ActionReply("application.list", new { }, turn);
                 case 2:
+                    Assert.All(LastData(request).EnumerateArray(), app => Assert.True(app.GetProperty("canLaunchWithoutReview").GetBoolean()));
+                    return ActionReply("application.launch", new { appId = edge.Id }, turn);
+                case 3:
                     edgeId = LastData(request).GetProperty("target").GetString()!;
                     return ActionReply("application.launch", new { appId = code.Id }, turn);
-                case 3:
+                case 4:
                     codeId = LastData(request).GetProperty("target").GetString()!;
                     return ActionReply("desktop.close_app", new { nameOrHandle = edgeId }, turn);
-                case 4:
+                case 5:
                     Assert.Equal(1, LastData(request).GetProperty("closed").GetInt32());
                     return ActionReply("desktop.verify", new { checks = new[] {
                         new { kind = firstCheck, reference = edgeId },
@@ -445,7 +448,7 @@ public partial class WorkspaceTests
         vm.Input = "Open Microsoft Edge, then open VS Code, then close Microsoft Edge";
         var reviews = await RunObjectiveFixture(vm);
         Assert.True(error == null, error + "\n" + WindowRunSummary(vm));
-        Assert.DoesNotContain(reviews, review => review.Action.Tool is "desktop.close_app" or "desktop.verify");
+        Assert.Empty(reviews);
         Assert.Equal(ObjectiveState.Completed, vm.Inspected!.ObjectiveStatus);
         Assert.Equal("Opened Microsoft Edge and Visual Studio Code, then closed Microsoft Edge.",
             Assert.Single(vm.SelectedThread.Messages, m => m.IsAssistant).DisplayText);
@@ -476,9 +479,15 @@ public partial class WorkspaceTests
     [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "IsWindow", ExactSpelling = true)]
     private static extern bool IsFixtureWindow(nint hwnd);
 
-    private static WorkspaceViewModel ObjectiveFixtureWorkspace(ApplicationCatalog catalog, AgentFixture provider, bool vision)
+    private static WorkspaceViewModel ObjectiveFixtureWorkspace(ApplicationCatalog catalog, AgentFixture provider, bool vision,
+        string? userFolder = null)
     {
-        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, automaticAppDiscovery: _ => catalog);
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider, automaticAppDiscovery: _ => catalog)
+        {
+            ChromeLocalState = userFolder == null ? null : Path.Combine(userFolder, "Local State"),
+            UserFolderResolver = userFolder == null ? null : _ => userFolder,
+            PicturesDirectory = userFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures)
+        };
         FillProfile(vm, ProviderKind.OpenAI, "Offline desktop objective fixture");
         vm.Form.Model = "gpt-6-luna";
         vm.Form.Tools = true;

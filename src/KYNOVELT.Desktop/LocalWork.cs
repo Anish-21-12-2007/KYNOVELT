@@ -64,19 +64,28 @@ internal sealed partial class WorkspaceViewModel
         if (verb is "/open" or "/check")
         {
             bool app = verb == "/open";
-            if (app && !AllowApplicationControl || !app && !AllowTerminalExecution)
+            bool fullLaunch = app && mode == PermissionMode.FullAccess && ComputerUseEnabled &&
+                CurrentComputerUseCapabilities.CanMutate && CompanionDesktopAvailable;
+            if (app && !fullLaunch && !AllowApplicationControl || !app && !AllowTerminalExecution)
                 throw new RejectedRequest(app ? "Enable application control and approve an app in Terminal & Apps." :
                     "Enable terminal execution in Terminal & Apps first.");
             // Each supported command or application already pins its installation directory.
             string terminal = ActiveWorkspace?.Root ?? "terminal://catalog";
             grant = app ? "applications://approved" : terminal;
-            tools = TerminalTool.Register(processRegistry, commandCatalog, applicationCatalog, terminal, "applications://approved",
+            var catalog = applicationCatalog;
+            if (fullLaunch)
+            {
+                catalog.IncludePathApplication(argument);
+                if (catalog.Find(argument) is { } requested && TerminalTool.IsRoutineLaunch(requested, fullAccess: true))
+                    catalog = new ApplicationCatalog([requested with { ApprovedByUser = true, AllowArguments = false }]);
+            }
+            tools = TerminalTool.Register(processRegistry, commandCatalog, catalog, terminal, "applications://approved",
                 ActiveWorkspace?.Root, knownCredential: ContainsSessionSecret, includeTerminalTools: !app, includeApplicationTools: app);
             if (app)
             {
-                var entry = applicationCatalog.Find(argument);
+                var entry = catalog.Find(argument);
                 if (entry is not { Available: true, ApprovedByUser: true })
-                    throw new RejectedRequest("Discover installed apps and approve the exact target in Terminal & Apps.");
+                    throw new RejectedRequest("Enable application control, discover installed apps and approve the exact target in Terminal & Apps.");
                 var running = TrackedProcesses.FirstOrDefault(p => p.IsApplication && p.CommandOrAppId == entry.Id &&
                     p.LifecycleState == "Running" && p.ExecutableSha256 == entry.Sha256);
                 if (running != null)

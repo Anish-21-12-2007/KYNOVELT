@@ -79,6 +79,7 @@ internal sealed partial class WorkspaceViewModel
 {
     private void ReleaseConversationGrants()
     {
+        cliSession.StopAll();
         activeDesktopOperations?.Revoke();
         RevokeDesktopWindows();
         ActiveWorkspace = null;

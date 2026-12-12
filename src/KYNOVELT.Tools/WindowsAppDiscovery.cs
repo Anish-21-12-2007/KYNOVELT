@@ -62,6 +62,9 @@ internal static class WindowsAppDiscovery
             }
         }
 
+        AddDirect("windows-powershell", "Windows PowerShell",
+            Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+            "Windows System32", ApplicationKind.Console);
         ReadShortcuts((name, path) => AddDirect(Id(path), name, path, "Start Menu shortcut"), token);
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         foreach (string root in new[] { local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -121,7 +124,7 @@ internal static class WindowsAppDiscovery
             if (!IsDisplayName(name) || !Path.IsPathFullyQualified(path) ||
                 !Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith(packageRoot, StringComparison.OrdinalIgnoreCase) ||
-                BlockedExecutables.Contains(Path.GetFileNameWithoutExtension(path)) ||
+                (id != "windows-powershell" && BlockedExecutables.Contains(Path.GetFileNameWithoutExtension(path))) ||
                 ApplicationCatalog.ContainsUnsafeProtocol(path) || paths.Contains(path) || ids.Contains(id))
                 return false;
             try
@@ -140,6 +143,34 @@ internal static class WindowsAppDiscovery
         }
     }
 
+    // Resolve one GUI executable by exact basename, never a command line, script,
+    // working-directory search or relative PATH entry. Pin it like a shortcut target.
+    internal static ApprovedApplicationEntry? FromPath(string query)
+    {
+        if (query.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) query = query[..^4];
+        if (query.Length is < 1 or > 80 || !query.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
+            BlockedExecutables.Contains(query)) return null;
+        foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        {
+            string directory = entry.Trim(' ', '"');
+            if (!Path.IsPathFullyQualified(directory) || directory.StartsWith('\\') ||
+                AuthorizedWorkspace.Within(directory, Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ||
+                AuthorizedWorkspace.Within(directory, Path.GetTempPath())) continue;
+            try
+            {
+                string path = Path.Combine(directory, query + ".exe");
+                if (!File.Exists(path) || ApplicationCatalog.ContainsUnsafeProtocol(path)) continue;
+                using var file = File.OpenRead(path);
+                using var pe = new System.Reflection.PortableExecutable.PEReader(file);
+                if (pe.PEHeaders.PEHeader?.Subsystem != System.Reflection.PortableExecutable.Subsystem.WindowsGui) continue;
+                var pinned = CommandCatalog.PinExecutable(path);
+                return new(Id(pinned.Path), query, pinned.Path, pinned.Sha256, false, "Installed PATH application", true);
+            }
+            catch (Exception e) when (e is RejectedRequest or BadImageFormatException or IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
+        return null;
+    }
+
     internal static bool IsPackageIdentity(string? value)
     {
         if (value is not { Length: > 10 and <= 128 } || value.Count(c => c == '!') != 1 ||
@@ -149,7 +180,8 @@ internal static class WindowsAppDiscovery
         return split > 0 && family.Length - split == 14 &&
             !family.StartsWith("MicrosoftWindows.Client", StringComparison.OrdinalIgnoreCase) &&
             !family.Contains("Microsoft.SecHealthUI", StringComparison.OrdinalIgnoreCase) &&
-            !family.StartsWith("Microsoft.WindowsTerminal", StringComparison.OrdinalIgnoreCase) &&
+            (!family.StartsWith("Microsoft.WindowsTerminal", StringComparison.OrdinalIgnoreCase) ||
+             value.Equals("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", StringComparison.OrdinalIgnoreCase)) &&
             !family.StartsWith("Microsoft.WindowsStore", StringComparison.OrdinalIgnoreCase) &&
             !family.StartsWith("Microsoft.AAD", StringComparison.OrdinalIgnoreCase) &&
             !family.Contains("AccountsControl", StringComparison.OrdinalIgnoreCase) &&

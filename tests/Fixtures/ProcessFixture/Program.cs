@@ -50,6 +50,7 @@ internal static class Program
             "--env-dump" => RunEnvDump(),
             "--codex-rpc" => CodexRpcFixture.Run(args.Skip(1).FirstOrDefault()),
             "--window" => RunWindow(args),
+            "--site-preview" => DesktopObjectiveWindow.ShowLocalSite(),
             "--gesture-window" => GestureWindow.Run(args),
             "--checkbox-window" => DesktopObjectiveWindow.Run(browser: false, checkbox: true),
             _ => UnknownMode(args[0])
@@ -108,6 +109,8 @@ internal static class Program
             UseShellExecute = false,
             CreateNoWindow = true
         };
+        if (Path.GetFileNameWithoutExtension(exePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            psi.ArgumentList.Add(typeof(Program).Assembly.Location);
         psi.ArgumentList.Add("--sleep");
         psi.ArgumentList.Add(ms.ToString());
 
@@ -118,6 +121,7 @@ internal static class Program
             return 4;
         }
 
+        if (args.Length == 3 && args[2] == "--signal") File.WriteAllText("child.pid", child.Id.ToString());
         Console.WriteLine($"child_pid={child.Id}");
         Console.Out.Flush();
         child.WaitForExit();

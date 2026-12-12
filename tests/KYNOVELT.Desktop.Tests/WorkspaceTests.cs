@@ -22,20 +22,32 @@ public partial class WorkspaceTests(ITestOutputHelper output)
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
+            // Layout tests capture the entire monitor from a separate test host.
+            using var screen = new Mutex(false, @"Local\KYNOVELT-WPF-test-display");
+            try
+            {
+                if (!screen.WaitOne(TimeSpan.FromSeconds(45)))
+                {
+                    done.TrySetException(new TimeoutException("Desktop fixture is busy."));
+                    return;
+                }
+            }
+            catch (AbandonedMutexException) { /* We now own the display. */ }
             var ui = Dispatcher.CurrentDispatcher;
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(ui));
             ui.BeginInvoke(new Action(async () =>
             {
-                try { await test(); done.TrySetResult(); }
+                try { await test().WaitAsync(TimeSpan.FromSeconds(timeoutSeconds)); done.TrySetResult(); }
                 catch (Exception ex) { done.TrySetException(ex); }
                 finally { ui.BeginInvokeShutdown(DispatcherPriority.Background); }
             }));
-            Dispatcher.Run();
+            try { Dispatcher.Run(); }
+            finally { screen.ReleaseMutex(); }
         })
         { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        return done.Task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds));
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(timeoutSeconds + 45));
     }
 
     private sealed class Offline : IDesktopConnection

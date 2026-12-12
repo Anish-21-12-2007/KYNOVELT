@@ -229,6 +229,10 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             var file = run.Step(Guid.NewGuid(), "project.patch");
             file.Target = @"C:\Fixture\src\Main.cs";
             file.State = "Verified";
+            var cli = run.Step(Guid.NewGuid(), "cli.run");
+            cli.State = "Verified";
+            cli.Badge = "CLI · dotnet build · exit 0";
+            cli.CommandOutput = "Build succeeded.\n0 errors, 0 warnings";
             run.Step(Guid.NewGuid(), "window.observe").State = "Running";
             vm.SelectedThread.Title = "Check the example workspace";
             vm.SelectedThread.Messages.Add(new("You", "Open the example and update the greeting."));
@@ -241,6 +245,14 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Fits(Label(root, "Opened Microsoft Edge"), root, root);
             Fits(Label(root, "Edited Main.cs"), root, root);
             Assert.False(Named<Button>(root, "Control an app").IsVisible);
+            Fits(Label(root, cli.Badge), root, root);
+            var command = Descendants<Expander>(activity).Single(row => row.DataContext == cli);
+            command.IsExpanded = true;
+            WaitForTransitions(root);
+            var preview = Named<TextBox>(command, "Command output");
+            Assert.True(preview.IsReadOnly);
+            Assert.Contains("Build succeeded.", preview.Text);
+            Fits(preview, root, root);
             Save(root, "main-chat-timeline");
         }
         finally
@@ -303,8 +315,9 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     public Task DesktopMonitorVisionTests_MaximizedWorkspaceYieldsBeforeFullMonitorCapture() => host.RunAsync(async () =>
     {
         var provider = new CaptureProvider();
+        var pictures = Directory.CreateTempSubdirectory("KYNOVELT-layout-pictures-");
         var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider,
-            automaticAppDiscovery: _ => new ApplicationCatalog([]));
+            automaticAppDiscovery: _ => new ApplicationCatalog([])) { PicturesDirectory = pictures.FullName };
         vm.NewProfile();
         vm.Form.Kind = ProviderKind.OpenAI;
         vm.Form.DisplayName = "Offline desktop fixture";
@@ -348,6 +361,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             main.Close();
             backdrop.Close();
             Settle(main);
+            pictures.Delete(recursive: true);
         }
     });
 
@@ -513,13 +527,22 @@ public sealed class LayoutDispatcher : IDisposable
         {
             try
             {
+                // Both WPF test assemblies can run at the same time under dotnet test.
+                // Hold the desktop across layout assertions and physical monitor capture.
+                using var screen = new Mutex(false, @"Local\KYNOVELT-WPF-test-display");
+                try
+                {
+                    if (!screen.WaitOne(TimeSpan.FromMinutes(2))) throw new TimeoutException("Desktop fixture is busy.");
+                }
+                catch (AbandonedMutexException) { /* A previous test host exited. We own the mutex. */ }
 #pragma warning disable WPF0001
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, ThemeMode = ThemeMode.Dark };
 #pragma warning restore WPF0001
                 foreach (string theme in new[] { "Dark", "Controls" })
                     app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"/KYNOVELT.Desktop;component/Themes/{theme}.xaml", UriKind.Relative) });
                 ready.SetResult(app.Dispatcher);
-                Dispatcher.Run();
+                try { Dispatcher.Run(); }
+                finally { screen.ReleaseMutex(); }
             }
             catch (Exception error) { ready.TrySetException(error); }
         }) { IsBackground = true };

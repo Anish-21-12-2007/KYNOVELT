@@ -24,10 +24,14 @@ public sealed partial class FilesystemTool : ITool
         string? approvedReadDestination = null, Func<string, bool>? knownCredential = null, bool includeArchives = false,
         bool includeManifestValidation = false, bool allowRoutineContentSharing = false)
     {
-        if (journal != null && (AuthorizedWorkspace.Within(journal.Root, scope.Root) ||
+        if (journal != null && !(scope.IsProfileRoot && AuthorizedWorkspace.Within(journal.Root,
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))) &&
+            (AuthorizedWorkspace.Within(journal.Root, scope.Root) ||
                                 AuthorizedWorkspace.Within(scope.Root, journal.Root)))
             throw new ArgumentException("Recovery storage and the model workspace must be disjoint.", nameof(journal));
-        return new(Specs.Where(s => (!s.Write || scope.Writable) && (!s.Journal || journal != null) &&
+        return new(Specs.Where(s => (scope.UserFolder == null && !scope.IsProfileRoot ||
+                s.Schema.Name is "directory.create" or "directory.list" or "file.create" or "file.read" or "file.metadata" or "file.search") &&
+                (!s.Write || scope.Writable) && (!s.Journal || journal != null) &&
                 (s.Schema.Name != "file.read" || approvedReadDestination != null) &&
                 (includeManifestValidation || s.Schema.Name != "file.validate_manifest") &&
                 (includeArchives || !s.Schema.Name.StartsWith("archive.", StringComparison.Ordinal)))

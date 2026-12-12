@@ -23,10 +23,10 @@ public sealed class DesktopObjectiveVerifier(string scope, string objective, IDe
 {
     public static ToolSchema Definition { get; } = new("desktop.verify", "desktop_verify",
         "Independently check the whole requested desktop outcome. Include every sub-goal in order. " +
-        "Use windowOpen for a currently open window. Use windowOpened and windowClosed with the target from the original launch to verify past events, controlState with a fresh window_observe element and expected state (name=, contains=, text=), " +
+        "Use chromeProfile with the browser target and expected requested name for a selected Chrome profile. Supply observation only when you see the matching profile in the current approved image. Use windowOpen for a currently open window. Use windowOpened and windowClosed with the target from the original launch to verify past events, controlState with a fresh window_observe element and expected state (name=, contains=, text=), " +
         "or titleContains with a target, an expected title substring, and the matching fresh observation from window_observe, screen_observe or the approved monitor frame. " +
         "Use unsupported for a requirement Windows cannot read back. Never use your own written claim as evidence.",
-        """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["windowOpen","windowOpened","windowClosed","controlState","titleContains","unsupported"]},"reference":{"type":"string"},"expected":{"type":"string"},"observation":{"type":"string"}},"required":["kind","reference"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}""",
+        """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["windowOpen","windowOpened","windowClosed","chromeProfile","controlState","titleContains","unsupported"]},"reference":{"type":"string"},"expected":{"type":"string"},"observation":{"type":"string"}},"required":["kind","reference"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}""",
         FeedbackBytes: 2048, AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private sealed record Check(string Kind, string Reference, string? Expected, string? Observation, string Label);
@@ -34,7 +34,7 @@ public sealed class DesktopObjectiveVerifier(string scope, string objective, IDe
     private Check[] checks = [];
     public ToolSchema Schema => Definition;
     public Risk Risk => allowRoutineFullAccess && checks.Length > 0 &&
-        checks.All(c => c.Kind is "windowOpen" or "windowOpened" or "windowClosed") ? Risk.Sensitive : Risk.HighImpact;
+        checks.All(c => c.Kind is "windowOpen" or "windowOpened" or "windowClosed" or "chromeProfile") ? Risk.Sensitive : Risk.HighImpact;
 
     public ActionDetails Validate(string arguments)
     {
@@ -59,9 +59,9 @@ public sealed class DesktopObjectiveVerifier(string scope, string objective, IDe
                 throw new RejectedRequest("Invalid desktop completion check.");
             string? Get(string field) => item.TryGetProperty(field, out var value) ? value.GetString() : null;
             string? kind = Get("kind"), reference = Get("reference"), expected = Get("expected"), observation = Get("observation");
-            if (reference is null || kind is not ("windowOpen" or "windowOpened" or "windowClosed" or "controlState" or "titleContains" or "unsupported") ||
-                (expected != null) != (kind is "controlState" or "titleContains") ||
-                (observation != null) != (kind == "titleContains") || observation != null && !Guid.TryParse(observation, out _))
+            if (reference is null || kind is not ("windowOpen" or "windowOpened" or "windowClosed" or "chromeProfile" or "controlState" or "titleContains" or "unsupported") ||
+                (expected != null) != (kind is "controlState" or "titleContains" or "chromeProfile") ||
+                (kind != "chromeProfile" && (observation != null) != (kind == "titleContains")) || observation != null && !Guid.TryParse(observation, out _))
                 throw new RejectedRequest("The desktop completion check does not match its schema.");
             string label = kind == "unsupported" ? reference : observer.DescribeCheck(kind, reference);
             if (sensitive(label))
@@ -128,6 +128,19 @@ public sealed partial class FilesystemTool
             this.containsSecret = containsSecret ?? (_ => false);
             this.controls = controls;
             this.allowRoutineFullAccess = allowRoutineFullAccess;
+            // A named user folder is not a project. Never walk or hash its contents at startup.
+            if (workspace.UserFolder != null || workspace.IsProfileRoot)
+            {
+                baselineFiles = [];
+                baselineDirectories = [];
+                baselineComplete = false;
+                Schema = Definition with
+                {
+                    Description = "Check a requested directory or exact text file under the user-selected folder. Use relative paths.",
+                    ParametersJson = """{"type":"object","properties":{"checks":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["directory","text","unsupported"]},"path":{"type":"string"},"expected":{"type":"string"}},"required":["kind","path"],"additionalProperties":false}}},"required":["checks"],"additionalProperties":false}"""
+                };
+                return;
+            }
             (baselineFiles, baselineDirectories, baselineComplete) = CaptureBaseline(workspace);
 
             Schema = controls == null ? Definition : Definition with
@@ -170,6 +183,8 @@ public sealed partial class FilesystemTool
                 string? Field(string field) => item.TryGetProperty(field, out var v) ? v.GetString() : null;
                 string? kind = Field("kind"), path = Field("path"), expected = Field("expected"), source = Field("source");
                 string? pointer = Field("pointer");
+                if ((workspace.UserFolder != null || workspace.IsProfileRoot) && kind is not ("directory" or "text" or "unsupported"))
+                    throw new RejectedRequest("Only directory and text checks are available for this folder.");
                 if (kind is not ("directory" or "text" or "jsonValue" or "zipMatches" or "preservation" or "sourceSyntax" or "websiteReferences" or "unsupported" or "controlState") ||
                     kind == "controlState" && controls == null ||
                     string.IsNullOrWhiteSpace(path) || path.Length > 240 || path.Any(char.IsControl) ||
