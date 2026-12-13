@@ -66,14 +66,16 @@ internal static class WindowsAppDiscovery
             Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             "Windows System32", ApplicationKind.Console);
         var webLinks = new List<(string Name, Uri Uri)>();
-        ReadShortcuts((name, path) => AddDirect(Id(path), name, path, "Windows shortcut"), token,
-            addWeb: (name, uri) => webLinks.Add((name, uri)));
+        ReadShortcuts((name, path, directory) => AddDirect(Id(path), name, path, "Windows shortcut",
+            shortcutDirectory: directory), token, addWeb: (name, uri) => webLinks.Add((name, uri)));
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         foreach (string root in new[] { local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Where(p => p.Length > 0))
         {
             AddDesktop("Visual Studio Code", Path.Combine(root, "Microsoft VS Code", "Code.exe"));
             AddDesktop("Visual Studio Code", Path.Combine(root, "Programs", "Microsoft VS Code", "Code.exe"));
+            AddDesktop("Antigravity", Path.Combine(root, "Antigravity", "Antigravity.exe"));
+            AddDesktop("Antigravity", Path.Combine(root, "Programs", "Antigravity", "Antigravity.exe"));
             AddDesktop("Google Chrome", Path.Combine(root, "Google", "Chrome", "Application", "chrome.exe"));
             AddDesktop("Microsoft Edge", Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe"));
             string epic = Path.Combine(root, "Epic Games");
@@ -148,7 +150,8 @@ internal static class WindowsAppDiscovery
             }
         }
 
-        bool AddDirect(string id, string name, string path, string source, ApplicationKind kind = ApplicationKind.Desktop)
+        bool AddDirect(string id, string name, string path, string source, ApplicationKind kind = ApplicationKind.Desktop,
+            string? shortcutDirectory = null)
         {
             token.ThrowIfCancellationRequested();
             if (!IsDisplayName(name) || !Path.IsPathFullyQualified(path) ||
@@ -163,7 +166,7 @@ internal static class WindowsAppDiscovery
                 if (ApplicationCatalog.ContainsUnsafeProtocol(pinned.Path) ||
                     pinned.Path.StartsWith(packageRoot, StringComparison.OrdinalIgnoreCase) || !paths.Add(pinned.Path)) return false;
                 ids.Add(id);
-                entries.Add(new(id, name, pinned.Path, pinned.Sha256, false, source, true, Kind: kind));
+                entries.Add(new(id, name, pinned.Path, pinned.Sha256, false, source, true, Kind: kind) { ShortcutDirectory = shortcutDirectory });
                 return true;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or RejectedRequest or ArgumentException)
@@ -223,7 +226,11 @@ internal static class WindowsAppDiscovery
     private static string Id(string target) =>
         "app-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(target.ToUpperInvariant())))[..16].ToLowerInvariant();
 
-    internal static void ReadShortcuts(Action<string, string> add, CancellationToken token, string? fixtureRoot = null, Action<string, Uri>? addWeb = null)
+    internal static void ReadShortcuts(Action<string, string> add, CancellationToken token, string? fixtureRoot = null, Action<string, Uri>? addWeb = null) =>
+        ReadShortcuts((name, path, _) => add(name, path), token, fixtureRoot, addWeb);
+
+    internal static void ReadShortcuts(Action<string, string, string?> add, CancellationToken token,
+        string? fixtureRoot = null, Action<string, Uri>? addWeb = null)
     {
         object? shell = null;
         try
@@ -255,17 +262,29 @@ internal static class WindowsAppDiscovery
                                 uri.Fragment.Length == 0 && uri.AbsoluteUri.Length <= 512 && !EntryContent.LooksSecret(uri.AbsoluteUri))
                                 addWeb?.Invoke(Path.GetFileNameWithoutExtension(path), uri);
                             else if (uri.IsFile && !uri.IsUnc && uri.Host.Length == 0 && uri.LocalPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                                add(Path.GetFileNameWithoutExtension(path), uri.LocalPath);
+                                add(Path.GetFileNameWithoutExtension(path), uri.LocalPath, null);
                             continue;
                         }
                         if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) continue;
                         link = ((dynamic)shell).CreateShortcut(path);
                         string target = ((dynamic)link).TargetPath;
                         string args = ((dynamic)link).Arguments;
-                        if (string.IsNullOrWhiteSpace(args) && !string.IsNullOrWhiteSpace(target))
-                            add(Path.GetFileNameWithoutExtension(path), target);
+                        if (!string.IsNullOrWhiteSpace(args) || string.IsNullOrWhiteSpace(target)) continue;
+                        target = Environment.ExpandEnvironmentVariables(target);
+                        if (!Path.IsPathFullyQualified(target) || target.StartsWith('\\') ||
+                            !target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        string directory = Environment.ExpandEnvironmentVariables((string?)((dynamic)link).WorkingDirectory ?? "");
+                        // Never inherit an unrelated search directory from a shortcut for an elevated program.
+                        string installation = Path.GetDirectoryName(target)!;
+                        directory = Path.IsPathFullyQualified(directory) && !directory.StartsWith('\\')
+                            ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) : installation;
+                        if (!AuthorizedWorkspace.Within(directory, installation) || !Directory.Exists(directory))
+                            directory = installation;
+                        CommandCatalog.EnsureNoReparseSegments(directory);
+                        add(Path.GetFileNameWithoutExtension(path), target, directory);
                     }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or RejectedRequest
+                        or COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
                     finally { Release(link); }
                 }
             }

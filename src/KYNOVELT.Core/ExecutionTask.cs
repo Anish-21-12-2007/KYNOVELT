@@ -180,7 +180,7 @@ public sealed partial class ExecutionTask : IEmergencyStop, IDisposable
             // A trusted tool can explicitly report that its final identity or cancellation check
             // blocked the effect. Thrown failures after dispatch still leave the effect uncertain.
             if (result.Status == ExecutionStatus.Rejected && result.Failure is FailureKind.Validation or FailureKind.ScopeOrPermission or
-                FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable)
+                FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable or FailureKind.DesktopElevationMismatch)
                 return Finish(ActionState.Failed, result);
             if (result.Status == ExecutionStatus.Cancelled && result.Failure == FailureKind.Cancelled)
                 return Finish(ActionState.Cancelled, result);

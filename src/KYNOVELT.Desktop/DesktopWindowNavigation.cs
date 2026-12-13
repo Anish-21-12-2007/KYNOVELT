@@ -42,6 +42,14 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
     public void UseProfilePicker() => requestedDirectory = null;
     public bool ElevationRequested => WindowsElevation.Requested(userInstruction);
     public bool ElevateApplication(ApprovedApplicationEntry app) => WindowsElevation.RequestedFor(userInstruction, app);
+    public Uri? ChromeDestination(ApprovedApplicationEntry app)
+    {
+        if (app.Shortcut != null || !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) ||
+            Sensitive(userInstruction) || (ChromeProfiles.RequestedName(userInstruction) != null && ChromeProfileDirectory(app) == null))
+            return null;
+        return ChromeProfiles.Destination(userInstruction);
+    }
+
     public string? ChromeProfileDirectory(ApprovedApplicationEntry app)
     {
         if (!FullLaunchAccess || desktop?.RequestedChromeProfile is not { } name ||
@@ -146,9 +154,16 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
         {
             RequireLaunchAccess();
             var active = RequireDesktop();
+            bool elevated = ElevateApplication(app);
+            if (TerminalTool.LaunchOnlyShell(app) || (elevated && !WindowsElevation.IsAdministrator))
+                return await VerifyLaunchOnlyAsync(details, app, activate, elevated, cancellation).ConfigureAwait(false);
+            bool standardChrome = ExplorerLaunch.Required(app, elevated, WindowsElevation.IsAdministrator);
+            bool MatchesPrivilege(DesktopCandidate candidate) => elevated
+                ? DesktopTarget.WindowIntegrity(candidate.Handle) == 0x3000
+                : !standardChrome || DesktopTarget.WindowIntegrity(candidate.Handle) is >= 0 and <= 0x2000;
             var before = await worker.RunAsync(ct =>
             {
-                var windows = Discover(ct).Where(candidate => MatchesApplication(app, candidate)).ToArray();
+                var windows = Discover(ct).Where(candidate => MatchesApplication(app, candidate) && MatchesPrivilege(candidate)).ToArray();
                 foreach (var candidate in windows.Where(w => DesktopTarget.IsForegroundSurface(w)))
                 {
                     var target = active.BindTarget(candidate, [app with { ApprovedByUser = true }], ct);
@@ -158,7 +173,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
             }, cancellation).ConfigureAwait(false);
             bool directProfile = requestedDirectory != null &&
                 Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);
-            if (app.Shortcut == null && !directProfile && before.Target is { } existing &&
+            if (app.Shortcut == null && app.ChromeDestination == null && !directProfile && before.Target is { } existing &&
                 (desktop?.RequestedChromeProfile == null || existing.IsChromeProfilePicker ||
                     !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)))
                 return Report("AlreadyRunningFocused", existing);
@@ -182,7 +197,8 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                         RequireDesktop();
                         var candidates = Discover(ct)
                             .Select(w => (Window: w, Foreground: DesktopTarget.IsForegroundSurface(w)))
-                            .Where(w => IsLaunchWindow(app, w.Window, activation.ProcessId, w.Foreground, before.Windows))
+                            .Where(w => IsLaunchWindow(app, w.Window, activation.ProcessId, w.Foreground, before.Windows) &&
+                                MatchesPrivilege(w.Window))
                             .OrderByDescending(w => !directProfile && DesktopTarget.IsChromePicker(w.Window.Image, w.Window.Title))
                             .ThenByDescending(w => w.Foreground)
                             .ThenByDescending(w => w.Window.Pid == activation.ProcessId);
@@ -191,6 +207,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                             try
                             {
                                 var target = active.BindTarget(candidate.Window, [app with { ApprovedByUser = true }], ct);
+                                if (DesktopTarget.ElevatedForeground()) return (Target: target, Focused: false);
                                 try { target.Focus(active.Targets, ct, authorizedLaunch: active.AllowsRoutineFullAccess); }
                                 catch (DesktopForegroundRequired) { }
                                 return (Target: target, Focused: target.SampleForeground() != null);
@@ -202,6 +219,14 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                         }
                         return (Target: (DesktopTarget?)null, Focused: false);
                     }, readiness.Token).ConfigureAwait(false);
+                    if (!found.Focused && DesktopTarget.ElevatedForeground())
+                    {
+                        if (found.Target != null) return Report("LaunchedBackground", found.Target, ElevatedBlock);
+                        // Reused Chrome processes may open only a tab. Do not claim that
+                        // an old background HWND proves navigation or launch Chrome again.
+                        if (before.Windows.Length > 0 && focusWait.ElapsedMilliseconds >= 750)
+                            return Report("Failed", reason: ElevatedBlock);
+                    }
                     if (found.Target != null && (found.Focused || !active.AllowsRoutineFullAccess ||
                         !DesktopCoordinateInput.IsSupportedBrowser(found.Target) || focusWait.ElapsedMilliseconds >= 1800))
                         return Report(found.Focused ? "LaunchedAndFocused" : "LaunchedBackground", found.Target,
@@ -220,6 +245,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
             string modelReason = ex switch
             {
                 Win32Exception win32 => $"Windows rejected the operation (Win32 error {win32.NativeErrorCode}).",
+                COMException when app.Kind == ApplicationKind.Desktop => "Explorer could not open Chrome at standard privilege. Start KYNOVELT normally and retry.",
                 COMException => $"Windows rejected package activation (HRESULT 0x{ex.HResult:X8}).",
                 TimeoutException => "Windows did not complete the operation before the timeout.",
                 RejectedRequest => "The reviewed application or its window no longer meets desktop eligibility checks.",
@@ -241,10 +267,12 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                 activation?.TrackedId, title, activation?.InJobObject == true && pid == activation.ProcessId, hwnd, reason, displayName);
             string data = JsonSerializer.Serialize(new { outcome, appId = app.Id, application = displayName, processId = pid, windowHandle = hwnd,
                 target = target?.Id, reason = modelReason ?? reason,
+                navigationRequested = activation != null && app.ChromeDestination != null,
                 chromeProfileVerified = target != null && RequireDesktop().ConfirmChromeProfile(target) });
             return new(target != null ? ExecutionStatus.Verified : ExecutionStatus.Unverified,
                 reason == null ? outcome : $"{outcome}. {reason}", evidence,
-                target != null ? FailureKind.None : FailureKind.Verification, ModelData: data)
+                target != null ? FailureKind.None :
+                    reason == ElevatedBlock ? FailureKind.DesktopElevationMismatch : FailureKind.Verification, ModelData: data)
             {
                 RefreshMonitor = target != null && target.Identity.ProcessName.Equals("chrome", StringComparison.OrdinalIgnoreCase) &&
                     (userInstruction.Contains("profile", StringComparison.OrdinalIgnoreCase) ||
@@ -360,6 +388,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
                     DesktopTarget.Enroll(foreground, owner.CatalogEntries);
                 var focusSources = origin == null ? active.Targets : [.. active.Targets, origin];
                 if (active.IsRevoked) throw new RejectedRequest("Desktop access was revoked.");
+                if (DesktopTarget.ElevatedForeground()) return FocusBlocked();
                 target.Focus(focusSources, token);
                 return VerifiedFocus(target);
             }, ct);

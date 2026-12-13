@@ -59,7 +59,7 @@ public sealed record ObjectiveAssessment(ObjectiveState State, string Summary, A
         var fallback = verifiedCount > 0 ? ObjectiveState.PartiallyCompleted : outcome.Status switch
         {
             ExecutionStatus.Denied or ExecutionStatus.ApprovalTimedOut or ExecutionStatus.LimitReached => ObjectiveState.Blocked,
-            ExecutionStatus.Rejected when outcome.Failure == FailureKind.DesktopFocusUnavailable => ObjectiveState.Blocked,
+            ExecutionStatus.Rejected when outcome.Failure is FailureKind.DesktopFocusUnavailable or FailureKind.DesktopElevationMismatch => ObjectiveState.Blocked,
             ExecutionStatus.Unverified or ExecutionStatus.Verified => ObjectiveState.Unverified,
             _ => ObjectiveState.Failed
         };

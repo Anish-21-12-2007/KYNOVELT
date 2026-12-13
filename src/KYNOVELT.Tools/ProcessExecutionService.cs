@@ -94,6 +94,18 @@ public sealed partial class ProcessExecutionService
     internal static string ResolveCommandDirectory(CommandCatalogEntry command, string? requested, string? workspaceRoot) =>
         command.UseInstallationDirectory ? InstallationDirectory(command.ExecutablePath, requested) : ValidateWorkingDirectory(requested, workspaceRoot);
 
+    internal static string ApplicationDirectory(ApprovedApplicationEntry app, string? requested)
+    {
+        if (app.ShortcutDirectory is not { } directory)
+            return InstallationDirectory(app.ExecutablePath, requested);
+        string installation = Path.GetDirectoryName(app.ExecutablePath)!;
+        if (requested != null && !requested.Equals(directory, StringComparison.OrdinalIgnoreCase) ||
+            !AuthorizedWorkspace.Within(directory, installation) || !Directory.Exists(directory))
+            throw new RejectedRequest("The shortcut working directory no longer matches the reviewed installation.");
+        CommandCatalog.EnsureNoReparseSegments(directory);
+        return directory;
+    }
+
     internal static string InstallationDirectory(string executablePath, string? requested)
     {
         string installation = Path.GetDirectoryName(executablePath)!;
@@ -366,7 +378,7 @@ public sealed partial class ProcessExecutionService
         if (!app.ApprovedByUser)
             throw new RejectedRequest($"Application '{app.DisplayName}' has not been approved by the user for launching.");
 
-        IReadOnlyList<string> args = ApplicationCatalog.ValidateApplicationArguments(app, extraArguments);
+        IReadOnlyList<string> args = ChromeProfiles.Arguments(app, extraArguments ?? []);
         if (app.Shortcut is { } link)
         {
             if (link.Scheme != Uri.UriSchemeHttps || link.UserInfo.Length != 0 || args.Count != 0 ||
@@ -375,7 +387,7 @@ public sealed partial class ProcessExecutionService
             args = [link.AbsoluteUri];
         }
 
-        string resolvedWorkingDir = InstallationDirectory(app.ExecutablePath, workingDirectory);
+        string resolvedWorkingDir = ApplicationDirectory(app, workingDirectory);
         PinnedExecutable pinned = CommandCatalog.PinExecutable(app.ExecutablePath);
         CommandCatalog.VerifyPinned(pinned);
         VerifyExpectedExecutableSha256(pinned, expectedExecutableSha256);

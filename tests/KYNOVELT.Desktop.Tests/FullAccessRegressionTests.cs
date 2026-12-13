@@ -165,5 +165,11 @@ public partial class WorkspaceTests
         Assert.True(error == null, error + "\n" + WindowRunSummary(vm));
         Assert.True(vm.Inspected!.ObjectiveStatus == ObjectiveState.Completed, WindowRunSummary(vm));
         Assert.Equal("Opened Gemini.", Assert.Single(vm.SelectedThread.Messages, m => m.IsAssistant).DisplayText);
+        // Wait for the fixture image to be unmapped before deleting its private directory.
+        Assert.NotEqual(0u, NativeForegroundTestWindowThread(hwnd, out uint pid));
+        using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+        Assert.Equal(chrome, process.MainModule?.FileName, ignoreCase: true);
+        Assert.True(process.CloseMainWindow());
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
     }, timeoutSeconds: 55);
 }

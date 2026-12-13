@@ -565,6 +565,7 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
         if (IsRevoked || target.IsDisposed)
             return new(ExecutionStatus.Rejected, "Window access was revoked.", Failure: FailureKind.ScopeOrPermission);
 
+        if (DesktopTarget.ElevatedForeground()) return DesktopWindowNavigation.FocusBlocked();
         string reason = DesktopForegroundHandoff.Instruction(blocked.Reason);
         string application = target.Identity.Application;
         if (application.Length > 64 || application.Any(char.IsControl) || Sensitive(application))

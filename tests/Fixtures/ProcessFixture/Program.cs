@@ -23,6 +23,13 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--profile-directory=Profile 7", "https://www.google.com/search?q=C%23%20tips"] &&
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "test-navigation.fixture")))
+        {
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "received.fixture"), string.Join('\n', args));
+            return DesktopObjectiveWindow.Run(browser: false, checkbox: true);
+        }
+
         if (args.Length == 0)
         {
             string marker = Path.Combine(AppContext.BaseDirectory, "launch-window.fixture");

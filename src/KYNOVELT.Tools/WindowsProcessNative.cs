@@ -257,6 +257,17 @@ public static class WindowsProcessNative
         return sb.ToString();
     }
 
+    internal static string BuildArguments(IReadOnlyList<string> arguments)
+    {
+        var builder = new StringBuilder();
+        foreach (var arg in arguments)
+        {
+            if (builder.Length > 0) builder.Append(' ');
+            AppendQuotedArgument(builder, arg);
+        }
+        return builder.ToString();
+    }
+
     private static void AppendQuotedArgument(StringBuilder sb, string arg)
     {
         if (arg.Length > 0 && !arg.Any(c => c is ' ' or '\t' or '"' or '\n' or '\v'))

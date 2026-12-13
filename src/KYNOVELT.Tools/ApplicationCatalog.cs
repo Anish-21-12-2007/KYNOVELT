@@ -17,6 +17,8 @@ public sealed record ApprovedApplicationEntry(
     ApplicationKind Kind = ApplicationKind.Desktop, string? AppUserModelId = null)
 {
     internal Uri? Shortcut { get; init; }
+    internal string? ShortcutDirectory { get; init; }
+    internal Uri? ChromeDestination { get; init; }
 }
 
 public sealed partial class ApplicationCatalog
@@ -90,6 +92,18 @@ public sealed partial class ApplicationCatalog
             string name = NormalizeName(trimmed);
             if (name.Length == 0) return [];
             var matches = Search(trimmed).Where(e => e.Available).ToArray();
+            string? editor = name switch
+            {
+                "CODE" or "VISUALSTUDIOCODE" => "Code.exe",
+                "ANTIGRAVITY" => "Antigravity.exe",
+                _ => null
+            };
+            if (editor != null)
+            {
+                var native = entries.Where(e => e.Available && e.Kind == ApplicationKind.Desktop && e.Shortcut == null &&
+                    Path.GetFileName(e.ExecutablePath).Equals(editor, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (native.Length != 0) return native;
+            }
             var exactDisplay = matches.Where(e => NormalizeName(e.DisplayName) == name).ToArray();
             if (exactDisplay.Length != 0) return exactDisplay;
             var exactFileNames = matches.Where(e => e.Shortcut == null && NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
@@ -137,7 +151,8 @@ public sealed partial class ApplicationCatalog
         {
             "LENOVOLEGIONSPACE" => "LEGIONSPACE",
             "GITHUBAPP" => "GITHUBDESKTOP",
-            "VSCODE" => "VISUALSTUDIOCODE",
+            "VSCODE" or "CODECMD" or "MICROSOFTVISUALSTUDIOCODE" => "VISUALSTUDIOCODE",
+            "GOOGLEANTIGRAVITY" or "ANTIGRAVITYCMD" => "ANTIGRAVITY",
             "WINDOWSPOWERSHELL" => "POWERSHELL",
             "WINDOWSTERMINAL" => "TERMINAL",
             "GOOGLECHROME" => "CHROME",

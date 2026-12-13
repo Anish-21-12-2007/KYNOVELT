@@ -97,7 +97,7 @@ public enum ExecutionStatus
     ProviderFailed, FileFailed, Unverified, ConversationalReply, ApprovalTimedOut, LimitReached, CompletedWithFailures,
     ExecutionFailed
 }
-public enum FailureKind { None, Provider, Validation, ScopeOrPermission, ApprovalExpired, Duplicate, Cancelled, Budget, Execution, Verification, UserDenied, Network, Capability, DesktopFocusChanged, DesktopFocusUnavailable }
+public enum FailureKind { None, Provider, Validation, ScopeOrPermission, ApprovalExpired, Duplicate, Cancelled, Budget, Execution, Verification, UserDenied, Network, Capability, DesktopFocusChanged, DesktopFocusUnavailable, DesktopElevationMismatch }
 public abstract record VerificationEvidence(string Method, string Target);
 public sealed record ClarificationEvidence(string Destination)
     : VerificationEvidence("Single-use user clarification bound to the active action", Destination);

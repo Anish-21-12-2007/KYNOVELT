@@ -13,6 +13,7 @@ public interface IApplicationWindowHandoff
     bool ElevationRequested => false;
     bool ElevateApplication(ApprovedApplicationEntry app) => ElevationRequested;
     void UseProfilePicker() { }
+    Uri? ChromeDestination(ApprovedApplicationEntry app) => null;
     string? ChromeProfileDirectory(ApprovedApplicationEntry app) => null;
     void RequireLaunchAccess();
     Task<ToolResult> LaunchAsync(ActionDetails details, ApprovedApplicationEntry app,
@@ -277,7 +278,7 @@ public sealed class TerminalTool : ITool
         int LineCount = 30,
         string? AppUserModelId = null,
         ApplicationKind AppKind = ApplicationKind.Desktop,
-        string? AppQuery = null, bool Elevated = false);
+        string? AppQuery = null, bool Elevated = false, string? Navigation = null);
 
     private string ExpectedScope => spec.IsApplicationScope ? applicationScope : terminalScope;
 
@@ -453,6 +454,10 @@ public sealed class TerminalTool : ITool
                 windowHandoff.ChromeProfileDirectory(app) is { } directory && ChromeProfiles.ValidDirectory(directory))
                 validatedArgs = ApplicationCatalog.ValidateApplicationArguments(ChromeProfiles.BindArgument(app, directory),
                     ["--profile-directory=" + directory]);
+            if (app.Shortcut == null && RoutineLaunch(app) &&
+                Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
+                windowHandoff.ChromeDestination(app) is { } uri && !knownCredential(uri.AbsoluteUri))
+                app = app with { ChromeDestination = uri };
             // Never forward provider arguments. Accept only an echo of the single
             // host-resolved flag, including quotes around a directory containing spaces.
             if (extraArgs.Length != 0 && !(extraArgs is [var supplied] && validatedArgs is [var expected] &&
@@ -470,7 +475,7 @@ public sealed class TerminalTool : ITool
                 "Launch without arguments. Windows manages this process outside KYNOVELT's session Job Object.");
         }
 
-        string resolvedWorkingDir = ProcessExecutionService.InstallationDirectory(app.ExecutablePath, requestedWorkingDir);
+        string resolvedWorkingDir = ProcessExecutionService.ApplicationDirectory(app, requestedWorkingDir);
         PinnedExecutable pinned = CommandCatalog.PinExecutable(app.ExecutablePath);
         if (!string.IsNullOrWhiteSpace(app.Sha256) &&
             !string.Equals(pinned.Sha256, app.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -489,11 +494,11 @@ public sealed class TerminalTool : ITool
             ExtraArguments: validatedArgs.ToArray(),
             FullArguments: validatedArgs.ToArray(),
             WorkingDirectory: resolvedWorkingDir,
-            AppKind: app.Kind, Elevated: elevated, AppQuery: app.Shortcut?.AbsoluteUri);
+            AppKind: app.Kind, Elevated: elevated, AppQuery: app.Shortcut?.AbsoluteUri, Navigation: app.ChromeDestination?.AbsoluteUri);
 
         string preview =
             (elevated ? "Run as administrator. Windows may request UAC approval.\n" : "") +
-            (app.Shortcut == null ? "" : $"Open {app.Shortcut.AbsoluteUri}\n") +
+            ((app.Shortcut ?? app.ChromeDestination) is { } destination ? $"Open {destination.AbsoluteUri}\n" : "") +
             $"Application: {app.Id} ({app.DisplayName})" +
             $"\nExpected operation: {(app.Kind == ApplicationKind.Console ? "Open visible console for installed CLI" : "Launch approved Windows application")}" +
             $"\nResolved executable: {pinned.Path}" +
@@ -506,7 +511,7 @@ public sealed class TerminalTool : ITool
         return new ActionDetails(applicationScope, target, JsonSerializer.Serialize(plan), preview);
     }
 
-    private static bool LaunchOnlyShell(ApprovedApplicationEntry app) =>
+    internal static bool LaunchOnlyShell(ApprovedApplicationEntry app) =>
         app.AppUserModelId == "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App" ||
         app.Kind == ApplicationKind.Console && app.ExecutablePath.Equals(
             Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), StringComparison.OrdinalIgnoreCase);
@@ -914,70 +919,69 @@ public sealed class TerminalTool : ITool
 
         if (app.Kind != plan.AppKind || app.AppUserModelId != plan.AppUserModelId || app.Shortcut?.AbsoluteUri != plan.AppQuery)
             throw new RejectedRequest("Application identity changed after review.");
+        if (plan.Navigation != null)
+        {
+            var destination = windowHandoff?.ChromeDestination(app);
+            if (destination?.AbsoluteUri != plan.Navigation || knownCredential(plan.Navigation))
+                throw new RejectedRequest("Chrome navigation changed after review.");
+            app = app with { ChromeDestination = destination };
+        }
         if (plan.Elevated && windowHandoff?.ElevateApplication(app) != true)
             throw new RejectedRequest("Missing trusted elevation request.");
-        if (plan.Elevated && !WindowsElevation.IsAdministrator)
-        {
-            windowHandoff!.RequireLaunchAccess();
-            EnsurePinnedIdentityMatchesPlan(app.ExecutablePath, plan);
-            try
-            {
-                var pinned = CommandCatalog.PinExecutable(app.ExecutablePath);
-                if (pinned.Sha256 != plan.ExecutableSha256) throw new RejectedRequest("Application changed.");
-                using var process = WindowsElevation.Request(pinned, plan.ExtraArguments ?? [], plan.WorkingDirectory!, cancellation);
-                bool live = !process.HasExited;
-                const string message = "Windows started the administrator process. Elevated windows require an elevated KYNOVELT for control.";
-                return new(live ? ExecutionStatus.Verified : ExecutionStatus.Unverified, live ? message : "Administrator process exited during launch.",
-                    new ApplicationLaunchEvidence(details.Target, app.Id, live ? "Launched" : "Failed", process.Id, null, null, false),
-                    ModelData: JsonSerializer.Serialize(new { elevated = true, pid = process.Id, message }));
-            }
-            catch (Win32Exception e) when (e.NativeErrorCode == 1223)
-            {
-                return Fail("Windows requires a click on Yes in the UAC prompt to open this app as administrator.");
-            }
-        }
-        if (windowHandoff != null && LaunchOnlyShell(app))
-        {
-            // A shell can be opened, but it is never bound as an input target.
-            windowHandoff.RequireLaunchAccess();
-            app = app with { ApprovedByUser = true };
-        }
-        else if (windowHandoff != null)
+        if (windowHandoff != null)
         {
             if (app.Kind != ApplicationKind.Packaged) EnsurePinnedIdentityMatchesPlan(app.ExecutablePath, plan);
-            var ordinary = app;
-            var attempt = await windowHandoff.LaunchAsync(details, app, async ct =>
+            async Task<ApplicationActivation> Activate(ApprovedApplicationEntry entry, string[] args, CancellationToken ct)
             {
-                if (app.Kind == ApplicationKind.Packaged)
+                windowHandoff.RequireLaunchAccess();
+                if (entry.Kind == ApplicationKind.Packaged)
+                    return new(WindowsAppDiscovery.RequestDesktopPackage(entry.AppUserModelId!, ct), null, false, null);
+                EnsurePinnedIdentityMatchesPlan(entry.ExecutablePath, plan);
+                bool admin = WindowsElevation.IsAdministrator;
+                if ((plan.Elevated && !admin) || ExplorerLaunch.Required(entry, plan.Elevated, admin))
                 {
-                    int? pid = WindowsAppDiscovery.RequestDesktopPackage(app.AppUserModelId!, ct);
-                    return new(pid, null, false, null);
+                    var pinned = CommandCatalog.PinExecutable(entry.ExecutablePath);
+                    if (pinned.Sha256 != plan.ExecutableSha256) throw new RejectedRequest("Application changed.");
+                    string directory = ProcessExecutionService.ApplicationDirectory(entry, plan.WorkingDirectory);
+                    var launchArgs = ChromeProfiles.Arguments(entry, args);
+                    if (entry.Shortcut != null) launchArgs = [entry.Shortcut.AbsoluteUri];
+                    if (!plan.Elevated)
+                    {
+                        ExplorerLaunch.Open(pinned, launchArgs, ct);
+                        return new(null, null, false, null);
+                    }
+                    try
+                    {
+                        using var process = WindowsElevation.Request(pinned, launchArgs, directory, ct);
+                        return new(process.Id, null, false, null);
+                    }
+                    catch (Win32Exception e) when (e.NativeErrorCode == 1223)
+                    {
+                        return new(null, null, false, "Windows administrator approval was cancelled.");
+                    }
                 }
-                // The dispatcher has authorized the exact launch plan. Keep the legacy service check intact.
-                if (plan.ExtraArguments is [var arg] &&
-                    Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) &&
-                    windowHandoff.FullLaunchAccess && windowHandoff.ChromeProfileDirectory(app) is { } directory &&
-                    ChromeProfiles.ValidDirectory(directory) && arg == "--profile-directory=" + directory)
-                    app = ChromeProfiles.BindArgument(app, directory);
-                var started = await service.LaunchApplicationAsync(app with { ApprovedByUser = true }, plan.ExtraArguments,
+                var started = await service.LaunchApplicationAsync(entry with { ApprovedByUser = true }, args,
                     plan.WorkingDirectory, workingDirectoryRoot, ct, plan.ExecutableSha256).ConfigureAwait(false);
                 return new(started.ProcessId, started.AuraProcessId, started.InJobObject,
                     started.ExitCode is not (null or 0) ? started.Outcome : null);
-            }, cancellation).ConfigureAwait(false);
-            if (attempt.Status != ExecutionStatus.Unverified || plan.ExtraArguments is not [var argument] ||
+            }
+
+            var ordinary = app with { ChromeDestination = null };
+            if (plan.ExtraArguments is [var arg] && windowHandoff.FullLaunchAccess &&
+                windowHandoff.ChromeProfileDirectory(app) is { } directory && arg == "--profile-directory=" + directory)
+                app = ChromeProfiles.BindArgument(app, directory);
+            var attempt = await windowHandoff.LaunchAsync(details, app,
+                ct => Activate(app, plan.ExtraArguments ?? [], ct), cancellation).ConfigureAwait(false);
+            if (attempt.Status != ExecutionStatus.Unverified || attempt.Failure == FailureKind.DesktopElevationMismatch ||
+                plan.Elevated || plan.ExtraArguments is not [var argument] ||
                 !argument.StartsWith("--profile-directory=", StringComparison.Ordinal) || !windowHandoff.FullLaunchAccess)
                 return attempt;
             cancellation.ThrowIfCancellationRequested();
             windowHandoff.RequireLaunchAccess();
             EnsurePinnedIdentityMatchesPlan(ordinary.ExecutablePath, plan);
             windowHandoff.UseProfilePicker();
-            return await windowHandoff.LaunchAsync(details, ordinary, async ct =>
-            {
-                var launched = await service.LaunchApplicationAsync(ordinary with { ApprovedByUser = true }, [],
-                    plan.WorkingDirectory, workingDirectoryRoot, ct, plan.ExecutableSha256).ConfigureAwait(false);
-                return new(launched.ProcessId, launched.AuraProcessId, launched.InJobObject,
-                    launched.ExitCode is not (null or 0) ? launched.Outcome : null);
-            }, cancellation).ConfigureAwait(false);
+            return await windowHandoff.LaunchAsync(details, ordinary, ct => Activate(ordinary, [], ct), cancellation)
+                .ConfigureAwait(false);
         }
         if (app.Kind == ApplicationKind.Packaged)
         {
@@ -1020,6 +1024,8 @@ public sealed class TerminalTool : ITool
                 FailureKind.Execution);
         }
 
+        if (outcome.WindowTitle == null && Path.GetFileName(app.ExecutablePath).ToLowerInvariant() is "code.exe" or "antigravity.exe" or "powershell.exe")
+            return new(ExecutionStatus.Unverified, "No visible editor or PowerShell window could be verified.", evidence, FailureKind.Verification);
         if (outcome.ExitedCleanly && outcome.WindowTitle == null)
             return new(ExecutionStatus.Unverified, "The launcher exited before a window or continuing process could be verified.",
                 evidence, FailureKind.Verification);

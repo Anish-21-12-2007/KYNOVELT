@@ -1284,6 +1284,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             return "Listed the open applications.";
         return summary + (outcome.Failure switch
         {
+            FailureKind.DesktopElevationMismatch => DesktopWindowNavigation.ElevatedBlock,
             FailureKind.DesktopFocusChanged or FailureKind.DesktopFocusUnavailable =>
                 "I lost access to the window before I could finish.",
             FailureKind.UserDenied or FailureKind.ApprovalExpired =>

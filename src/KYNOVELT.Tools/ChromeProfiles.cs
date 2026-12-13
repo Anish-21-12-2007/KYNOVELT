@@ -8,6 +8,42 @@ internal sealed record ChromeProfiles(string Name, string? Directory, bool Activ
 {
     private const RegexOptions Flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
 
+    // Only the original user instruction supplies navigation. Never interpret provider
+    // tool arguments, observed page text, or a profile name as a URL.
+    internal static Uri? Destination(string instruction)
+    {
+        if (instruction.Length > 2048 || instruction.Any(char.IsControl) ||
+            Regex.IsMatch(instruction, @"\b(?:not|never|don['’]?t|without|avoid|edge browser|firefox)\b", Flags) ||
+            EntryContent.LooksSecret(instruction)) return null;
+        var text = Regex.Replace(instruction.Trim(), @"\s+(?:in|on|using)\s+(?:google\s+)?chrome[.!]?$", "", Flags);
+        var match = Regex.Matches(text,
+            @"(?:^|\b(?:and |then |chrome )|,\s*)(?<verb>search(?: for)?|go to|navigate to|visit|open)\s+(?=(?<value>.{1,512})$)", Flags).LastOrDefault();
+        if (match == null) return null;
+        string value = match.Groups["value"].Value.Trim().Trim('"', '\'');
+        if (value.Length == 0 || Regex.IsMatch(value, @"\b(?:and then|then|and (?:open|click|select|type|press|go to|search)|in (?:edge|whatsapp))\b", Flags))
+            return null;
+        if (match.Groups["verb"].Value.StartsWith("search", StringComparison.OrdinalIgnoreCase))
+            return new Uri("https://www.google.com/search?q=" + Uri.EscapeDataString(value));
+        if (value.TrimEnd('.').Equals("github", StringComparison.OrdinalIgnoreCase)) return new Uri("https://github.com/");
+        if (value.Any(char.IsWhiteSpace) || value.IndexOfAny(['\\', '"', '<', '>', '@']) >= 0) return null;
+        if (!value.Contains("://", StringComparison.Ordinal)) value = "https://" + value;
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+            uri.IsDefaultPort && uri.HostNameType == UriHostNameType.Dns && uri.Host.Contains('.') &&
+            uri.UserInfo.Length == 0 && !uri.IsLoopback && !EntryContent.LooksSecret(uri.AbsoluteUri) ? uri : null;
+    }
+
+    internal static IReadOnlyList<string> Arguments(ApprovedApplicationEntry app, IReadOnlyList<string> args)
+    {
+        var validated = ApplicationCatalog.ValidateApplicationArguments(app, args);
+        if (app.ChromeDestination is not { } uri) return validated;
+        if (app.Shortcut != null || !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) ||
+            uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
+            validated.Count > 1 || validated.Any(a => !a.StartsWith("--profile-directory=", StringComparison.Ordinal) ||
+                !ValidDirectory(a["--profile-directory=".Length..])))
+            throw new RejectedRequest("Invalid Chrome navigation.");
+        return [.. validated, uri.AbsoluteUri];
+    }
+
     internal static bool ValidDirectory(string directory) =>
         Regex.IsMatch(directory, @"\A(?:Default|Profile [0-9]{1,8})\z", RegexOptions.CultureInvariant);
 

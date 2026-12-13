@@ -433,6 +433,8 @@ public sealed partial class ExecutionTask
                         if (call.Name == "desktop.capture_screen") captureForHandoff = false;
                         else captureForHandoff |= monitorRecovery && result.RefreshMonitor && turnImageReview != null;
                     }
+                    if (result.Failure == FailureKind.DesktopElevationMismatch)
+                        return End(result.Status, result.Message, result.Failure);
                     bool recoverDesktop = monitorRecovery &&
                         result.Status is (ExecutionStatus.Rejected or ExecutionStatus.Unverified or ExecutionStatus.ExecutionFailed) &&
                         (result.Failure is FailureKind.DesktopFocusUnavailable or FailureKind.DesktopFocusChanged ||
@@ -497,7 +499,7 @@ public sealed partial class ExecutionTask
                     progress?.Report(new(turn, null, action));
                     currentObjective = recovered is { Status: ExecutionStatus.Verified, ModelData.Length: > 0 and <= 2048 }
                         ? objective.Text + (captureForHandoff
-                            ? "\n\nExecution update: Inspect the attached monitor frame and verify the last action. If the requested profile picker is visible, click the matching card. For a requested search once the correct browser is ready, use its target and obs for Ctrl+L, type the query and press Enter. Monitor metadata: "
+                            ? "\n\nExecution update: Inspect the attached monitor frame and verify the last action. If the requested profile picker is visible, click the matching card. If navigationRequested is true, verify the resulting page before doing anything else. For a pending search once the correct browser is ready, use its target and obs for Ctrl+L, type the query and press Enter. Monitor metadata: "
                             : "\n\nExecution update: Inspect the fresh recovery monitor frame if available and verify the previous action before choosing the next step. Recovery monitor metadata: ") + recovered.ModelData
                         : objective.Text + "\n\nExecution update: The automatic recovery capture did not succeed. Rediscover or focus the target and capture again before retrying input.";
                 }

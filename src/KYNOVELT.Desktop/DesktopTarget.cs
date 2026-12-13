@@ -591,24 +591,26 @@ internal sealed partial class DesktopTarget : IDisposable
     internal static bool AllowsIntegrity(int level, bool administrator) =>
         level is >= 0 and <= 0x2000 || administrator && level == 0x3000;
 
-    private static bool SameUserAtAllowedIntegrity(SafeProcessHandle p)
+    private static bool SameUserAtAllowedIntegrity(SafeProcessHandle p) =>
+        SameUserIntegrity(p) is int level && AllowsIntegrity(level, WindowsElevation.IsAdministrator);
+
+    private static int? SameUserIntegrity(SafeProcessHandle p)
     {
-        if (!OpenProcessToken(p, 8, out var token)) return false;
+        if (!OpenProcessToken(p, 8, out var token)) return null;
         using (token)
         using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
         using (var self = WindowsIdentity.GetCurrent())
         {
-            if (identity.User == null || self.User == null || !identity.User.Equals(self.User)) return false;
+            if (identity.User == null || self.User == null || !identity.User.Equals(self.User)) return null;
             // TOKEN_MANDATORY_LABEL contains a SID whose last subauthority is the integrity RID.
             var info = Marshal.AllocHGlobal(256);
             try
             {
-                if (!GetTokenInformation(token, 25, info, 256, out _)) return false;
+                if (!GetTokenInformation(token, 25, info, 256, out _)) return null;
                 nint sid = Marshal.ReadIntPtr(info);
                 byte count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
-                if (count == 0) return false;
-                int level = Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
-                return AllowsIntegrity(level, WindowsElevation.IsAdministrator);
+                if (count == 0) return null;
+                return Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
             }
             finally { Marshal.FreeHGlobal(info); }
         }
