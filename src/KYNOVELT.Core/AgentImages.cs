@@ -176,11 +176,32 @@ public sealed class ApprovedAgentImage
 
     public string Consume(ImageRoute actual, AgentRequest request)
     {
+        Authorize(actual, request);
+        return png.Encode();
+    }
+
+    private void Authorize(ImageRoute actual, AgentRequest request)
+    {
         if (clock.GetUtcNow() >= expires || actual != route || request.TaskId != TaskId || request.Image != this ||
             (!AllowContinuationTurn && request.Exchanges.Count != 0) ||
             Digest(request) != requestDigest || Interlocked.Exchange(ref consumed, 1) != 0)
             throw new ProviderFailure("The image approval does not match this exact request, or it was already used.", FailureKind.ScopeOrPermission);
-        return png.Encode();
+    }
+
+    // Only the trusted desktop supplies the encoder. Keep the one-shot authorization
+    // and its lossless source hash intact for verification and local saving.
+    internal Func<AgentPng, byte[]>? TransportEncoder { private get; set; }
+    public string ConsumeForTransport(ImageRoute actual, AgentRequest request)
+    {
+        Authorize(actual, request);
+        if (TransportEncoder == null) return png.Encode();
+        var compressed = TransportEncoder(png);
+        try
+        {
+            if (compressed.Length >= png.ByteCount) return png.Encode();
+            return Convert.ToBase64String(compressed);
+        }
+        finally { Array.Clear(compressed); }
     }
 
     public void BeginTransport(CancellationToken cancellation)

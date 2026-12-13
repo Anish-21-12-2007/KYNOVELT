@@ -249,13 +249,17 @@ public partial class WorkspaceTests
                                 var image = items[^1].GetProperty("content")[1];
                                 Assert.Equal("input_image", image.GetProperty("type").GetString());
                                 string url = image.GetProperty("image_url").GetString()!;
-                                const string prefix = "data:image/png;base64,";
-                                if (!url.StartsWith(prefix, StringComparison.Ordinal)) Assert.Fail("Expected a PNG data URI.");
-                                var png = new AgentPng(Convert.FromBase64String(url[prefix.Length..]));
-                                Assert.True(png.ByteCount > 1024);
-                                Assert.Equal(data.RootElement.GetProperty("imageWidth").GetInt32(), png.Width);
-                                Assert.Equal(data.RootElement.GetProperty("imageHeight").GetInt32(), png.Height);
-                                return Click(data.RootElement, png);
+                                string prefix = url.StartsWith("data:image/jpeg;", StringComparison.Ordinal)
+                                    ? "data:image/jpeg;base64," : "data:image/png;base64,";
+                                Assert.StartsWith(prefix, url);
+                                using var bytes = new MemoryStream(Convert.FromBase64String(url[prefix.Length..]));
+                                Assert.True(bytes.Length > 1024);
+                                var frame = System.Windows.Media.Imaging.BitmapFrame.Create(bytes,
+                                    System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                                    System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                                Assert.Equal(data.RootElement.GetProperty("imageWidth").GetInt32(), frame.PixelWidth);
+                                Assert.Equal(data.RootElement.GetProperty("imageHeight").GetInt32(), frame.PixelHeight);
+                                return Click(data.RootElement, frame);
                             }
                         case 3:
                             app.Refresh();
@@ -297,7 +301,7 @@ public partial class WorkspaceTests
                 } }
             }));
 
-            HttpResponseMessage Click(JsonElement data, AgentPng png)
+            HttpResponseMessage Click(JsonElement data, System.Windows.Media.Imaging.BitmapSource frame)
             {
                 var monitor = data.GetProperty("monitor");
                 int left = monitor.GetProperty("left").GetInt32(), top = monitor.GetProperty("top").GetInt32();
@@ -305,7 +309,7 @@ public partial class WorkspaceTests
                 int imageX = (int)((rect.Left + rect.Width / 2 - left) * imageWidth / (monitor.GetProperty("right").GetInt32() - left));
                 int imageY = (int)((rect.Top + rect.Height / 2 - top) * imageHeight / (monitor.GetProperty("bottom").GetInt32() - top));
                 // The card itself must contain visible detail, not just have valid PNG dimensions.
-                var preview = new System.Windows.Media.Imaging.FormatConvertedBitmap(VisionImageEncoder.DecodePreview(png),
+                var preview = new System.Windows.Media.Imaging.FormatConvertedBitmap(frame,
                     System.Windows.Media.PixelFormats.Bgr32, null, 0);
                 byte[] center = new byte[24 * 12 * 4];
                 preview.CopyPixels(new System.Windows.Int32Rect(imageX - 12, imageY - 6, 24, 12), center, 96, 0);

@@ -137,10 +137,13 @@ internal sealed partial class DesktopCoordinateTools
             accepted = null;
             Volatile.Write(ref owner.latestMonitor, null);
             Volatile.Write(ref owner.pendingVisionObservation, null);
+            byte[]? local = null;
+            bool shouldSave = owner.allowScreenshotSave && owner.SavedScreenshot == null;
             try
             {
                 var frame = await owner.worker.RunAsync(
-                    ct => DesktopMonitorCapture.Capture(owner.monitorNavigation, owner.Sensitive, ct),
+                    ct => DesktopMonitorCapture.Capture(owner.monitorNavigation, owner.Sensitive, ct,
+                        shouldSave ? source => local = VisionImageEncoder.EncodeLocalScreenshot(source) : null),
                     context.Cancellation, TimeSpan.FromSeconds(12)).ConfigureAwait(false);
                 context.Cancellation.ThrowIfCancellationRequested();
                 if (owner.operations.IsRevoked) throw new RejectedRequest("Desktop access was revoked.", FailureKind.ScopeOrPermission);
@@ -157,13 +160,13 @@ internal sealed partial class DesktopCoordinateTools
                 owner.stageVisionObservation?.Invoke(observation);
                 owner.onLocalFrameCaptured?.Invoke(frame.Png, $"Active monitor · {frame.Png.Width}×{frame.Png.Height}");
                 // Only the user's instruction authorizes persistence. Recovery frames stay in memory.
-                bool save = owner.allowScreenshotSave && owner.SavedScreenshot == null;
+                bool save = shouldSave;
                 string? savedInPictures = null;
                 if (save)
                 {
                     try
                     {
-                        savedInPictures = DesktopMonitorCapture.SaveScreenshot(frame.Png,
+                        savedInPictures = DesktopMonitorCapture.SaveScreenshot(local ?? throw new System.IO.IOException("Missing screenshot."),
                             owner.PicturesDirectory, context.Cancellation);
                         owner.SavedScreenshot = System.IO.Path.Combine(owner.PicturesDirectory, savedInPictures);
                         owner.ScreenshotSaveFailed = false;
@@ -198,6 +201,7 @@ internal sealed partial class DesktopCoordinateTools
             {
                 return new(ExecutionStatus.Rejected, "Windows could not capture the monitor. Try a fresh capture.", Failure: FailureKind.Execution);
             }
+            finally { if (local != null) Array.Clear(local); }
         }
     }
 

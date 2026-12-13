@@ -949,15 +949,27 @@ internal sealed partial class WorkspaceViewModel
             Changed();
         }
     }
+    public string VoiceVocabulary
+    {
+        get => behavior.VoiceVocabulary ?? SpeechNames.Defaults;
+        set
+        {
+            if (value == VoiceVocabulary || value.Length > 4096 || ContainsSessionSecret(value)) return;
+            behavior = behavior with { VoiceVocabulary = value };
+            voiceCoordinator?.UpdateConfig(BuildVoiceConfig());
+            Changed();
+            if (hudInitialized) WriteLocal(Snapshot());
+        }
+    }
     public string CloudTranscriptionDisclosure => profile?.CanTranscribeAudio == true
-        ? $"Sends detected microphone utterances to {OpenAiAudioTranscription.Destination} for this session, including in draft-only mode."
+        ? $"Sends microphone speech, audible diagnostics and vocabulary names to {OpenAiAudioTranscription.Destination} for this session, including in draft-only mode."
         : "Available with a configured OpenAI API profile.";
 
     private Task<string?> TranscribeVoiceIfAllowedAsync(EncodedAudio audio, CancellationToken token)
     {
         var selected = Volatile.Read(ref cloudTranscriptionProfile);
         return selected != null && ReferenceEquals(selected, Volatile.Read(ref profile))
-            ? selected.TranscribeAudioAsync(audio, token) : Task.FromResult<string?>(null);
+            ? selected.TranscribeAudioAsync(audio, token, SpeechNames.Prompt(VoiceVocabulary)) : Task.FromResult<string?>(null);
     }
     private CancellationTokenSource? microphoneDiagnostic;
     private string microphoneDiagnosticText = "";
@@ -1225,14 +1237,15 @@ internal sealed partial class WorkspaceViewModel
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         try
         {
-            var result = await MicrophoneDiagnostics.RunAsync(BuildVoiceConfig(), voiceModelManager, diagnostic.Token);
+            var result = await MicrophoneDiagnostics.RunAsync(BuildVoiceConfig(), voiceModelManager, diagnostic.Token,
+                UseCloudTranscription ? TranscribeVoiceIfAllowedAsync : null);
             diagnostic.Token.ThrowIfCancellationRequested();
             string peak = double.IsNegativeInfinity(result.PeakRmsDb) ? "silent" : $"{result.PeakRmsDb:F1} dBFS";
             string transcript = !result.HasAudibleInput ? "Input was too quiet to transcribe." :
                 string.IsNullOrWhiteSpace(result.Transcript) ? "No speech recognized" : result.Transcript;
             Set(ref microphoneDiagnosticText,
                 $"{result.SourceFormat.SampleRate:N0} Hz input · {result.SourceFormat.Channels} channel(s) · Peak RMS {peak}\n" +
-                $"{result.Engine} · {transcript}", nameof(MicrophoneDiagnosticText));
+                $"{result.Engine} · Raw: {transcript}\nCorrected: {SpeechNames.Correct(transcript, VoiceVocabulary)}", nameof(MicrophoneDiagnosticText));
         }
         catch (OperationCanceledException) { Set(ref microphoneDiagnosticText, "", nameof(MicrophoneDiagnosticText)); }
         catch (Exception ex) when (!closing)
@@ -1293,7 +1306,7 @@ internal sealed partial class WorkspaceViewModel
             Speed: (float)VoiceSpeed,
             SpectrumBandCount: 30,
             RecognitionLanguage: behavior.RecognitionLanguage,
-            EnglishModel: PreferredEnglishModel);
+            EnglishModel: PreferredEnglishModel, Vocabulary: VoiceVocabulary);
     }
 
     internal Func<VoiceSessionConfig, VoiceModelManager?, VoiceSessionCoordinator>? CompanionVoiceFactory { get; set; }
@@ -1495,6 +1508,11 @@ internal sealed partial class WorkspaceViewModel
                 queuedPrefix = "";
             }
             if (!snapshot.StartsWith(queuedPrefix, StringComparison.Ordinal)) return;
+            // Do not stream a partial Markdown fence or link. The final reply
+            // passes the complete remaining markup to the speech sanitizer.
+            if (snapshot.AsSpan(queuedPrefix.Length).Contains("\u0060\u0060\u0060", StringComparison.Ordinal) ||
+                snapshot.AsSpan(queuedPrefix.Length).Contains("~~~", StringComparison.Ordinal) ||
+                snapshot.AsSpan(queuedPrefix.Length).Contains('[')) return;
             int end = VoiceSessionCoordinator.FindCompletedSentenceEnd(snapshot, queuedPrefix.Length);
             if (end == queuedPrefix.Length) return;
             string next = snapshot[queuedPrefix.Length..end].Trim();

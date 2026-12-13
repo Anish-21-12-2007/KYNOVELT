@@ -15,6 +15,7 @@ internal sealed class DeveloperPaths
     internal bool IsHome(string path) => string.Equals(path, home?.Root, StringComparison.OrdinalIgnoreCase);
     internal bool Writable => primary.Writable;
     internal bool FullAccess { get; }
+    internal bool ElevationRequested { get; init; }
     internal Action<Guid, string>? ReportOutput { get; init; }
     internal Func<RecoveryJournal?>? OpenRecovery { get; init; }
 
@@ -99,7 +100,7 @@ internal abstract class DeveloperTool(ToolSchema schema, DeveloperPaths paths, F
                 type = k.TrimEnd('?') switch
                 {
                     "startLine" or "endLine" or "timeoutSeconds" => "integer",
-                    "recursive" or "regex" => "boolean",
+                    "recursive" or "regex" or "elevated" => "boolean",
                     _ => "string"
                 }
             }),

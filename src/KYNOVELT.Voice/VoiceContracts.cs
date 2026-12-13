@@ -147,7 +147,8 @@ public sealed record VoiceSessionConfig(
     float? Speed = null,
     int SpectrumBandCount = 32,
     string RecognitionLanguage = "en",
-    EnglishSpeechModel EnglishModel = EnglishSpeechModel.Auto)
+    EnglishSpeechModel EnglishModel = EnglishSpeechModel.Auto,
+    string? Vocabulary = null)
 {
     public const int DefaultEndSilenceMs = 800;
     public const float MinSpeed = 0.75f;

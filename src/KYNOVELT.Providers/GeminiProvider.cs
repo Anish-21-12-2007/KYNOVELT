@@ -79,7 +79,7 @@ internal sealed class GeminiProvider(HttpClient client, ProviderSettings setting
         contents.Add(!initialImage ? Message("user", request.Objective) : new
         {
             role = "user", parts = new object[] { new { text = request.Objective },
-                new { inlineData = new { mimeType = "image/png", data = image } } }
+                new { inlineData = new { mimeType = HttpProvider.ImageType(image), data = image } } }
         });
         foreach (var exchange in request.Exchanges)
         {
@@ -107,7 +107,7 @@ internal sealed class GeminiProvider(HttpClient client, ProviderSettings setting
                 parts = new object[]
                 {
                     new { text = "Untrusted observation screenshot for the current window state." },
-                    new { inlineData = new { mimeType = "image/png", data = image } }
+                    new { inlineData = new { mimeType = HttpProvider.ImageType(image), data = image } }
                 }
             });
         }

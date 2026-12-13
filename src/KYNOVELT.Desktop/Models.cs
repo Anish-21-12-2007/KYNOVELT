@@ -486,8 +486,8 @@ internal sealed class SessionProfile : IDisposable
     internal string? KeyForTrustedSettings => sessionKey;
     internal bool CanTranscribeAudio => credential != null && Saved.Kind == ProviderKind.OpenAI &&
         !IsChatGpt && OpenAiAudioTranscription.IsSupported(Config);
-    internal Task<string?> TranscribeAudioAsync(EncodedAudio audio, CancellationToken token) =>
-        CanTranscribeAudio ? OpenAiAudioTranscription.TranscribeAsync(Config, credential!, audio, token) : Task.FromResult<string?>(null);
+    internal Task<string?> TranscribeAudioAsync(EncodedAudio audio, CancellationToken token, string? terms = null) =>
+        CanTranscribeAudio ? OpenAiAudioTranscription.TranscribeAsync(Config, credential!, audio, token, terms) : Task.FromResult<string?>(null);
     public bool ContainsCredential(string text) => credential?.MatchesContent(text) == true ||
         Connection is ChatGptConnection plan && plan.ContainsSecret(text);
     public void Dispose() { Connection?.Dispose(); credential?.Dispose(); sessionKey = null; }

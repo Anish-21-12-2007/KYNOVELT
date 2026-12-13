@@ -16,11 +16,11 @@ public static class OpenAiAudioTranscription
         config.ApiBaseUrl.AbsoluteUri.TrimEnd('/') == "https://api.openai.com/v1";
 
     public static Task<string?> TranscribeAsync(ProviderConfiguration config, SessionCredential credential,
-        EncodedAudio utterance, CancellationToken cancellation) =>
-        TranscribeAsync(Client, config, credential, utterance, cancellation);
+        EncodedAudio utterance, CancellationToken cancellation, string? terms = null) =>
+        TranscribeAsync(Client, config, credential, utterance, cancellation, terms);
 
     internal static async Task<string?> TranscribeAsync(HttpClient client, ProviderConfiguration config,
-        SessionCredential credential, EncodedAudio utterance, CancellationToken cancellation)
+        SessionCredential credential, EncodedAudio utterance, CancellationToken cancellation, string? terms = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!IsSupported(config) || utterance.MediaType != "audio/wav" ||
@@ -35,7 +35,7 @@ public static class OpenAiAudioTranscription
             file.Headers.ContentType = new("audio/wav");
             body.Add(file, "file", "utterance.wav");
             body.Add(new StringContent("gpt-transcribe"), "model");
-            body.Add(new StringContent(Vocabulary), "prompt");
+            body.Add(new StringContent(Vocabulary + (string.IsNullOrEmpty(terms) ? "" : " Names: " + terms[..Math.Min(terms.Length, 1200)])), "prompt");
             using var request = new HttpRequestMessage(HttpMethod.Post, Destination) { Content = body };
             HttpProvider.Authenticate(request, config.Protocol, credential.Resolve(config, config.Settings()));
             using var response = await client.SendAsync(request, deadline.Token).ConfigureAwait(false);

@@ -107,7 +107,7 @@ internal sealed partial class DesktopTarget : IDisposable
             try
             {
                 using var handle = OpenProcess(0x1000, false, pid);
-                if (handle.IsInvalid || !SameUserAtNormalIntegrity(handle)) return true;
+                if (handle.IsInvalid || !SameUserAtAllowedIntegrity(handle)) return true;
                 string path = WindowsProcessNative.QueryFullProcessImageName(handle);
                 string cls = Class(hwnd);
 
@@ -124,7 +124,7 @@ internal sealed partial class DesktopTarget : IDisposable
                         if (GetWindowThreadProcessId(popup, out uint popPid) == 0 || (popPid != pid && popPid != childPid)) return true;
                     }
                     using var childHandle = OpenProcess(0x1000, false, childPid);
-                    if (childHandle.IsInvalid || !SameUserAtNormalIntegrity(childHandle)) return true;
+                    if (childHandle.IsInvalid || !SameUserAtAllowedIntegrity(childHandle)) return true;
                     string childPath = WindowsProcessNative.QueryFullProcessImageName(childHandle);
                     if (!TryResolveApplication(childPath, childHandle, cls, explorerPath, installedDesktop, installedPackages,
                         out string application, out bool builtIn))
@@ -345,7 +345,7 @@ internal sealed partial class DesktopTarget : IDisposable
         SafeProcessHandle? hostHandle = null;
         try
         {
-            if (handle.IsInvalid || !SameUserAtNormalIntegrity(handle))
+            if (handle.IsInvalid || !SameUserAtAllowedIntegrity(handle))
                 throw new RejectedRequest("Windows could not open or verify the selected process.");
             if (!candidate.BuiltIn)
             {
@@ -379,7 +379,7 @@ internal sealed partial class DesktopTarget : IDisposable
             if (candidate.HostPid != 0)
             {
                 hostHandle = OpenProcess(0x1000, false, (uint)candidate.HostPid);
-                if (hostHandle.IsInvalid || !SameUserAtNormalIntegrity(hostHandle))
+                if (hostHandle.IsInvalid || !SameUserAtAllowedIntegrity(hostHandle))
                     throw new RejectedRequest("Windows could not verify the host window process.");
                 hostImage = WindowsProcessNative.QueryFullProcessImageName(hostHandle);
                 if (!hostImage.Equals(Path.Combine(Environment.SystemDirectory, "ApplicationFrameHost.exe"), StringComparison.OrdinalIgnoreCase))
@@ -408,14 +408,14 @@ internal sealed partial class DesktopTarget : IDisposable
     private bool ProcessMatches()
     {
         if (process.IsInvalid || !WindowsProcessNative.VerifyProcessIdentity(process, Identity.Started, Identity.Image) ||
-            !SameUserAtNormalIntegrity(process) ||
+            !SameUserAtAllowedIntegrity(process) ||
             Identity.AppUserModelId.Length > 0 && GetProcessAumid(process) != Identity.AppUserModelId ||
             Identity.PackageFamily.Length > 0 && ReadPackageFamily(process) != Identity.PackageFamily)
             return false;
         if (Identity.HostPid != 0)
         {
             if (host == null || host.IsInvalid || !WindowsProcessNative.VerifyProcessIdentity(host, hostStarted, hostImage) ||
-                !SameUserAtNormalIntegrity(host))
+                !SameUserAtAllowedIntegrity(host))
                 return false;
         }
         return true;
@@ -586,7 +586,12 @@ internal sealed partial class DesktopTarget : IDisposable
         var value = new StringBuilder(256);
         return GetClassNameW(hwnd, value, value.Capacity) > 0 ? value.ToString() : "";
     }
-    private static bool SameUserAtNormalIntegrity(SafeProcessHandle p)
+    // A standard host cannot control administrator windows. Even an elevated
+    // host never receives system or protected-process targets.
+    internal static bool AllowsIntegrity(int level, bool administrator) =>
+        level is >= 0 and <= 0x2000 || administrator && level == 0x3000;
+
+    private static bool SameUserAtAllowedIntegrity(SafeProcessHandle p)
     {
         if (!OpenProcessToken(p, 8, out var token)) return false;
         using (token)
@@ -601,7 +606,9 @@ internal sealed partial class DesktopTarget : IDisposable
                 if (!GetTokenInformation(token, 25, info, 256, out _)) return false;
                 nint sid = Marshal.ReadIntPtr(info);
                 byte count = Marshal.ReadByte(GetSidSubAuthorityCount(sid));
-                return count > 0 && Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1))) <= 0x2000;
+                if (count == 0) return false;
+                int level = Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)(count - 1)));
+                return AllowsIntegrity(level, WindowsElevation.IsAdministrator);
             }
             finally { Marshal.FreeHGlobal(info); }
         }

@@ -216,7 +216,10 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                     throw new OperationCanceledException(token);
                 if (approvalResult.Status != ExecutionStatus.Verified)
                     throw new RejectedRequest(approvalResult.Message, approvalResult.Failure);
-                return await reviewTool.TakeTurnImageAsync(request, token).ConfigureAwait(false);
+                var image = await reviewTool.TakeTurnImageAsync(request, token).ConfigureAwait(false);
+                if (approvalRequest.Decision == PolicyDecision.Permit)
+                    image.TransportEncoder = VisionImageEncoder.EncodeForTransport;
+                return image;
             }
             finally
             {

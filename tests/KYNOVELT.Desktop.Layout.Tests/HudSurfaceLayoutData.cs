@@ -94,6 +94,7 @@ internal sealed class VoiceLayoutData
     public string LiveTranscription => "Synthetic text for layout verification. No microphone was opened.";
     public string VoiceDisplayReply => "This fixture response stays in the window. No request or playback was made.";
     public bool IsStreamingReply => true;
+    public string VoiceVocabulary { get; set; } = KYNOVELT.Voice.SpeechNames.Defaults;
     public int SettingsTabIndex { get; set; } = 2;
     public bool Editable => true;
     public bool Dark => true;

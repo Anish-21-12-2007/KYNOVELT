@@ -65,7 +65,9 @@ internal static class WindowsAppDiscovery
         AddDirect("windows-powershell", "Windows PowerShell",
             Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
             "Windows System32", ApplicationKind.Console);
-        ReadShortcuts((name, path) => AddDirect(Id(path), name, path, "Start Menu shortcut"), token);
+        var webLinks = new List<(string Name, Uri Uri)>();
+        ReadShortcuts((name, path) => AddDirect(Id(path), name, path, "Windows shortcut"), token,
+            addWeb: (name, uri) => webLinks.Add((name, uri)));
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         foreach (string root in new[] { local, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Where(p => p.Length > 0))
@@ -92,6 +94,20 @@ internal static class WindowsAppDiscovery
                 try
                 {
                     using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                    using var uninstall = baseKey.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall");
+                    foreach (var key in uninstall?.GetSubKeyNames() ?? [])
+                    {
+                        token.ThrowIfCancellationRequested();
+                        using var product = uninstall!.OpenSubKey(key);
+                        if (product?.GetValue("DisplayName") is not string label ||
+                            product.GetValue("DisplayIcon") is not string icon) continue;
+                        var path = System.Text.RegularExpressions.Regex.Replace(icon, @",\s*-?\d+$", "").Trim(' ', '"');
+                        string leaf = Path.GetFileNameWithoutExtension(path);
+                        if (!leaf.StartsWith("unins", StringComparison.OrdinalIgnoreCase) &&
+                            !leaf.Contains("setup", StringComparison.OrdinalIgnoreCase) &&
+                            !leaf.Equals("update", StringComparison.OrdinalIgnoreCase))
+                            AddDirect(Id(path), label, path, "Installed applications");
+                    }
                     using var appPaths = baseKey.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths");
                     if (appPaths == null) continue;
                     foreach (string key in appPaths.GetSubKeyNames())
@@ -103,6 +119,20 @@ internal static class WindowsAppDiscovery
                     }
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException) { }
+            }
+
+        string[] installations = [Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)];
+        var browser = entries.FirstOrDefault(e => e.Available && e.Kind == ApplicationKind.Desktop &&
+            Path.GetFileName(e.ExecutablePath).ToLowerInvariant() is "msedge.exe" or "chrome.exe" &&
+            installations.Any(root => root.Length > 3 && AuthorizedWorkspace.Within(e.ExecutablePath, root)));
+        if (browser != null)
+            foreach (var (name, uri) in webLinks)
+            {
+                var id = Id(name + uri.AbsoluteUri);
+                if (!IsDisplayName(name) || !ids.Add(id)) continue;
+                entries.Add(browser with { Id = id, DisplayName = name, Source = "HTTPS shortcut",
+                    ApprovedByUser = false, Shortcut = uri });
             }
 
         return new ApplicationCatalog(entries);
@@ -193,19 +223,21 @@ internal static class WindowsAppDiscovery
     private static string Id(string target) =>
         "app-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(target.ToUpperInvariant())))[..16].ToLowerInvariant();
 
-    private static void ReadShortcuts(Action<string, string> add, CancellationToken token)
+    internal static void ReadShortcuts(Action<string, string> add, CancellationToken token, string? fixtureRoot = null, Action<string, Uri>? addWeb = null)
     {
         object? shell = null;
         try
         {
             shell = CreateCom("WScript.Shell");
-            foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
+            foreach (var folder in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.CommonDesktopDirectory,
+                Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
             {
-                string root = Environment.GetFolderPath(folder);
+                if (fixtureRoot != null && folder != Environment.SpecialFolder.DesktopDirectory) continue;
+                string root = fixtureRoot ?? Environment.GetFolderPath(folder);
                 if (root.Length == 0 || !Directory.Exists(root)) continue;
-                var paths = Directory.EnumerateFiles(root, "*.lnk", new EnumerationOptions
+                var paths = Directory.EnumerateFiles(root, "*", new EnumerationOptions
                 {
-                    RecurseSubdirectories = true, IgnoreInaccessible = true,
+                    RecurseSubdirectories = folder is Environment.SpecialFolder.Programs or Environment.SpecialFolder.CommonPrograms, IgnoreInaccessible = true,
                     AttributesToSkip = FileAttributes.ReparsePoint
                 });
                 foreach (string path in paths)
@@ -214,13 +246,26 @@ internal static class WindowsAppDiscovery
                     object? link = null;
                     try
                     {
+                        if (path.EndsWith(".url", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (new FileInfo(path).Length > 16384) continue;
+                            string? line = File.ReadLines(path).FirstOrDefault(l => l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase));
+                            if (line == null || !Uri.TryCreate(line[4..], UriKind.Absolute, out var uri)) continue;
+                            if (uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.Query.Length == 0 &&
+                                uri.Fragment.Length == 0 && uri.AbsoluteUri.Length <= 512 && !EntryContent.LooksSecret(uri.AbsoluteUri))
+                                addWeb?.Invoke(Path.GetFileNameWithoutExtension(path), uri);
+                            else if (uri.IsFile && !uri.IsUnc && uri.Host.Length == 0 && uri.LocalPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                                add(Path.GetFileNameWithoutExtension(path), uri.LocalPath);
+                            continue;
+                        }
+                        if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) continue;
                         link = ((dynamic)shell).CreateShortcut(path);
                         string target = ((dynamic)link).TargetPath;
                         string args = ((dynamic)link).Arguments;
                         if (string.IsNullOrWhiteSpace(args) && !string.IsNullOrWhiteSpace(target))
                             add(Path.GetFileNameWithoutExtension(path), target);
                     }
-                    catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
                     finally { Release(link); }
                 }
             }
@@ -248,6 +293,8 @@ internal static class WindowsAppDiscovery
                     item = ((dynamic)items).Item(i);
                     string name = ((dynamic)item).Name;
                     string path = ((dynamic)item).Path;
+                    if (!IsPackageIdentity(path) && ((dynamic)item).ExtendedProperty("System.AppUserModel.ID") is string id)
+                        path = id;
                     if (name != null && path != null) add(name, path);
                 }
                 catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
@@ -281,6 +328,20 @@ internal static class WindowsAppDiscovery
         }
         finally { Release(activator); }
 
+    }
+
+    internal static int? RequestDesktopPackage(string id, CancellationToken token)
+    {
+        try { return RequestPackageLaunch(id, token); }
+        catch (COMException error) when (error.HResult is not (unchecked((int)0x80070005) or unchecked((int)0x800704C7)))
+        {
+            // Explorer is only a launcher. The desktop handoff must find the actual package HWND.
+            token.ThrowIfCancellationRequested();
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            using var launcher = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(explorer)
+                { UseShellExecute = false, ArgumentList = { @"shell:AppsFolder\" + id } });
+            return null;
+        }
     }
 
     internal static async Task<int?> ActivatePackageAsync(string appUserModelId, CancellationToken token)

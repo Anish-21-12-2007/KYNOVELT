@@ -7,6 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="KYNOVELT.Tools" />
+    <InternalsVisibleTo Include="KYNOVELT.Desktop" />
+    <InternalsVisibleTo Include="KYNOVELT.Desktop.Tests" />
     <InternalsVisibleTo Include="KYNOVELT.ExecutionProof.Tests" />
   </ItemGroup>
 </Project>

@@ -33,7 +33,7 @@ public sealed class VoiceSessionCoordinatorTests
         var result = await coordinator.ProcessAudioTurnAsync(CreateToneWav(16000, 0.4, 0.3f),
             (_, _) => Task.FromResult<string?>(null));
         Assert.Equal(accepted ? 1 : 0, coordinator.AiTurnsInvoked);
-        Assert.Equal(accepted ? recognizedText : "", result.Transcript.Text);
+        Assert.Equal(accepted ? recognizedText.Replace("codex", "Codex", StringComparison.Ordinal) : "", result.Transcript.Text);
     }
 
     [Theory]

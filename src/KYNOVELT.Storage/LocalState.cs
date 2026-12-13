@@ -58,7 +58,9 @@ public sealed record ApplicationSettings(
     string RecognitionLanguage = "en",
     bool SendRecentChatContext = true,
     string EnglishVoiceModel = "Auto",
-    bool ShowComputerUseAura = true)
+    bool ShowComputerUseAura = true,
+    string? VoiceVocabulary = null,
+    bool OwnerOverride = false)
 {
     public static ApplicationSettings Default { get; } = new();
 }
@@ -372,6 +374,7 @@ public sealed class LocalStore : IDisposable
             if (behavior.OpenShortcut is null || behavior.OpenShortcut.Length > 64 || behavior.OpenShortcut.Any(char.IsControl) ||
                 behavior.EmergencyStopShortcut is null || behavior.EmergencyStopShortcut.Length > 64 || behavior.EmergencyStopShortcut.Any(char.IsControl) ||
                 (behavior.PerformanceProfile is { } perf && (perf.Length > 32 || perf.Any(char.IsControl))) ||
+                behavior.VoiceVocabulary is { Length: > 4096 } ||
                 (behavior.SelectedVoiceEngine is { } engine && (engine.Length > 64 || engine.Any(char.IsControl))) ||
                 (behavior.VoiceSpeed is { } speed && (!double.IsFinite(speed) || speed is < 0.25 or > 4.0)) ||
                 (behavior.VoiceVolume is { } volume && (!double.IsFinite(volume) || volume is < 0.0 or > 100.0)))

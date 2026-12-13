@@ -41,6 +41,35 @@ public partial class SettingsView : UserControl
     }
     private WorkspaceViewModel Vm => (WorkspaceViewModel)DataContext;
 
+    private void ChangeOwnerMode(object sender, RoutedEventArgs e)
+    {
+        var toggle = (CheckBox)sender;
+        Vm.SetOwnerOverride(toggle.IsChecked == true, () => MessageBox.Show(Window.GetWindow(this),
+            "Enable Full Access and skip app, desktop, file, close and CLI reviews, including high-impact operations? Commands can change files and share data without further confirmation. This preference is saved locally and applies whenever you select Full Access.",
+            "Enable Owner Mode?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+        toggle.SetCurrentValue(CheckBox.IsCheckedProperty, Vm.OwnerOverride);
+    }
+
+    private void RestartElevated(object sender, RoutedEventArgs e)
+    {
+        if (!Vm.CanRestartElevated || Environment.ProcessPath is not { } exe ||
+            !System.IO.Path.GetFileName(exe).Equals("KYNOVELT.Desktop.exe", StringComparison.OrdinalIgnoreCase) &&
+            !System.IO.Path.GetFileName(exe).Equals("KYNOVELT.exe", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            using var next = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe)
+            {
+                UseShellExecute = true, Verb = "runas", ArgumentList = { "--restart-from", Environment.ProcessId.ToString() }
+            });
+            if (next != null) Application.Current.Shutdown();
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            MessageBox.Show(Window.GetWindow(this), ex.NativeErrorCode == 1223 ? "Windows elevation was cancelled." :
+                "Windows could not restart KYNOVELT as administrator.");
+        }
+    }
+
     private void SelectSettingsTab(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string raw } && int.TryParse(raw, out int index))

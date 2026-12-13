@@ -118,7 +118,7 @@ public sealed class ChatGptPlanClient : IDisposable
         if (turn.Exchanges.Any(x => x.Reply.Native == null || x.Reply.Calls.Count == 0 || x.Reply.Calls.Count != x.Results.Count))
             throw new ChatGptFailure(ChatGptStatus.InvalidResponse, "Continuation requires a complete result for each native call.");
         using var request = Authenticated(HttpMethod.Post, ResponsesDestination, tokens);
-        string? image = turn.Image == null ? null : turn.Image.Consume(imageRoute ?? CreateImageRoute(model.Slug), turn);
+        string? image = turn.Image == null ? null : turn.Image.ConsumeForTransport(imageRoute ?? CreateImageRoute(model.Slug), turn);
         string? requestedEffort = turn.ReasoningEffort?.Trim();
         string? supportedEffort = model.SupportedEfforts?.FirstOrDefault(e =>
             string.Equals(e, requestedEffort, StringComparison.OrdinalIgnoreCase));
@@ -131,6 +131,7 @@ public sealed class ChatGptPlanClient : IDisposable
             payload.Remove("reasoning");
         }
         var requestBody = JsonSerializer.SerializeToUtf8Bytes(payload, Wire);
+        HttpProvider.TraceVision(turn.Image?.ByteCount ?? 0, image);
         int imageBytes = image == null ? 0 : JsonEncodedText.Encode(image).EncodedUtf8Bytes.Length;
         if (requestBody.Length - imageBytes > turn.MaxContextBytes) throw new AgentLimitException("Serialized ChatGPT request exceeded the context limit.");
         using (var json = JsonDocument.Parse(requestBody))

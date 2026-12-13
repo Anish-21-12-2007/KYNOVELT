@@ -304,6 +304,19 @@
                     <!-- TAB 1: Permissions & Apps -->
                     <StackPanel Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=1}">
                         <TextBlock Text="Permissions &amp; Apps" Style="{StaticResource Heading}" />
+                        <Border Style="{StaticResource HudCard}" Margin="0,12,0,10">
+                            <StackPanel>
+                                <CheckBox Content="Zero-Approval Owner Mode (Personal PC)" Style="{StaticResource SettingsSwitch}"
+                                          IsChecked="{Binding OwnerOverride, Mode=OneWay}" IsEnabled="{Binding Editable}" Click="ChangeOwnerMode" />
+                                <TextBlock Text="Applies only in Full Access. Windows security prompts still apply." Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" />
+                                <WrapPanel>
+                                    <Button Content="Restart KYNOVELT as Administrator" Click="RestartElevated" Style="{StaticResource Action}" IsEnabled="{Binding CanRestartElevated}" />
+                                    <Border Background="{DynamicResource HudElevated}" CornerRadius="10" Margin="10,3,0,3" Padding="8,4">
+                                        <TextBlock Text="{Binding ElevationStatus}" FontSize="12" />
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Text="Control desktop automation, approved Windows apps, vetted diagnostics, and workspace grants."
                                    Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,16" />
 
@@ -466,6 +479,9 @@
 
                         <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
                             <StackPanel>
+                                <TextBlock Text="Custom Vocabulary &amp; Names" FontWeight="SemiBold" />
+                                <TextBlock Text="Enter one name per line or a correction such as git hub -&gt; GitHub." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,8" />
+                                <TextBox AutomationProperties.Name="Voice vocabulary" Text="{Binding VoiceVocabulary,UpdateSourceTrigger=LostFocus}" AcceptsReturn="True" MaxLength="4096" Height="98" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
                                 <CheckBox Content="Use cloud transcription when available" IsChecked="{Binding UseCloudTranscription}"
                                           Style="{StaticResource SettingsSwitch}" IsEnabled="{Binding CanEnableCloudTranscription}" Margin="0,0,0,5" />
                                 <TextBlock Text="{Binding CloudTranscriptionDisclosure}" TextWrapping="Wrap"

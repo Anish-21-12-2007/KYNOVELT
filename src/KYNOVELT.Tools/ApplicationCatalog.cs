@@ -14,7 +14,10 @@ public sealed record ApprovedApplicationEntry(
     bool Available,
     bool AllowArguments = false,
     Func<IReadOnlyList<string>, IReadOnlyList<string>>? ArgumentValidator = null,
-    ApplicationKind Kind = ApplicationKind.Desktop, string? AppUserModelId = null);
+    ApplicationKind Kind = ApplicationKind.Desktop, string? AppUserModelId = null)
+{
+    internal Uri? Shortcut { get; init; }
+}
 
 public sealed partial class ApplicationCatalog
 {
@@ -89,7 +92,7 @@ public sealed partial class ApplicationCatalog
             var matches = Search(trimmed).Where(e => e.Available).ToArray();
             var exactDisplay = matches.Where(e => NormalizeName(e.DisplayName) == name).ToArray();
             if (exactDisplay.Length != 0) return exactDisplay;
-            var exactFileNames = matches.Where(e => NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
+            var exactFileNames = matches.Where(e => e.Shortcut == null && NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)) == name).ToArray();
             return exactFileNames.Length == 0 ? matches : exactFileNames;
         }
     }
@@ -102,7 +105,7 @@ public sealed partial class ApplicationCatalog
         var entries = Entries;
         var partial = entries.Where(e => NormalizeName(e.DisplayName).Contains(name, StringComparison.Ordinal) ||
                 NormalizeName(e.Id).Contains(name, StringComparison.Ordinal) ||
-                NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)).Contains(name, StringComparison.Ordinal))
+                e.Shortcut == null && NormalizeName(Path.GetFileNameWithoutExtension(e.ExecutablePath)).Contains(name, StringComparison.Ordinal))
             .OrderByDescending(e => e.ApprovedByUser)
             .ThenByDescending(e => NormalizeName(e.DisplayName) == name || NormalizeName(e.Id) == name)
             .ToArray();
@@ -132,6 +135,8 @@ public sealed partial class ApplicationCatalog
         string name = new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
         return name switch
         {
+            "LENOVOLEGIONSPACE" => "LEGIONSPACE",
+            "GITHUBAPP" => "GITHUBDESKTOP",
             "VSCODE" => "VISUALSTUDIOCODE",
             "WINDOWSPOWERSHELL" => "POWERSHELL",
             "WINDOWSTERMINAL" => "TERMINAL",

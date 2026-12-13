@@ -26,6 +26,16 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args is ["--restart-from", var previous] && int.TryParse(previous, out var pid) && pid != Environment.ProcessId)
+        {
+            try
+            {
+                using var old = System.Diagnostics.Process.GetProcessById(pid);
+                if (old.MainModule?.FileName == Environment.ProcessPath) old.WaitForExit(15000);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+
         if (!SingleInstanceCoordinator.TryAcquirePrimary(e.Args, out singleInstance))
         {
             Shutdown(0);

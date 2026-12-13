@@ -533,6 +533,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
         if (string.IsNullOrWhiteSpace(text))
             return [];
 
+        text = TtsTextSanitizer.Sanitize(text);
         int maxLen = Math.Max(40, maxChunkLength);
         string trimmed = text.Trim();
         var rawSentences = new List<string>();
@@ -1042,8 +1043,8 @@ public sealed class VoiceSessionCoordinator : IDisposable
     }
 
     private string NormalizeTranscript(SenseVoiceTranscript transcript) =>
-        DesktopSpeechVocabulary.Apply(SenseVoiceTagParser.Parse(transcript.Text).Text,
-            config.RecognitionLanguage == "en" || transcript.Language.Equals("en", StringComparison.OrdinalIgnoreCase));
+        SpeechNames.Correct(DesktopSpeechVocabulary.Apply(SenseVoiceTagParser.Parse(transcript.Text).Text,
+            config.RecognitionLanguage == "en" || transcript.Language.Equals("en", StringComparison.OrdinalIgnoreCase)), config.Vocabulary);
 
     private VoiceSessionState GetRestingState() =>
         isListening

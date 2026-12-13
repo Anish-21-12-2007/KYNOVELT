@@ -179,6 +179,26 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             FullCaption(ButtonWith(view, caption));
         WaitForTransitions(root);
         Save(root, $"settings-voice-{width}x{height}");
+        scroll.ScrollToEnd();
+        WaitForTransitions(root);
+        Fits(Named<TextBox>(root, "Voice vocabulary"), scroll, root);
+        Save(root, $"settings-vocabulary-{width}x{height}");
+    });
+
+    [Fact]
+    public void PermissionOptionsFitInSettings() => host.Run(() =>
+    {
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher) { SettingsTabIndex = 1 };
+        var view = new SettingsView { DataContext = vm };
+        var root = Page(view, 1050, 680);
+        WaitForTransitions(root);
+        var restart = ButtonWith(root, "Restart KYNOVELT as Administrator");
+        Fits(restart, root, root);
+        FullCaption(restart);
+        var owner = Assert.Single(Descendants<CheckBox>(root), c => Equals(c.Content, "Zero-Approval Owner Mode (Personal PC)"));
+        Assert.False(owner.IsChecked);
+        Fits(owner, root, root);
+        Save(root, "permissions-owner");
     });
 
     [Theory]
@@ -339,7 +359,11 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Assert.Equal(WindowState.Maximized, main.WindowState);
             main.StateChanged += (_, _) =>
             {
-                if (main.WindowState == WindowState.Minimized) backdrop.Activate();
+                if (main.WindowState == WindowState.Minimized)
+                {
+                    backdrop.Topmost = true;
+                    backdrop.Activate();
+                }
             };
             vm.Input = "Take a screenshot and tell me exactly what apps are visible on my screen right now";
             await vm.SubmitComposerAsync().WaitAsync(TimeSpan.FromSeconds(25));

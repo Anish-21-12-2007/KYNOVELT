@@ -200,6 +200,27 @@ internal static class VisionImageEncoder
             (uint)Math.Max(96, geometry.Window.Dpi), geometry.MonitorHandle,
             geometry.MonitorLeft, geometry.MonitorTop, geometry.MonitorRight, geometry.MonitorBottom, generation);
 
+    internal static byte[] EncodeLocalScreenshot(UiPixels pixels)
+    {
+        var source = BitmapSource.Create(pixels.Width, pixels.Height, pixels.Dpi, pixels.Dpi, PixelFormats.Bgr32,
+            null, pixels.Bgr32, pixels.Width * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(source));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
+    internal static byte[] EncodeForTransport(AgentPng png)
+    {
+        var frame = new FormatConvertedBitmap(DecodePreview(png), PixelFormats.Bgr24, null, 0);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 78 };
+        encoder.Frames.Add(BitmapFrame.Create(frame));
+        using var output = new MemoryStream();
+        encoder.Save(output);
+        return output.ToArray();
+    }
+
     internal static BitmapSource DecodePreview(AgentPng png)
     {
         using var stream = new MemoryStream(png.CopyBytes(), writable: false);

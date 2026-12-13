@@ -61,7 +61,7 @@ public sealed class UserAuthority
     public UserAuthority(Func<ScopeGrant> openWorkspaceGrant, TimeProvider? clock = null)
         => policy = new SessionPolicy(new(() => new[] { openWorkspaceGrant() }.ToFrozenSet()), clock ?? TimeProvider.System);
 
-    public void ChangeMode(PermissionMode mode) => policy.ChangeMode(mode);
+    public void ChangeMode(PermissionMode mode, bool ownerOverride = false) => policy.ChangeMode(mode, ownerOverride);
     public ApprovalResponse? Approve(ApprovalRequest request) => policy.Approve(request);
     public bool CanRememberApplication(ActionBinding action) => SessionApplicationApprovals.CanRemember(action);
     public ApprovalResponse? ApproveApplicationForSession(ApprovalRequest request) =>
@@ -111,10 +111,11 @@ public sealed class UserAuthority
             lock (gate) mutableGrants = copy;
         }
 
-        public void ChangeMode(PermissionMode next)
+        private bool owner;
+        public void ChangeMode(PermissionMode next, bool ownerOverride)
         {
             if (!Enum.IsDefined(next)) throw new ArgumentOutOfRangeException(nameof(next));
-            lock (gate) { mode = next; pending.Clear(); }
+            lock (gate) { mode = next; owner = next == PermissionMode.FullAccess && ownerOverride; pending.Clear(); }
         }
 
         public ApprovalRequest Evaluate(ActionBinding action, TimeSpan lifetime)
@@ -128,6 +129,12 @@ public sealed class UserAuthority
                 {
                     decision = (mode, action.Risk) switch
                     {
+                        (PermissionMode.FullAccess, Risk.HighImpact) when owner &&
+                            (action.Tool is "application.launch" or "application.close" or "keyboard.act" or "pointer.act" ||
+                             action.Tool.StartsWith("desktop.", StringComparison.Ordinal) ||
+                             action.Tool.StartsWith("window.", StringComparison.Ordinal) ||
+                             action.Tool.StartsWith("cli.", StringComparison.Ordinal) ||
+                             action.Tool.StartsWith("fs.", StringComparison.Ordinal)) => PolicyDecision.Permit,
                         (PermissionMode.ApproveForMe, Risk.Routine) => PolicyDecision.Permit,
                         (PermissionMode.FullAccess, Risk.Routine or Risk.Sensitive) => PolicyDecision.Permit,
                         _ => PolicyDecision.Review

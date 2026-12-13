@@ -367,6 +367,13 @@ public sealed partial class ProcessExecutionService
             throw new RejectedRequest($"Application '{app.DisplayName}' has not been approved by the user for launching.");
 
         IReadOnlyList<string> args = ApplicationCatalog.ValidateApplicationArguments(app, extraArguments);
+        if (app.Shortcut is { } link)
+        {
+            if (link.Scheme != Uri.UriSchemeHttps || link.UserInfo.Length != 0 || args.Count != 0 ||
+                Path.GetFileName(app.ExecutablePath).ToLowerInvariant() is not ("chrome.exe" or "msedge.exe"))
+                throw new RejectedRequest("Invalid web shortcut.");
+            args = [link.AbsoluteUri];
+        }
 
         string resolvedWorkingDir = InstallationDirectory(app.ExecutablePath, workingDirectory);
         PinnedExecutable pinned = CommandCatalog.PinExecutable(app.ExecutablePath);

@@ -241,7 +241,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     public string ComposerPermissionLabel => mode switch
     {
         PermissionMode.ApproveForMe => "Auto",
-        PermissionMode.FullAccess => "Full",
+        PermissionMode.FullAccess => OwnerOverride ? "Full · Owner" : "Full",
         _ => "Ask"
     };
     public string HeaderWorkspaceName => ActiveWorkspace is { } workspace
@@ -324,6 +324,22 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         if (!ReferenceEquals(SelectedThread, target)) return;
         inspected = item; inspector = true; Navigate("Conversation");
     }
+    public bool OwnerOverride => behavior.OwnerOverride;
+    public string ElevationStatus => WindowsElevation.IsAdministrator ? "Running as administrator" : "Running as standard user";
+    public bool CanRestartElevated => Editable && !WindowsElevation.IsAdministrator;
+    internal bool SetOwnerOverride(bool enabled, Func<bool> confirm)
+    {
+        ui.VerifyAccess();
+        if (enabled == OwnerOverride) return true;
+        if (!Editable || stopped || (enabled && !confirm())) return false;
+        behavior = behavior with { OwnerOverride = enabled };
+        if (enabled) mode = PermissionMode.FullAccess;
+        if (store != null) WriteLocal(Snapshot());
+        Changed(nameof(OwnerOverride));
+        Refresh();
+        return true;
+    }
+
     public bool SelectMode(PermissionMode selection, Func<bool> confirmFullAccess)
     {
         ui.VerifyAccess();
@@ -602,6 +618,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                 var primary = allowRoutineFullAccess ? ActiveWorkspace : scope;
                 developer = new DeveloperPaths(primary, allowRoutineFullAccess, DeveloperHomeOverride, UserFolderResolver)
                 {
+                    ElevationRequested = WindowsElevation.Requested(instruction),
                     ReportOutput = (id, output) => ui.BeginInvoke(() =>
                     {
                         if (!closing && !stopped && execution != null && inspected == run)
@@ -739,7 +756,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             tools = new RegisteredTools((FileCreationSchema.Definition, () => new FileCreate(workspace.Value, new FileVerifier())));
             owner = new UserAuthority(() => new ScopeGrant(FileCreationSchema.Definition.Name, workspace.Value.Root));
         }
-        owner.ChangeMode(mode); authority = owner;
+        owner.ChangeMode(mode, OwnerOverride && !readOnlyCompanion && !ViewOnlyMode); authority = owner;
         var observedPolicy = new ObservedPolicy(owner.Policy, ObserveProposal);
         var taskBudget = imageReview != null ? new ExecutionBudget(visionTurns * 2, TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(90)) :
             developer != null ? UnifiedExecutionBudget :
@@ -894,7 +911,8 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
                     outcome = await Task.Run(() => task.RunAgentAsync(new(agentObjective), provider, history,
                         offerFunctions, selected.Config.Timeout, effectiveLimits, token, progress, imageReview,
                         contextRequest, work ? WaitForWorkAvailabilityAsync : null, turnImageReview, OnStreamDelta, effectiveEffort,
-                        requireScreenshot: mode == PermissionMode.FullAccess && DesktopMonitorCapture.RequestsSave(instruction)));
+                        requireScreenshot: mode == PermissionMode.FullAccess && DesktopMonitorCapture.RequestsSave(instruction),
+                        profileStillPending: () => activeDesktopOperations is { RequestedChromeProfile: not null, ConfirmedChromeProfile: null }));
                 }
             }
             else

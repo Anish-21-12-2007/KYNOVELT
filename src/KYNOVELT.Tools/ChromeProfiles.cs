@@ -37,9 +37,14 @@ internal sealed record ChromeProfiles(string Name, string? Directory, bool Activ
             if (file.Length is <= 0 or > 8 * 1024 * 1024) return missing;
             using var document = JsonDocument.Parse(file);
             var profile = document.RootElement.GetProperty("profile");
-            var matches = profile.GetProperty("info_cache").EnumerateObject().Where(e =>
-                ValidDirectory(e.Name) && e.Value.TryGetProperty("name", out var label) &&
-                name.Equals(label.GetString(), StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            var profiles = profile.GetProperty("info_cache").EnumerateObject()
+                .Where(e => ValidDirectory(e.Name)).ToArray();
+            bool Match(JsonProperty p, bool exact) => new[] { "name", "gaia_name" }.Any(key =>
+                p.Value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String &&
+                field.GetString() is { } label && (exact ? label.Trim().Equals(name, StringComparison.OrdinalIgnoreCase)
+                    : Regex.IsMatch(label, @"\b" + Regex.Escape(name), Flags)));
+            var matches = profiles.Where(p => Match(p, true)).ToArray();
+            if (matches.Length == 0) matches = profiles.Where(p => Match(p, false)).ToArray();
             if (matches.Length != 1) return missing;
             string directory = matches[0].Name;
             bool active = profile.TryGetProperty("last_used", out var used) && used.GetString() == directory ||
@@ -52,6 +57,15 @@ internal sealed record ChromeProfiles(string Name, string? Directory, bool Activ
         {
             return missing;
         }
+    }
+
+    internal static ApprovedApplicationEntry BindArgument(ApprovedApplicationEntry app, string directory)
+    {
+        if (!ValidDirectory(directory) || !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase))
+            throw new RejectedRequest("Invalid Chrome profile target.");
+        return app with { AllowArguments = true, ArgumentValidator = args =>
+            args is [var value] && value == "--profile-directory=" + directory ? args :
+                throw new RejectedRequest("Chrome profile argument changed.") };
     }
 
     internal bool MatchesCard(string label) =>

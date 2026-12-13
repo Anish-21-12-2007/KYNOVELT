@@ -560,10 +560,14 @@ public partial class WorkspaceTests
     [InlineData(false, false, PermissionMode.ApproveForMe)]
     public Task ChatGptTextOnlyKeepsCaptureLocalAndByokVisionFollowsPermission(bool work, bool emptyFinalReply, PermissionMode mode) => OnDesktop(async () =>
     {
-        using var app = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "charmap.exe")) { UseShellExecute = false })!;
+        // Use a real, stable window without Character Map's hover tooltips or per-user font state.
+        string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "ProcessFixture.exe");
+        using var app = Process.Start(new ProcessStartInfo(path) { UseShellExecute = false, ArgumentList = { "--checkbox-window" } })!;
         using var storeFixture = new LocalStoreTests.Fixture();
         try
         {
+            var candidate = await FindWindow(w => w.Pid == app.Id);
+            await WaitForStableTargetWindowAsync(candidate.Handle, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
             // Part A: ChatGPT plan in Work mode admits screen.observe (local metadata only) + UIA tools, zero vision.authorize_image / paid fallback.
             Seed(storeFixture, FixtureAccount());
             var fallback = new Offline();
@@ -578,7 +582,7 @@ public partial class WorkspaceTests
                         Content = new StringContent("""{"models":[{"slug":"fixture-model","display_name":"Fixture text model","visibility":"list","input_modalities":["text"]}]}""")
                     };
                 string wireBody = await request.Content!.ReadAsStringAsync(ct);
-                Assert.DoesNotContain("data:image/png;base64,", wireBody, StringComparison.Ordinal);
+                Assert.DoesNotContain("data:image/", wireBody, StringComparison.Ordinal);
                 chatGptTurn++;
                 if (chatGptTurn == 1)
                     return ChatGptEvent(Greeting); // CheckAsync
@@ -647,7 +651,7 @@ public partial class WorkspaceTests
                 await EnrollRealWindowAsync(vm, app.Id);
                 Assert.True(vm.SelectMode(PermissionMode.FullAccess, () => true));
                 vm.Work.Execute(null);
-                vm.Input = "Inspect enrolled Character Map locally on ChatGPT plan.";
+                vm.Input = "Inspect the enrolled scratch window locally on ChatGPT plan.";
                 await vm.SubmitComposerAsync();
 
                 Assert.True(sawScreenObserveTool, WindowRunSummary(vm));
@@ -712,7 +716,7 @@ public partial class WorkspaceTests
             }
             finally { if (!byokRun.IsCompleted) { byokVm.CancelCurrent(); await byokRun; } }
 
-            Assert.True(sawContinuationImage);
+            Assert.True(sawContinuationImage, WindowRunSummary(byokVm));
             var assistant = Assert.Single(byokVm.SelectedThread.Messages, message => message.IsAssistant);
             Assert.False(string.IsNullOrWhiteSpace(assistant.Text));
             Assert.Equal(emptyFinalReply, assistant.IsAssistantSummary);

@@ -10,7 +10,7 @@ public partial class WorkspaceTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public Task DesktopMonitorVisionTests_ExplicitRequestSavesTheSamePngSentToLuna(bool modelCallsCapture) => OnDesktop(async () =>
+    public Task DesktopMonitorVisionTests_ExplicitRequestSavesFullSizePngAndSharesScaledFrame(bool modelCallsCapture) => OnDesktop(async () =>
     {
         using var fixture = new TerminalFixtureScope();
         int turn = 0;
@@ -26,10 +26,20 @@ public partial class WorkspaceTests
         Assert.Empty(await RunObjectiveFixture(vm));
         var file = Assert.Single(Directory.GetFiles(Path.Combine(fixture.WorkspaceRoot, "KYNOVELT Screenshots")));
         Assert.Matches(@"^KYNOVELT-\d{8}-\d{6}\.png$", Path.GetFileName(file));
-        var png = new AgentPng(File.ReadAllBytes(file));
+        using var stream = File.OpenRead(file);
+        var bitmap = new System.Windows.Media.Imaging.PngBitmapDecoder(stream,
+            System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+        var full = new System.Windows.Media.Imaging.FormatConvertedBitmap(bitmap, System.Windows.Media.PixelFormats.Bgr32, null, 0);
+        using var dpi = new ThreadDpiScope();
+        var bounds = DesktopDisplayGeometry.ReadActiveMonitor().Bounds;
+        Assert.Equal(bounds.Width, full.PixelWidth);
+        Assert.Equal(bounds.Height, full.PixelHeight);
+        byte[] pixels = new byte[full.PixelWidth * full.PixelHeight * 4];
+        full.CopyPixels(pixels, full.PixelWidth * 4, 0);
+        var preview = VisionImageEncoder.EncodeMaskedMonitor(new(full.PixelWidth, full.PixelHeight, (int)Math.Round(bitmap.DpiX), pixels), default);
         Assert.NotNull(image);
-        Assert.Equal(image.Sha256, png.Sha256);
-        Assert.True(png.ByteCount > 0);
+        Assert.Equal(image.Sha256, preview.Sha256);
         string reply = Assert.Single(vm.SelectedThread.Messages, m => m.IsAssistant).DisplayText;
         Assert.Contains(file, reply);
         Assert.Contains("desktop is visible", reply);

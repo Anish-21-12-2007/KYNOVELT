@@ -39,6 +39,9 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
     public bool FullLaunchAccess => desktop is { AllowsRoutineFullAccess: true, IsRevoked: false, Capabilities.CanMutate: true };
 
     private string? requestedDirectory;
+    public void UseProfilePicker() => requestedDirectory = null;
+    public bool ElevationRequested => WindowsElevation.Requested(userInstruction);
+    public bool ElevateApplication(ApprovedApplicationEntry app) => WindowsElevation.RequestedFor(userInstruction, app);
     public string? ChromeProfileDirectory(ApprovedApplicationEntry app)
     {
         if (!FullLaunchAccess || desktop?.RequestedChromeProfile is not { } name ||
@@ -155,7 +158,9 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
             }, cancellation).ConfigureAwait(false);
             bool directProfile = requestedDirectory != null &&
                 Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);
-            if (!directProfile && before.Target is { } existing)
+            if (app.Shortcut == null && !directProfile && before.Target is { } existing &&
+                (desktop?.RequestedChromeProfile == null || existing.IsChromeProfilePicker ||
+                    !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)))
                 return Report("AlreadyRunningFocused", existing);
 
             cancellation.ThrowIfCancellationRequested();

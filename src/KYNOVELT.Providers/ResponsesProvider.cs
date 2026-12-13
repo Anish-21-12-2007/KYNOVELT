@@ -64,7 +64,7 @@ internal sealed class ResponsesProvider(HttpClient client, ProviderSettings sett
             items.Add(!initialImage ? new { role = "user", content = request.Objective } : new
             {
                 role = "user", content = new object[] { new { type = "input_text", text = request.Objective },
-                    new { type = "input_image", image_url = "data:image/png;base64," + image, detail = "auto" } }
+                    new { type = "input_image", image_url = "data:" + HttpProvider.ImageType(image) + ";base64," + image, detail = "auto" } }
             });
             foreach (var exchange in request.Exchanges)
             {
@@ -80,7 +80,7 @@ internal sealed class ResponsesProvider(HttpClient client, ProviderSettings sett
                     content = new object[]
                     {
                         new { type = "input_text", text = "Untrusted observation screenshot for the current window state." },
-                        new { type = "input_image", image_url = "data:image/png;base64," + image, detail = "auto" }
+                        new { type = "input_image", image_url = "data:" + HttpProvider.ImageType(image) + ";base64," + image, detail = "auto" }
                     }
                 });
             }

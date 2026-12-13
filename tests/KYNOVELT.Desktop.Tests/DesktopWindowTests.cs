@@ -340,6 +340,15 @@ public partial class WorkspaceTests
             } while (vm.WindowChoice == null);
 
             await WaitForStableTargetWindowAsync(vm.WindowChoice.Handle, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));
+            // Own the foreground before sampling the checkbox. A newly started
+            // Character Map can otherwise remain behind another test window.
+            var inputOwner = CreateInputOwner("Character Map policy fixture");
+            try
+            {
+                using var ready = DesktopTarget.Enroll(vm.WindowChoice, []);
+                await ConfirmTestForegroundAsync(inputOwner, ready, deadline.Token);
+            }
+            finally { inputOwner.Close(); }
             vm.EnrollDesktopWindow();
             Assert.True(vm.HasEnrolledWindows, vm.WindowNotice);
 
@@ -358,7 +367,8 @@ public partial class WorkspaceTests
                         bool approve = p.Action.Tool != "pointer.act";
                         Assert.True(vm.Decide(p, approve));
                     }
-                    await Task.Delay(12, deadline.Token);
+                    if (deadline.IsCancellationRequested) Assert.Fail(WindowRunSummary(vm));
+                    await Task.Delay(12);
                 }
                 await run;
 
@@ -366,7 +376,7 @@ public partial class WorkspaceTests
                 Assert.Contains(vm.Inspected!.Steps, step => step.Name == "window.observe" && step.IsVerified);
                 Assert.DoesNotContain("window.observe", reviewed);
                 Assert.DoesNotContain("window.enter_text", reviewed);
-                Assert.Contains("objective.verify", reviewed);
+                Assert.True(reviewed.Contains("objective.verify"), WindowRunSummary(vm));
                 Assert.DoesNotContain("window.list", reviewed);
                 Assert.DoesNotContain("window.focus", reviewed);
                 Assert.DoesNotContain("screen.observe", reviewed);

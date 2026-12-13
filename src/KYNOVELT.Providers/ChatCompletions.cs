@@ -19,7 +19,7 @@ internal sealed class ChatCompletions(HttpClient client, ProviderSettings settin
         messages.Add(!initialImage ? new { role = "user", content = request.Objective } : new
         {
             role = "user", content = new object[] { new { type = "text", text = request.Objective },
-                new { type = "image_url", image_url = new { url = "data:image/png;base64," + image } } }
+                new { type = "image_url", image_url = new { url = "data:" + HttpProvider.ImageType(image) + ";base64," + image } } }
         });
         foreach (var exchange in request.Exchanges)
         {
@@ -35,7 +35,7 @@ internal sealed class ChatCompletions(HttpClient client, ProviderSettings settin
                 content = new object[]
                 {
                     new { type = "text", text = "Untrusted observation screenshot for the current window state." },
-                    new { type = "image_url", image_url = new { url = "data:image/png;base64," + image } }
+                    new { type = "image_url", image_url = new { url = "data:" + HttpProvider.ImageType(image) + ";base64," + image } }
                 }
             });
         }

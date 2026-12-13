@@ -11,7 +11,7 @@ public sealed record MicrophoneDiagnosticResult(VoiceAudioFormat SourceFormat, d
 public static class MicrophoneDiagnostics
 {
     public static async Task<MicrophoneDiagnosticResult> RunAsync(VoiceSessionConfig config, VoiceModelManager manager,
-        CancellationToken cancellation)
+        CancellationToken cancellation, Func<EncodedAudio, CancellationToken, Task<string?>>? cloud = null)
     {
         using var capture = new WindowsAudioInputCapture();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -46,13 +46,38 @@ public static class MicrophoneDiagnostics
                 await capture.StopAsync().ConfigureAwait(false);
             }
 
-            var recognizer = VoiceEngineFactory.CreateSpeechRecognizer(config, manager);
-            using var lifetime = recognizer as IDisposable;
             var format = capture.SourceFormat ?? throw new InvalidOperationException("Windows did not report the microphone format.");
-            string transcript = await TranscribeIfAudibleAsync(recognizer, pcm, peak, cancellation).ConfigureAwait(false);
-            return new(format, peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity, recognizer.BackendName, transcript);
+            return await RecognizeAsync(format, pcm, peak, cloud, async () =>
+            {
+                var recognizer = VoiceEngineFactory.CreateSpeechRecognizer(config, manager);
+                using var lifetime = recognizer as IDisposable;
+                var raw = await TranscribeIfAudibleAsync(recognizer, pcm, peak, cancellation).ConfigureAwait(false);
+                return (recognizer.BackendName, raw);
+            }, cancellation).ConfigureAwait(false);
         }
         finally { Array.Clear(pcm); }
+    }
+
+    internal static async Task<MicrophoneDiagnosticResult> RecognizeAsync(VoiceAudioFormat format, byte[] pcm, float peak,
+        Func<EncodedAudio, CancellationToken, Task<string?>>? cloud, Func<Task<(string Engine, string Raw)>> local,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        double level = peak > 0 ? 20 * Math.Log10(peak) : double.NegativeInfinity;
+        if (peak < SpeechPreRoll.MinimumSpeechRms) return new(format, level, "No recognition", "");
+        if (cloud != null)
+        {
+            var wav = PcmAudioUtilities.WrapWav(pcm);
+            try
+            {
+                var raw = await cloud(new EncodedAudio("audio/wav", wav), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (!string.IsNullOrWhiteSpace(raw)) return new(format, level, "Cloud OpenAI", raw);
+            }
+            finally { Array.Clear(wav); }
+        }
+        var result = await local().ConfigureAwait(false);
+        return new(format, level, result.Engine, result.Raw);
     }
 
     internal static Task<string> TranscribeIfAudibleAsync(IEmotionAwareSpeechRecognizer recognizer,

@@ -28,11 +28,12 @@ public sealed partial class DesktopMonitorVisionTests
             Assert.Equal("audio/wav", file.Headers.ContentType?.MediaType);
             var prompt = Assert.Single(multipart, part => part.Headers.ContentDisposition?.Name?.Trim('"') == "prompt");
             Assert.Contains("Microsoft Edge", await prompt.ReadAsStringAsync(token));
+            Assert.Contains("Test Name", await prompt.ReadAsStringAsync(token));
             return new HttpResponseMessage(status) { Content = new StringContent("""{"text":"Open Microsoft Edge."}""") };
         }));
         var audio = new EncodedAudio("audio/wav", KYNOVELT.Voice.PcmAudioUtilities.WrapWav(new byte[100]));
 
-        Assert.Equal(expected, await OpenAiAudioTranscription.TranscribeAsync(client, config, credential, audio, CancellationToken.None));
+        Assert.Equal(expected, await OpenAiAudioTranscription.TranscribeAsync(client, config, credential, audio, CancellationToken.None, "Test Name"));
         Assert.Null(await OpenAiAudioTranscription.TranscribeAsync(client,
             config with { ApiBaseUrl = new Uri("https://example.invalid/v1") }, credential, audio, CancellationToken.None));
         Assert.Equal(1, calls);

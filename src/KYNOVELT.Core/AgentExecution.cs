@@ -48,6 +48,13 @@ public sealed record ToolFeedback(string Status, string Failure, string Summary,
             data = JsonSerializer.Serialize(new { candidates = lookup.Candidates });
         if (data != null)
         {
+            // Native exchanges keep text only. Pixels belong exclusively to the current
+            // approved attachment and must never be replayed from historical tool data.
+            if (schema?.Name is "desktop.capture_screen" or "desktop.capture" or "window.observe" or "screen.observe")
+                data = System.Text.RegularExpressions.Regex.Replace(data,
+                    @"(?:data:image/(?:png|jpeg);base64,|iVBORw0KGgo|/9j/)[a-zA-Z0-9+/=]+",
+                    "[Earlier screen capture omitted to save context; see latest capture]",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             int maxDataBytes = Math.Max(768, schema?.FeedbackBytes ?? 24 * 1024);
             if (System.Text.Encoding.UTF8.GetByteCount(data) > maxDataBytes)
                 data = """{"truncated":true,"note":"Output exceeded tool feedback bound"}""";
@@ -125,7 +132,7 @@ public sealed partial class ExecutionTask
         Func<CancellationToken, Task>? waitToContinue = null,
         Func<AgentRequest, CancellationToken, Task<ApprovedAgentImage?>>? turnImageReview = null,
         Action<ProviderTextDelta>? onStreamDelta = null,
-        string? reasoningEffort = null, bool requireScreenshot = false)
+        string? reasoningEffort = null, bool requireScreenshot = false, Func<bool>? profileStillPending = null)
     {
         if (limits.MaxTurns is < 1 or > 100 || limits.MaxActions is < 1 or > 100 || limits.MaxFailures is < 1 or > 20 ||
             limits.MaxContextBytes is < 256 or > 1024 * 1024 || limits.MaxOutputBytes is < 128 or > 256 * 1024 ||
@@ -284,6 +291,15 @@ public sealed partial class ExecutionTask
                         progress?.Report(new(turn, null, action));
                         if (frame.Status != ExecutionStatus.Verified) return End(frame.Status, frame.Message, frame.Failure);
                         currentObjective = objective.Text + "\n\nThe requested screenshot was saved. Describe the attached frame. Monitor metadata: " + frame.ModelData;
+                        continue;
+                    }
+                    if (profileStillPending?.Invoke() == true && monitorRecovery && turnImageReview != null &&
+                        turn < limits.MaxTurns && attemptedCalls < limits.MaxActions && completionReminders < 2 &&
+                        results.Any(a => a.Name == "application.launch" && a.Result.Status == ExecutionStatus.Verified) &&
+                        ObjectiveAssessment.From(Id, End(ExecutionStatus.Verified, "")).State != ObjectiveState.Completed)
+                    {
+                        completionReminders++;
+                        currentObjective = objective.Text + "\n\nThe requested Chrome profile still needs verification. Capture the monitor, select the matching visible profile card or use Chrome's profile switcher, then verify the new browser window. Never guess a card or repeat a verified action.";
                         continue;
                     }
                     if (string.IsNullOrWhiteSpace(reply.Text))

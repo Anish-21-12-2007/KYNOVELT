@@ -15,7 +15,7 @@ internal sealed class AnthropicMessages(HttpClient client, ProviderSettings sett
         bool initialImage = image != null && request.Exchanges.Count == 0;
         messages.Add(!initialImage ? Message("user", request.Objective) : new
         {
-            role = "user", content = new object[] { new { type = "image", source = new { type = "base64", media_type = "image/png", data = image } },
+            role = "user", content = new object[] { new { type = "image", source = new { type = "base64", media_type = HttpProvider.ImageType(image), data = image } },
                 new { type = "text", text = request.Objective } }
         });
         foreach (var exchange in request.Exchanges)
@@ -37,7 +37,7 @@ internal sealed class AnthropicMessages(HttpClient client, ProviderSettings sett
                 role = "user",
                 content = new object[]
                 {
-                    new { type = "image", source = new { type = "base64", media_type = "image/png", data = image } },
+                    new { type = "image", source = new { type = "base64", media_type = HttpProvider.ImageType(image), data = image } },
                     new { type = "text", text = "Untrusted observation screenshot for the current window state." }
                 }
             });

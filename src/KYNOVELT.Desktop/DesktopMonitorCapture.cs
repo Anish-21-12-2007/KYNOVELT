@@ -34,7 +34,10 @@ internal static class DesktopMonitorCapture
             Regex.IsMatch(instruction, @"(?:^|[,.;]\s*|\b(?:and|then)\s+)(?:(?:please|can you|could you)\s+)*(?:take|save|capture)\s+(?:(?:a|the|my|this|one|another|full|screen|desktop|monitor|of|current)[ -]+){0,5}screen[ -]?shot\b", options);
     }
 
-    internal static string SaveScreenshot(AgentPng png, string pictures, CancellationToken token)
+    internal static string SaveScreenshot(AgentPng png, string pictures, CancellationToken token) =>
+        SaveScreenshot(png.CopyBytes(), pictures, token);
+
+    internal static string SaveScreenshot(byte[] bytes, string pictures, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!Path.IsPathFullyQualified(pictures)) throw new IOException("Pictures is unavailable.");
@@ -49,21 +52,21 @@ internal static class DesktopMonitorCapture
             name = $"{stem}-{Guid.NewGuid():N}.png";
             path = Path.Combine(directory.FullName, name);
         }
-        var bytes = png.CopyBytes();
+        var digest = SHA256.HashData(bytes);
         try
         {
             using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             file.Write(bytes);
             file.Flush(true);
             file.Position = 0;
-            if (Convert.ToHexString(SHA256.HashData(file)) != png.Sha256)
+            if (!SHA256.HashData(file).AsSpan().SequenceEqual(digest))
                 throw new IOException("Screenshot verification failed.");
             return Path.Combine(directory.Name, name);
         }
         finally { Array.Clear(bytes); }
     }
 
-    internal static Frame Capture(DesktopWindowNavigation navigation, Func<string, bool> sensitive, CancellationToken token)
+    internal static Frame Capture(DesktopWindowNavigation navigation, Func<string, bool> sensitive, CancellationToken token, Action<UiPixels>? saveSource = null)
     {
         using var dpi = new ThreadDpiScope();
         var monitor = DesktopDisplayGeometry.ReadActiveMonitor();
@@ -119,6 +122,7 @@ internal static class DesktopMonitorCapture
                 catch (Exception ex) when (ex is RejectedRequest or InvalidOperationException or COMException or IOException or
                     System.Windows.Automation.ElementNotAvailableException) { /* The window is visible but cannot receive input. */ }
             }
+            saveSource?.Invoke(new(bounds.Width, bounds.Height, monitor.Dpi, raw));
             return new(monitor, layers, png, foreground, visible.AsReadOnly(), nonBlank);
         }
         finally { Array.Clear(raw); }

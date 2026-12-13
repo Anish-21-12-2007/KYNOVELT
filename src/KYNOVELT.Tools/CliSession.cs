@@ -144,7 +144,7 @@ internal sealed class CliTool(ToolSchema schema, DeveloperPaths paths, Func<stri
 {
     private static readonly ToolSchema[] Definitions =
     [
-        Declare("cli.run", "Run one developer command or literal PowerShell built-in. cwd defaults to workspace or home. Returns bounded stdout, stderr, elapsedMs and exitCode. No shell expansion or pipes.", "command cwd? timeoutSeconds? shell?"),
+        Declare("cli.run", "Run one developer command or literal PowerShell built-in. cwd defaults to workspace or home. Returns bounded stdout, stderr, elapsedMs and exitCode. No shell expansion or pipes. Use elevated only for an explicit administrator request.", "command cwd? timeoutSeconds? shell? elevated?"),
         Declare("cli.background_start", "Start a session job such as a loopback development server. Returns a jobId. Inspect logs and verify readiness separately.", "command cwd? timeoutSeconds? shell?", false),
         Declare("cli.background_logs", "Read the current bounded output and status of an owned background job.", "jobId"),
         Declare("cli.background_stop", "Stop an owned background job and its child tree.", "jobId", false)
@@ -157,6 +157,7 @@ internal sealed class CliTool(ToolSchema schema, DeveloperPaths paths, Func<stri
     private CliSession.Job? job;
     private string target = "", cwd = "", directoryIdentity = "";
     private int timeout;
+    private bool elevated;
     private ITool? file;
     private ActionDetails? fileAction;
 
@@ -178,12 +179,15 @@ internal sealed class CliTool(ToolSchema schema, DeveloperPaths paths, Func<stri
         cwd = directory.Absolute;
         using var lease = new EntryLease();
         directoryIdentity = WindowsEntries.Inspect(directory.Root.Directory(lease, cwd)).Identity;
-        if (Schema.Name == "cli.run" && FileAlias(token))
+        elevated = Flag("elevated");
+        if (elevated && !Paths.ElevationRequested) throw new RejectedRequest("Administrator access was not requested.");
+        if (!elevated && Schema.Name == "cli.run" && FileAlias(token))
             return new(Paths.Scope, target, fileAction!.Payload, fileAction.ReviewPreview);
         plan = DeveloperCommand.Prepare(Paths, target, cwd, Text("shell"));
-        if (plan.Review) Risk = Risk.HighImpact;
-        return new(Paths.Scope, target, JsonSerializer.Serialize(new { target, cwd, directoryIdentity, timeout,
+        if (plan.Review || elevated) Risk = Risk.HighImpact;
+        return new(Paths.Scope, target, JsonSerializer.Serialize(new { target, cwd, directoryIdentity, timeout, elevated,
             executable = plan.Shell.Sha256, plan.Arguments }),
+            (elevated ? "Run as administrator. Windows may prompt. A separate elevated process has no redirected output or job control.\n" : "") +
             $"{target}\nFolder: {cwd}\nTimeout: {timeout}s\nRuns as your user. Output is shared with the selected provider.");
     }
 
@@ -225,6 +229,25 @@ internal sealed class CliTool(ToolSchema schema, DeveloperPaths paths, Func<stri
             using var lease = new EntryLease();
             if (WindowsEntries.Inspect(lease.AbsoluteDirectory(cwd)).Identity != directoryIdentity)
                 throw new RejectedRequest("Working directory changed.");
+            if (elevated && !WindowsElevation.IsAdministrator)
+            {
+                var timer = Stopwatch.StartNew();
+                try
+                {
+                    using var process = WindowsElevation.Request(plan!.Shell, plan.Arguments, cwd, token);
+                    try { await process.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(timeout), token).ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+                    {
+                        return new(ExecutionStatus.Unverified, "Stopped waiting. The administrator process may still be running.", Failure: FailureKind.Verification);
+                    }
+                    return Result(new(target, "", process.Id, process.ExitCode, timer.ElapsedMilliseconds,
+                        "Windows elevation provides exit status only.", "", false, false));
+                }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+                {
+                    return new(ExecutionStatus.ExecutionFailed, "Click Yes in the Windows UAC prompt to run as administrator.", Failure: FailureKind.Execution);
+                }
+            }
             job = session.Start(target, plan!, cwd, timeout, Sensitive, token);
             using var cancel = token.Register(job.Stop);
             if (Schema.Name == "cli.run")
