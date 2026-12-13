@@ -4,9 +4,42 @@
         Title="KYNOVELT Computer Use" Width="42" Height="42" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False"
         ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="Manual">
+    <Border><Grid>
+    <Button x:Name="RecordingPill" Visibility="{Binding IsRecording, Converter={StaticResource Visible}}"
+            Command="{Binding StopRecording}" ToolTip="Stop and save recording" AutomationProperties.Name="Stop recording"
+            BorderThickness="0" Cursor="Hand">
+        <Button.Template>
+            <ControlTemplate TargetType="Button">
+                <Border CornerRadius="19" Background="#FF28151F" BorderThickness="1" BorderBrush="#B9FF536D" Margin="2">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse Fill="#FFFF405A" Width="10" Height="10" Margin="0,0,10,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsVisible" Value="True">
+                                            <Trigger.EnterActions><BeginStoryboard x:Name="RecPulse"><Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To=".38" Duration="0:0:0.75" AutoReverse="True" RepeatBehavior="Forever"/>
+                                            </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="RecPulse"/></Trigger.ExitActions>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock FontFamily="Consolas" FontSize="15" Foreground="White" Text="{Binding RecordingElapsed}"/>
+                        <Rectangle Fill="#FFFF7186" Width="9" Height="9" RadiusX="2" RadiusY="2" Margin="15,0,6,0"/>
+                        <TextBlock Text="Stop" Foreground="#FFFFBDC9" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Button.Template>
+    </Button>
     <Border CornerRadius="14" Background="#E814171D" BorderBrush="{DynamicResource SpecularBorder}" BorderThickness="1" Margin="2"
             MouseLeftButtonDown="StartDrag" MouseMove="MoveBadge" MouseLeftButtonUp="FinishClick"
             Cursor="Hand" ToolTip="Show or restore KYNOVELT" AutomationProperties.Name="Computer Use active">
+        <Border.Style><Style TargetType="Border"><Style.Triggers>
+            <DataTrigger Binding="{Binding IsRecording}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+        </Style.Triggers></Style></Border.Style>
         <Grid>
             <Image Source="{StaticResource BrandMark}" Width="26" Height="26" IsHitTestVisible="False">
                 <Image.Style>
@@ -35,4 +68,5 @@
                      Visibility="{Binding Busy,Converter={StaticResource Visible}}" IsHitTestVisible="False" />
         </Grid>
     </Border>
+    </Grid></Border>
 </Window>

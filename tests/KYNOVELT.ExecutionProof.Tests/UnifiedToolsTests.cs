@@ -23,7 +23,9 @@ public sealed class UnifiedToolsTests : IDisposable, IApprovalChannel
             name => Path.Combine(home, name == "Desktop" ? "Redirected Desktop" : name));
         var journal = new RecoveryJournal(fixture.CreateSubdirectory("data").FullName);
         var registry = new CompositeToolRegistry(UnifiedFiles.Register(paths, _ => false, journal),
-            CliTool.Register(paths, _ => false, session, journal));
+            CliTool.Register(paths, _ => false, session, journal),
+            new RegisteredTools((new ToolSchema("desktop.click", "desktop_click", "GUI sentinel", """{"type":"object"}"""),
+                () => throw new InvalidOperationException("File plan attempted to click Explorer."))));
         authority = new UserAuthority(registry.Declarations.Select(d => new ScopeGrant(d.Name, paths.Scope)));
         authority.ChangeMode(PermissionMode.FullAccess);
         task = new ExecutionTask(registry, authority.Policy, this, new(80, TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(10)));
@@ -41,6 +43,35 @@ public sealed class UnifiedToolsTests : IDisposable, IApprovalChannel
         var result = await Call(name, args);
         Assert.True(result.Status == ExecutionStatus.Verified, $"{name} {result.Status} {result.Message} {result.ModelData}");
         return result;
+    }
+
+    private sealed class DuplicatePlan : IAgentProvider
+    {
+        public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken cancellation)
+        {
+            Assert.DoesNotContain(request.Tools, t => t.Name.StartsWith("desktop.") || t.Name == "application.launch");
+            return Task.FromResult(request.Exchanges.Count switch
+            {
+                0 => new AgentReply("", [new("list", "fs.glob", """{"path":"Downloads","pattern":"*.zip"}""")]),
+                1 => new AgentReply("", [new("remove", "fs.delete", """{"path":"Downloads/copy.zip"}""")]),
+                _ => new AgentReply("Removed the duplicate.", [])
+            });
+        }
+    }
+
+    [Fact]
+    public async Task DownloadsDuplicateRemovalUsesNativeTools()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(home, "Downloads"));
+        foreach (string name in new[] { "original.zip", "copy.zip" })
+            File.WriteAllText(Path.Combine(folder.FullName, name), "same fixture");
+        var outcome = await task.RunAgentAsync(new("Delete duplicate ZIP files in Downloads", InteractionChannel.Text),
+            new DuplicatePlan(), [], true, TimeSpan.FromSeconds(5), AgentLimits.Default, default);
+        Assert.Equal(["fs.glob", "fs.delete"], outcome.Actions.Select(a => a.Name));
+        Assert.All(outcome.Actions, a => Assert.Equal(ExecutionStatus.Verified, a.Result.Status));
+        Assert.True(File.Exists(Path.Combine(folder.FullName, "original.zip")));
+        Assert.False(File.Exists(Path.Combine(folder.FullName, "copy.zip")));
+        Assert.Equal(1, reviews);
     }
 
     [Fact]

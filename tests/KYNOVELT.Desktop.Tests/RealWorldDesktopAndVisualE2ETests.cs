@@ -220,7 +220,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
         }
     }
 
-    private sealed class CompanionAudioFixture : IAudioInputCapture, IAudioOutputPlayer, IEmotionAwareSpeechRecognizer, ISpeechSynthesisProvider
+    internal sealed class CompanionAudioFixture(string transcript = "List the visible Windows apps.") : IAudioInputCapture, IAudioOutputPlayer, IEmotionAwareSpeechRecognizer, ISpeechSynthesisProvider
     {
         public int StartCount { get; private set; }
         public bool IsCapturing { get; private set; }
@@ -256,11 +256,15 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
         }
 
         public Task<SenseVoiceTranscript> TranscribeDetailedAsync(EncodedAudio speech, CancellationToken cancellation = default) =>
-            Task.FromResult(SenseVoiceTagParser.Parse("List the visible Windows apps."));
+            Task.FromResult(SenseVoiceTagParser.Parse(transcript));
         public Task<string> TranscribeAsync(EncodedAudio speech, CancellationToken cancellation) =>
             Task.FromResult("List the visible Windows apps.");
-        public Task<EncodedAudio> SynthesizeAsync(string text, CancellationToken cancellation) =>
-            Task.FromResult(new EncodedAudio("audio/wav", new byte[48]));
+        internal string Spoken { get; private set; } = "";
+        public Task<EncodedAudio> SynthesizeAsync(string text, CancellationToken cancellation)
+        {
+            Spoken += text;
+            return Task.FromResult(new EncodedAudio("audio/wav", new byte[48]));
+        }
         public Task PlayAsync(EncodedAudio audio, CancellationToken cancellation = default)
         {
             PlaybackLevelChanged?.Invoke(this, .2f);

@@ -10,6 +10,26 @@ namespace KYNOVELT.Desktop.Tests;
 public sealed class LaunchReliabilityTests
 {
     [Fact]
+    public void ExplicitEditorExitAndSpokenChromeProfile()
+    {
+        Assert.Equal("Uppala Anish", ChromeProfiles.RequestedName("Open Chrome and select Uppala Anish"));
+        Assert.True(DesktopWindowNavigation.ExplicitEditorExit("Please close VS Code", "Visual Studio Code"));
+        Assert.False(DesktopWindowNavigation.ExplicitEditorExit("Do not close VS Code", "Code"));
+        Assert.False(DesktopWindowNavigation.ExplicitEditorExit("Close VS Code tab", "Code"));
+    }
+
+    [Fact]
+    public void ProcessTreeSnapshotDoesNotIncludeUnrelatedInstances()
+    {
+        using var self = Process.GetCurrentProcess();
+        var fixture = new DesktopCandidate(0, self.Id, self.StartTime.ToUniversalTime(), self.MainModule!.FileName,
+            "Fixture", "", "", false);
+        using var tree = EditorProcessTree.Capture([fixture]);
+        Assert.True(tree.Exited);
+        Assert.False(self.HasExited);
+    }
+
+    [Fact]
     public void ExplorerDesktopExposesTheShellWithoutStartingChrome()
     {
         bool reached = false;
@@ -54,7 +74,7 @@ public sealed class LaunchReliabilityTests
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(18));
             if (throughExplorer)
             {
-                ExplorerLaunch.Open(pinned, ["--profile-directory=Profile 7", url], deadline.Token);
+                ExplorerLaunch.Open(pinned, ["--hide-crash-restore-bubble", "--no-first-run", "--disable-session-crashed-bubble", "--profile-directory=Profile 7", url], deadline.Token);
                 while (fixturePid == null)
                 {
                     fixturePid = DesktopTarget.LaunchSurfaces(app, false, deadline.Token).FirstOrDefault()?.Pid;
@@ -71,7 +91,7 @@ public sealed class LaunchReliabilityTests
                 using var feedback = JsonDocument.Parse(result.ModelData!);
                 Assert.True(feedback.RootElement.GetProperty("navigationRequested").GetBoolean());
             }
-            Assert.Equal("--profile-directory=Profile 7\n" + url, File.ReadAllText(Path.Combine(root.FullName, "received.fixture")));
+            Assert.Equal("--hide-crash-restore-bubble\n--no-first-run\n--disable-session-crashed-bubble\n--profile-directory=Profile 7\n" + url, File.ReadAllText(Path.Combine(root.FullName, "received.fixture")));
         }
         finally
         {
@@ -114,8 +134,8 @@ public sealed class LaunchReliabilityTests
             { ChromeDestination = destination };
         var bound = ChromeProfiles.BindArgument(app, "Profile 7");
         var args = ChromeProfiles.Arguments(bound, ["--profile-directory=Profile 7"]);
-        Assert.Equal(["--profile-directory=Profile 7", expected], args);
-        Assert.Equal("\"--profile-directory=Profile 7\" " + expected, WindowsProcessNative.BuildArguments(args));
+        Assert.Equal(["--hide-crash-restore-bubble", "--no-first-run", "--disable-session-crashed-bubble", "--profile-directory=Profile 7", expected], args);
+        Assert.Equal("--hide-crash-restore-bubble --no-first-run --disable-session-crashed-bubble \"--profile-directory=Profile 7\" " + expected, WindowsProcessNative.BuildArguments(args));
         Assert.Throws<RejectedRequest>(() => ChromeProfiles.Arguments(bound, ["--profile-directory=Default"]));
         Assert.Throws<RejectedRequest>(() => ApplicationCatalog.ValidateApplicationArguments(app, [expected]));
         Assert.True(ExplorerLaunch.Required(app, false, true));

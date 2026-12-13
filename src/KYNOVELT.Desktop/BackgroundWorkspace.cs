@@ -151,6 +151,7 @@ internal sealed partial class WorkspaceViewModel
         set
         {
             if ((!Editable && value) || ComputerUseEnabled == value) return;
+            if (!value) recorder.RequestStop();
             var next = behavior with { ComputerUseEnabled = value, PreferWorkMode = value, DesktopComputerUsePreference = value };
             if (value && !UpdateBehavior(next)) return;
             if (!value)
@@ -401,6 +402,7 @@ internal sealed partial class WorkspaceViewModel
         if (next != WindowPresentationState.Foreground) SuspendInteractiveHud(keepCompanion);
         if (next == WindowPresentationState.HiddenInTray)
         {
+            recorder.RequestStop();
             desktopCompanionActive = false;
             if (InterruptGraphicalWork(keepEnrolled: false) && ComputerUseEnabled)
                 Feedback = "Window is not in the foreground. Graphical access was revoked; restore KYNOVELT and reauthorize before using Computer Use.";
@@ -582,6 +584,7 @@ internal sealed partial class WorkspaceViewModel
     private void OnSessionRestricted(string reason)
     {
         if (closing) return;
+        recorder.RequestStop();
         sessionGraphicalRestricted = true;
         desktopCompanionActive = false;
         SuspendInteractiveHud();

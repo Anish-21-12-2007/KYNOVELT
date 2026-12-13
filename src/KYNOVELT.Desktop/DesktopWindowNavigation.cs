@@ -395,6 +395,7 @@ internal sealed partial class DesktopWindowNavigation(DesktopOperations? desktop
         }
     }
 
-    private Task<ToolResult> RunAsync(Func<CancellationToken, ToolResult> action, CancellationToken token) => worker.RunAsync(action, token);
+    private Task<ToolResult> RunAsync(Func<CancellationToken, ToolResult> action, CancellationToken token, TimeSpan? timeout = null) =>
+        worker.RunAsync(action, token, timeout);
     private Task<T> ReadWindowsAsync<T>(Func<CancellationToken, T> action, CancellationToken token) => worker.RunAsync(action, token);
 }

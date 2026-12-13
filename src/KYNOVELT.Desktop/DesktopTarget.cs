@@ -54,6 +54,7 @@ internal sealed partial class DesktopTarget : IDisposable
         "Windows.UI.Input.InputSite.WindowClass"
     };
     private readonly SafeProcessHandle process;
+    internal bool ProcessExited => !process.IsClosed && WindowsProcessNative.TryGetExitCode(process, out _);
     private readonly SafeProcessHandle? host;
     private readonly DateTime hostStarted;
     private readonly string hostImage;

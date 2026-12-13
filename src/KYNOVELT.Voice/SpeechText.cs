@@ -4,6 +4,17 @@ namespace KYNOVELT.Voice;
 
 public static class TtsTextSanitizer
 {
+    public static string ConciseReply(string text, int budget = 480)
+    {
+        if (budget <= 0) return "";
+        string clean = Sanitize(text);
+        if (clean.Length <= budget) return clean;
+        int sentence = clean.LastIndexOfAny(['.', '!', '?'], budget - 1);
+        if (sentence >= 0) return clean[..(sentence + 1)];
+        int space = clean.LastIndexOf(' ', budget - 1);
+        return space > 0 ? clean[..space].TrimEnd(',', ':', '-') + "." : "";
+    }
+
     public static string Sanitize(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
@@ -13,13 +24,16 @@ public static class TtsTextSanitizer
         text = Regex.Replace(text, @"(?m)^[ \t]*(?:#{1,6}|[-+*>]|\d+[.)])[ \t]+", "");
         text = Regex.Replace(text, @"(?m)^[ \t]*[-=_*]{3,}[ \t]*$", "");
         text = Regex.Replace(text, @"[\x60*~]|__|(?<!\w)_|_(?!\w)", "").Replace('_',' ');
+        text = Regex.Replace(text, @"(?im)\bcompleted\s+\d+(?:\s*(?:of|/)\s*\d+)?\s+actions?\b[.:!; -]*", "");
+        text = Regex.Replace(text, @"(?im)^\s*(?:verification (?:evidence|details)|verified by|tool results?|action log|evidence|sha-?256)\s*[:·].*$", "");
+        text = Regex.Replace(text, @"[|►→✓✔•◆]+", " ");
         return Regex.Replace(text, @"[^\S\n]+", " ").Trim();
     }
 }
 
 public static class SpeechNames
 {
-    public const string Defaults = "KYNOVELT\nGitHub\nLegionSpace\nPowerShell\nPerplexity\nVS Code\nCopilot\nChrome\nEdge\nCodex\nGemini\n" +
+    public const string Defaults = "KYNOVELT\nAntigravity\nWin+Shift+R\nUppala Anish\nGitHub\nLegionSpace\nPowerShell\nPerplexity\nVS Code\nCopilot\nChrome\nEdge\nCodex\nGemini\n" +
         "gino weld -> KYNOVELT\nknovelt -> KYNOVELT\nknovelt trepo -> KYNOVELT repo\n" +
         "git hub -> GitHub\nlegion space -> LegionSpace\npower shell -> PowerShell\nukpale rish -> Uppala Anish";
 

@@ -210,6 +210,18 @@ internal sealed class ActionCard(Guid id, string name) : Observable
     public Guid Id { get; } = id;
     public string Name { get; } = name;
     public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
+    private DateTimeOffset? startedAt;
+    private DateTimeOffset? endedAt;
+    public string ElapsedLabel => startedAt is { } start
+        ? $"{Math.Max(0, ((endedAt ?? DateTimeOffset.UtcNow) - start).TotalMilliseconds):N0} ms" : "";
+    internal void UpdateElapsed(ActionState status, DateTimeOffset timestamp)
+    {
+        if (status == ActionState.Running) startedAt ??= timestamp;
+        if (status is ActionState.Verified or ActionState.Failed or ActionState.Cancelled or ActionState.Unverified)
+            endedAt = timestamp;
+        Tick();
+    }
+    internal void Tick() => Changed(nameof(ElapsedLabel));
     public string State
     {
         get => state;
@@ -300,6 +312,8 @@ internal sealed class ActionCard(Guid id, string name) : Observable
             "keyboard.act" => verified ? "Used keyboard in" : "Use keyboard in",
             "desktop.press_keys" => verified ? "Sent" : "Send shortcut",
             "desktop.capture_screen" => "Capture monitor",
+            "desktop.start_screen_recording" => verified ? "Started recording" : "Record screen",
+            "desktop.stop_screen_recording" => verified ? "Saved recording" : "Stop recording",
             "desktop.verify" => verified ? "Checked desktop results" : "Check desktop results",
             "desktop.click" or "desktop.double_click" => verified ? "Clicked" : "Click",
             "desktop.right_click" => verified ? "Right-clicked" : "Right-click",

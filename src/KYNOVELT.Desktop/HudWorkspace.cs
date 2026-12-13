@@ -594,6 +594,8 @@ internal sealed partial class WorkspaceViewModel
         get
         {
             if (stopped) return "alert";
+            if (AwaitingVoiceApproval) return "approval";
+            if (IsRecording) return "recording";
             if (voiceStateLabel.StartsWith("Speaking", StringComparison.OrdinalIgnoreCase)) return "speaking";
             if (voiceModeActive && voiceStateLabel.StartsWith("Listening", StringComparison.OrdinalIgnoreCase)) return "listening";
             if (CanReview || HasForegroundAttention) return "thinking";
@@ -1155,11 +1157,11 @@ internal sealed partial class WorkspaceViewModel
         });
         StopPtyShellCommand = new(StopInteractivePtyShell, () => HasActivePty);
 
-        for (int i = 0; i < 30; i++)
+        for (int i = 0; i < 32; i++)
         {
             var bar = new HudWaveformBar { Index = i, Height = 6, Opacity = 0.45 };
             VoiceWaveformBars.Add(bar);
-            if (i < 15) VoiceWaveformLeft.Insert(0, bar);
+            if (i < 16) VoiceWaveformLeft.Insert(0, bar);
             else VoiceWaveformRight.Add(bar);
         }
 
@@ -1190,8 +1192,6 @@ internal sealed partial class WorkspaceViewModel
             Set(ref selectedVoiceEngine, inv.CanRunLocalTts ? "Kokoro-82M (ONNX CPU)" : "Windows SAPI",
                 nameof(SelectedVoiceEngine));
             var recommendedAsr = RecommendedRecognitionModel(inv);
-            var missing = new[] { recommendedAsr, inv.SileroVad, inv.Kokoro }
-                .Where(a => !a.IsInstalled).Select(a => a.DisplayName).ToArray();
             var recognizer = VoiceEngineFactory.CreateSpeechRecognizer(BuildVoiceConfig(), voiceModelManager);
             using var lifetime = recognizer as IDisposable;
             VoiceRecognitionEngine = voiceListening && voiceCoordinator != null
@@ -1199,11 +1199,14 @@ internal sealed partial class WorkspaceViewModel
             UsesWindowsVoiceRecognition = VoiceRecognitionEngine.StartsWith("Windows SAPI", StringComparison.Ordinal);
             Changed(nameof(VoiceRecognitionEngine));
             Changed(nameof(UsesLegacyEnglishVoice));
+            bool turbo = VoiceRecognitionEngine.StartsWith("Whisper Large-v3-Turbo", StringComparison.Ordinal);
+            var missing = new[] { recommendedAsr, inv.SileroVad, inv.Kokoro }
+                .Where(a => !a.IsInstalled && (!turbo || a != recommendedAsr)).Select(a => a.DisplayName).ToArray();
             VoicePackMissing = missing.Length != 0;
             Changed(nameof(VoicePackMissing));
             VoiceModelStatus = VoicePackMissing
                 ? $"Voice pack needs {string.Join(", ", missing)}."
-                : $"Voice pack ready · {recommendedAsr.DisplayName}, Silero VAD and Kokoro";
+                : $"Voice pack ready · {VoiceRecognitionEngine}, Silero VAD and Kokoro";
         }
         catch (Exception ex)
         {
@@ -1294,6 +1297,57 @@ internal sealed partial class WorkspaceViewModel
         return null;
     }
 
+    private ApprovalRequest? spokenReview;
+    public bool AwaitingVoiceApproval => spokenReview != null && ReferenceEquals(pending, spokenReview);
+    public bool VoiceApproved { get; private set; }
+    public bool VoiceDenied { get; private set; }
+
+    private async Task SpeakReviewAsync(ApprovalRequest request, Task completed, CancellationToken token)
+    {
+        if (mode != PermissionMode.AskMe || request.Mode != PermissionMode.AskMe || !CanUseVoiceControls ||
+            MicMuted || AwaitingClarification || !CanApproveInline || voiceCapture == null ||
+            voiceCoordinator is not { IsListening: true } coordinator) return;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, voiceCapture.Token);
+        spokenReview = request;
+        Signal();
+        try
+        {
+            string summary = PendingReviewTitle;
+            if (ContainsSessionSecret(summary) || EntryContent.LooksSecret(summary) || summary.Length > 160)
+                summary = "Check the protected details on your screen";
+            var speech = coordinator.AskPermissionAsync(summary, lifetime.Token);
+            if (await Task.WhenAny(completed, speech) != speech || await speech is not bool allow || !Current()) return;
+            VoiceApproved = allow;
+            VoiceDenied = !allow;
+            Signal();
+            await Task.Delay(210, lifetime.Token);
+            if (Current()) Decide(request, allow);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { AppendHudLog("Voice", "WARN", "Use the on-screen permission buttons."); }
+        finally
+        {
+            lifetime.Cancel();
+            if (ReferenceEquals(spokenReview, request))
+            {
+                spokenReview = null;
+                VoiceApproved = VoiceDenied = false;
+                Signal();
+            }
+        }
+
+        bool Current() => !completed.IsCompleted && !lifetime.IsCancellationRequested && CanUseVoiceControls &&
+            !MicMuted && coordinator.IsListening && ReferenceEquals(voiceCoordinator, coordinator) &&
+            ReferenceEquals(pending, request) && CanApproveInline && mode == PermissionMode.AskMe &&
+            DateTimeOffset.UtcNow < request.ExpiresAt;
+
+        void Signal()
+        {
+            Changed(nameof(VoiceApproved)); Changed(nameof(VoiceDenied)); Changed(nameof(AwaitingVoiceApproval));
+            Changed(nameof(AiCoreState)); Changed(nameof(AiCoreStateLabel)); Changed(nameof(FloatingVoiceState));
+        }
+    }
+
     private VoiceSessionConfig BuildVoiceConfig()
     {
         string? voiceId = ResolveSelectedVoiceId();
@@ -1304,7 +1358,7 @@ internal sealed partial class WorkspaceViewModel
             AllowBargeIn: true,
             VoiceId: voiceId,
             Speed: (float)VoiceSpeed,
-            SpectrumBandCount: 30,
+            SpectrumBandCount: 32,
             RecognitionLanguage: behavior.RecognitionLanguage,
             EnglishModel: PreferredEnglishModel, Vocabulary: VoiceVocabulary);
     }
@@ -1515,8 +1569,10 @@ internal sealed partial class WorkspaceViewModel
                 snapshot.AsSpan(queuedPrefix.Length).Contains('[')) return;
             int end = VoiceSessionCoordinator.FindCompletedSentenceEnd(snapshot, queuedPrefix.Length);
             if (end == queuedPrefix.Length) return;
+            if (end > 480) return;
             string next = snapshot[queuedPrefix.Length..end].Trim();
             queuedPrefix = snapshot[..end];
+            next = TtsTextSanitizer.Sanitize(AssistantReply.Clean(next));
             if (next.Length != 0) enqueueSpeech(next, ct);
         }
 
@@ -1536,6 +1592,7 @@ internal sealed partial class WorkspaceViewModel
             var remainder = reply.StartsWith(queuedPrefix, StringComparison.Ordinal)
                 ? reply[queuedPrefix.Length..].Trim()
                 : reply.Trim();
+            remainder = TtsTextSanitizer.ConciseReply(remainder, Math.Max(0, 480 - queuedPrefix.Length));
             return remainder.Length == 0 ? null : remainder;
         }
         finally { if (ReferenceEquals(automaticVoiceTurn, turn)) automaticVoiceTurn = null; }

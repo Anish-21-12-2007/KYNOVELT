@@ -20,6 +20,10 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     internal string PicturesDirectory { get; init; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Pictures");
     private readonly Func<ProviderConfiguration, SessionCredential, IDesktopConnection> connect;
+    private readonly ScreenRecorder recorder = new();
+    public bool IsRecording => recorder.Active;
+    public string RecordingElapsed => recorder.Elapsed.ToString(recorder.Elapsed.TotalHours >= 1 ? @"hh\:mm\:ss" : @"mm\:ss");
+    public Command StopRecording { get; private set; } = null!;
     private readonly DispatcherTimer pulse;
     private string page = "Conversation", feedback = "", input = "", activity = "Idle";
     private bool busy, stopped, closing, inspector = true;
@@ -104,6 +108,17 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         InitializeProject();
         InitializeBackground(backgroundServices);
         InitializeHud();
+        StopRecording = new(recorder.RequestStop);
+        var recordingClock = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background,
+            (_, _) => Changed(nameof(RecordingElapsed)), ui);
+        recordingClock.Stop();
+        recorder.Changed += () => DispatchUi(() =>
+        {
+            recordingClock.IsEnabled = IsRecording && !closing;
+            Changed(nameof(IsRecording)); Changed(nameof(RecordingElapsed)); Changed(nameof(AiCoreState));
+            Changed(nameof(FloatingVoiceState));
+            if (!IsRecording && recorder.Failure is { } failure) Feedback = failure;
+        });
         pulse = new DispatcherTimer(TimeSpan.FromMilliseconds(90), DispatcherPriority.Background, (_, _) => ReadEvents(), ui);
         pulse.Stop();
         if (automaticAppDiscovery != null) _ = DiscoverInstalledAppsAsync();
@@ -542,6 +557,14 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             {
                 if (automaticTargets) desktop.FindForegroundSuccessor = windowNavigation!.TryFollowForeground;
                 registries.Add(desktop.Register());
+                if (automaticTargets && capabilities.CanMutate)
+                {
+                    bool Allowed() => !desktop.IsRevoked && !closing && !stopped && ComputerUseEnabled &&
+                        CompanionDesktopAvailable && !sessionGraphicalRestricted && CurrentComputerUseCapabilities.CanMutate;
+                    registries.Add(new RegisteredTools(
+                        (RecordingTool.Start, () => new RecordingTool(desktop.Scope, recorder, true, Allowed, ContainsSessionSecret)),
+                        (RecordingTool.Stop, () => new RecordingTool(desktop.Scope, recorder, false, Allowed, ContainsSessionSecret))));
+                }
                 coordinateTools = new DesktopCoordinateTools(
                     desktopTargets,
                     graphicalWorker,
@@ -1365,13 +1388,18 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             Changed(nameof(WorkBarStatus));
         }
         if (execution == null || inspected == null) return;
+        foreach (var active in inspected.Steps.Where(step => step.IsActiveStep)) active.Tick();
         var events = execution.Events;
         foreach (var e in events.Skip(inspected.Events.Count))
         {
             var display = RunItem.Describe(e.State.ToString());
             inspected.State = e.State == ActionState.Verified ? "Action verified" : e.State.ToString();
             if (e.RegisteredTool != null)
-                inspected.Step(e.ActionId, e.RegisteredTool).State = display;
+            {
+                var card = inspected.Step(e.ActionId, e.RegisteredTool);
+                card.State = display;
+                card.UpdateElapsed(e.State, e.Timestamp);
+            }
             inspected.Events.Add($"{e.Timestamp.ToLocalTime():HH:mm:ss}    {display}");
             AppendHudLog(e.RegisteredTool != null ? "Tool" : "Execution", e.State == ActionState.Failed ? "WARN" : "INFO",
                 e.RegisteredTool != null ? $"{e.RegisteredTool}: {display}" : display);
@@ -1421,6 +1449,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
             AddHudNotification("Approval Required", PendingReviewSummary, HudSeverity.Warning);
             AppendHudLog("Security", "WARN", PendingReviewSummary);
             NotifyHiddenPendingApproval();
+            _ = SpeakReviewAsync(request, completion.Task, token);
         });
         try { return await completion.Task.WaitAsync(token); }
         finally
@@ -1484,6 +1513,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
     {
         ui.VerifyAccess(); stopped = true; activity = "Emergency stopped";
         applicationApprovals.Clear();
+        recorder.RequestStop();
         execution?.Stop(); processRegistry.EmergencyStop(); StopHudServices(); CancelCurrent();
         ResetAgentCards(emergency: true);
         activeDesktopOperations?.Revoke();
@@ -1616,6 +1646,7 @@ internal sealed partial class WorkspaceViewModel : Observable, IApprovalChannel,
         applicationDiscoveryLifetime.Cancel();
         paused = true;
         EmergencyStop();
+        if (recorder.Active) await Task.WhenAny(recorder.StopAsync(), Task.Delay(TimeSpan.FromSeconds(3)));
         await Task.WhenAny(operation, Task.Delay(TimeSpan.FromSeconds(2)));
         await Task.WhenAny(codexShutdown, Task.Delay(TimeSpan.FromSeconds(2)));
         pulse.Stop();

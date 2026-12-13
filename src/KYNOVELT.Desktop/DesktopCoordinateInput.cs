@@ -40,6 +40,25 @@ internal static class DesktopCoordinateInput
         windowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) &&
         System.IO.Path.GetFileName(image).ToLowerInvariant() is "chrome.exe" or "msedge.exe";
 
+    internal static bool IsAddressBarFocused(string runtime)
+    {
+        var field = AutomationElement.FocusedElement;
+        if (field == null || string.Join(".", field.GetRuntimeId()) != runtime) return false;
+        var info = field.Current;
+        if (info.IsPassword || info.ControlType != ControlType.Edit ||
+            !(info.AutomationId is "addressEditBox" or "OmniboxViewViews" ||
+              info.Name is "Address and search bar" or "Search or enter web address")) return false;
+        // A site can label an edit box like browser chrome. Never auto-submit inside its document.
+        var parent = TreeWalker.RawViewWalker.GetParent(field);
+        for (int depth = 0; parent != null && depth < 32; depth++, parent = TreeWalker.RawViewWalker.GetParent(parent))
+        {
+            var type = parent.Current.ControlType;
+            if (type == ControlType.Document) return false;
+            if (type == ControlType.Window) return true;
+        }
+        return false;
+    }
+
     internal static bool UsesChromiumControls(DesktopTarget target) =>
         target.Identity.WindowClass.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal) ||
         UsesPackagedWebView(target);
@@ -278,6 +297,18 @@ internal static class DesktopCoordinateInput
         validateObservation();
         var desktop = expectedGeometry.Coordinates?.VirtualDesktop ??
             throw new RejectedRequest("Reviewed virtual desktop geometry is unavailable. Observe again.");
+        SendGesture(desktop, op, screenAtX, screenAtY, screenToX, screenToY, delta, horizontal,
+            requireAccess, readBefore, beforeEffect, token, monitor, target, expectedGeometry, sensitive, routine);
+    }
+
+    internal static void SendGesture(DesktopPixelBounds desktop, string op, int screenAtX, int screenAtY,
+        int? screenToX, int? screenToY, int? delta, bool horizontal, Action requireAccess, Action readBefore,
+        Action beforeEffect, CancellationToken token, bool monitor, DesktopTarget? target,
+        DesktopTarget.Geometry? geometry, Func<string, bool> sensitive, bool routine)
+    {
+        using var dpi = new ThreadDpiScope();
+        var expectedGeometry = geometry!;
+        EnsureNoHeldModifiersOrButtons();
         var start = (X: screenAtX, Y: screenAtY);
         var path = new List<(int X, int Y)>(8);
         if (op == "drag")
@@ -299,7 +330,7 @@ internal static class DesktopCoordinateInput
             if (monitor)
             {
                 requireAccess();
-                VerifyPointUnoccluded(target, expectedGeometry, start.X, start.Y);
+                if (target != null) VerifyPointUnoccluded(target, expectedGeometry, start.X, start.Y);
                 if (!SetCursorPos(start.X, start.Y))
                     throw new RejectedRequest("Windows could not position the pointer.");
             }
@@ -330,7 +361,7 @@ internal static class DesktopCoordinateInput
                 case "scroll":
                     if (delta is not { } wheel || wheel == 0)
                         throw new RejectedRequest("Scroll requires a non-zero delta.");
-                    if (!monitor || target.MightBeForeground()) InspectFocusedSurface(target, expectedGeometry, sensitive);
+                    if (target != null && (!monitor || target.MightBeForeground())) InspectFocusedSurface(target, expectedGeometry, sensitive);
                     Dispatch(start, horizontal ? MouseEventfHWheel : MouseEventfWheel, unchecked((uint)wheel), start, effect: true);
                     break;
                 case "drag":
@@ -361,6 +392,11 @@ internal static class DesktopCoordinateInput
         {
             token.ThrowIfCancellationRequested();
             requireAccess();
+            if (target == null)
+            {
+                CheckPhysicalPoint(point, desktop, sensitive, routine);
+                return;
+            }
             var element = HitTestEligible(target, expectedGeometry, point.X, point.Y, sensitive, requireForeground: !monitor);
             if (routine && InteractiveActionSafety.IsImpactfulControl(element.Current.Name))
                 throw new RejectedRequest("The pointer target requires explicit review.", FailureKind.ScopeOrPermission);
@@ -380,7 +416,7 @@ internal static class DesktopCoordinateInput
                 token.ThrowIfCancellationRequested();
                 requireAccess();
                 // Release a submitted press even when Windows changes the active app on mouse-down.
-                if (flags != heldRelease || heldRelease == 0)
+                if (target != null && (flags != heldRelease || heldRelease == 0))
                 {
                     if (!monitor) target.RequireForeground(expectedGeometry);
                     else if (target.Require() != expectedGeometry)
@@ -417,6 +453,38 @@ internal static class DesktopCoordinateInput
             }
         }
     }
+
+    internal static bool CheckPhysicalPoint((int X, int Y) point, DesktopPixelBounds desktop,
+        Func<string, bool> sensitive, bool routine)
+    {
+        NormalizeVirtualDesktopPoint(point.X, point.Y, desktop.Left, desktop.Top, desktop.Width, desktop.Height);
+        var hit = WindowFromPoint(new WinPoint { X = point.X, Y = point.Y });
+        if (hit == 0) return false;
+        GetWindowThreadProcessId(hit, out uint pid);
+        var root = DesktopTarget.GetAncestor(hit, 2);
+        string title = DesktopTarget.SanitizeWindowTitle(root);
+        if (pid == Environment.ProcessId || pid == 0 || sensitive(title))
+            throw new RejectedRequest("KYNOVELT and protected surfaces cannot receive pointer input.", FailureKind.ScopeOrPermission);
+        using var process = System.Diagnostics.Process.GetProcessById((int)pid);
+        if (DesktopMonitorCapture.ProtectedWindow(process.ProcessName, title, DesktopTarget.Class(root)))
+            throw new RejectedRequest("This Windows surface is protected.", FailureKind.ScopeOrPermission);
+        try
+        {
+            var info = AutomationElement.FromPoint(new System.Windows.Point(point.X, point.Y))?.Current;
+            if (info?.IsPassword == true)
+                throw new RejectedRequest("Password controls are protected.", FailureKind.ScopeOrPermission);
+            if (InteractiveActionSafety.IsImpactfulControl(info?.Name ?? ""))
+            {
+                if (routine) throw new RejectedRequest("The control now needs review.", FailureKind.ScopeOrPermission);
+                return true;
+            }
+        }
+        catch (ElementNotAvailableException) { } // A capture overlay need not expose UI Automation.
+        return false;
+    }
+
+    internal static bool ConfirmPhysicalPoint(int x, int y) =>
+        CursorMatches((x, y)) && (GetAsyncKeyState(1) & 0x8000) == 0 && (GetAsyncKeyState(2) & 0x8000) == 0;
 
     internal static AutomationElement HitTestEligible(DesktopTarget target, DesktopTarget.Geometry geometry,
         int x, int y, Func<string, bool> sensitive, bool requireForeground = true)

@@ -19,7 +19,7 @@ internal sealed partial class DesktopCoordinateTools
         bool Approved = false);
 
     private static readonly ToolSchema MonitorCaptureSchema = new("desktop.capture_screen", "desktop_capture_screen",
-        "Capture the full active Windows monitor including wallpaper, taskbar and visible apps. Protected windows are masked. The PNG is attached to the next request even without an input target. Use obs, imageWidth and imageHeight for pointer actions inside eligible visible apps. Recapture after changes.",
+        "Capture the full active Windows monitor including wallpaper, taskbar and visible apps. Protected windows are masked. The PNG is attached to the next request even without an input target. Use obs, imageWidth and imageHeight for pointer actions on the desktop, overlays or visible apps. Recapture after changes.",
         """{"type":"object","properties":{"saveToDisk":{"type":"boolean","description":"Save a PNG to Pictures only when the user asks to take or save a screenshot. An explicit screenshot request automatically saves the first capture."}},"additionalProperties":false}""", AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private static readonly IReadOnlyDictionary<string, (ToolSchema Schema, string Gesture)> MonitorPointerSchemas =
@@ -36,13 +36,13 @@ internal sealed partial class DesktopCoordinateTools
     private static ToolSchema MonitorPointerSchema(string name, string verb, bool scroll = false, bool drag = false) => new(
         $"desktop.{name}", $"desktop_{name}",
         $"{verb} at an image pixel in the latest approved monitor PNG. Coordinates are zero-based from the upper-left of that image. " +
-        "Pass the exact imageWidth and imageHeight from desktop_capture_screen. Points must be within visible, eligible content of the same app window." +
+        "Pass the exact imageWidth and imageHeight from desktop_capture_screen. Full Access includes the desktop and overlays. Set space=screen to pass physical virtual-desktop coordinates in imageX/imageY and toX/toY instead." +
         (scroll ? " Positive delta scrolls up. Negative delta scrolls down." : ""),
         scroll
-            ? """{"type":"object","properties":{"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"},"delta":{"type":"integer","minimum":-1200,"maximum":1200}},"required":["obs","imageX","imageY","imageWidth","imageHeight","delta"],"additionalProperties":false}"""
+            ? """{"type":"object","properties":{"space":{"type":"string","enum":["image","screen"]},"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"},"delta":{"type":"integer","minimum":-1200,"maximum":1200}},"required":["obs","imageX","imageY","imageWidth","imageHeight","delta"],"additionalProperties":false}"""
             : drag
-                ? """{"type":"object","properties":{"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"},"toX":{"type":"integer"},"toY":{"type":"integer"}},"required":["obs","imageX","imageY","imageWidth","imageHeight","toX","toY"],"additionalProperties":false}"""
-                : """{"type":"object","properties":{"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"}},"required":["obs","imageX","imageY","imageWidth","imageHeight"],"additionalProperties":false}""",
+                ? """{"type":"object","properties":{"space":{"type":"string","enum":["image","screen"]},"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"},"toX":{"type":"integer"},"toY":{"type":"integer"}},"required":["obs","imageX","imageY","imageWidth","imageHeight","toX","toY"],"additionalProperties":false}"""
+                : """{"type":"object","properties":{"space":{"type":"string","enum":["image","screen"]},"obs":{"type":"string"},"imageX":{"type":"integer"},"imageY":{"type":"integer"},"imageWidth":{"type":"integer"},"imageHeight":{"type":"integer"}},"required":["obs","imageX","imageY","imageWidth","imageHeight"],"additionalProperties":false}""",
         AllowRepeatedExecution: true, RequiresExclusiveTurn: true);
 
     private static IEnumerable<ToolSchema> BuildMonitorDeclarations(ComputerUseCapabilities caps, bool enabled)
@@ -211,27 +211,61 @@ internal sealed partial class DesktopCoordinateTools
         private ActionDetails? reviewed, inner;
         private Guid observation;
         public ToolSchema Schema => schema;
-        public Risk Risk => pointer.Risk;
+        private PhysicalGesture? raw;
+        private Risk physicalRisk;
+        public Risk Risk => raw == null ? pointer.Risk : physicalRisk;
 
         public ActionDetails Validate(string arguments)
         {
             reviewed = inner = null;
+            raw = null;
             if (!IsPointerOpAllowed(gesture, owner.capabilities) || arguments.Length > 512)
                 throw new RejectedRequest("This monitor pointer action is unavailable.");
             using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
             var root = json.RootElement;
             int count = gesture switch { "drag" => 7, "scroll" => 6, _ => 5 };
+            bool physical = false;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("space", out var space))
+            {
+                if (space.ValueKind != JsonValueKind.String || space.GetString() is not ("screen" or "image"))
+                    throw new RejectedRequest("Unknown coordinate space.");
+                physical = space.GetString() == "screen";
+                count++;
+            }
             if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != count ||
                 !root.TryGetProperty("obs", out var obs) || obs.ValueKind != JsonValueKind.String || !obs.TryGetGuid(out observation))
                 throw new RejectedRequest("Use a reviewed monitor frame and exact image coordinates.");
             int x = ReadInt("imageX"), y = ReadInt("imageY"), width = ReadInt("imageWidth"), height = ReadInt("imageHeight");
             var frame = owner.RequireMonitorObservation(observation, approved: true);
             var transform = frame.Observation.Transform!;
-            if (width != transform.ImageWidth || height != transform.ImageHeight || !transform.ContainsImagePoint(x, y))
+            if (width != transform.ImageWidth || height != transform.ImageHeight || !physical && !transform.ContainsImagePoint(x, y))
                 throw new RejectedRequest("The coordinates or dimensions do not match the approved image.");
-            var (screenX, screenY) = transform.ImageToScreen(x, y);
-            var window = frame.Frame.WindowAt(screenX, screenY) ??
-                throw new RejectedRequest("The point is outside eligible app content in the image.", FailureKind.DesktopFocusChanged);
+            var (screenX, screenY) = physical ? (x, y) : transform.ImageToScreen(x, y);
+            var window = frame.Frame.WindowAt(screenX, screenY);
+            if (physical || window == null || gesture is "drag" or "move" or "scroll")
+            {
+                var end = (X: screenX, Y: screenY);
+                if (gesture == "drag")
+                {
+                    int tx = ReadInt("toX"), ty = ReadInt("toY");
+                    if (!physical && !transform.ContainsImagePoint(tx, ty))
+                        throw new RejectedRequest("The drag endpoint is outside the approved image.");
+                    end = physical ? (tx, ty) : transform.ImageToScreen(tx, ty);
+                }
+                var bounds = frame.Frame.Monitor.VirtualDesktop;
+                raw = PhysicalGesture.Create(owner.operations.AllowsRoutineFullAccess, gesture, bounds,
+                    (screenX, screenY), end, gesture == "scroll" ? ReadInt("delta") : null);
+                var plan = raw;
+                physicalRisk = owner.worker.RunAsync(_ =>
+                {
+                    using var dpi = new ThreadDpiScope();
+                    return DesktopCoordinateInput.CheckPhysicalPoint(plan.Start, bounds, owner.Sensitive, false) ||
+                        plan.Start != plan.End && DesktopCoordinateInput.CheckPhysicalPoint(plan.End, bounds, owner.Sensitive, false)
+                        ? Risk.HighImpact : Risk.Sensitive;
+                }, CancellationToken.None).GetAwaiter().GetResult();
+                return reviewed = new(owner.operations.Scope, "Physical desktop", arguments,
+                    $"{gesture} at ({screenX}, {screenY})" + (gesture == "drag" ? $" to ({end.X}, {end.Y})" : ""));
+            }
             if (!RemainsBound(window))
                 throw new RejectedRequest("The app at the reviewed point changed. Capture the monitor again.", FailureKind.DesktopFocusChanged);
             var payload = new Dictionary<string, object>
@@ -239,17 +273,6 @@ internal sealed partial class DesktopCoordinateTools
                 ["target"] = window.Target.Id, ["obs"] = observation, ["op"] = gesture, ["space"] = "image",
                 ["at"] = new { x, y }
             };
-            if (gesture == "scroll") payload["delta"] = ReadInt("delta");
-            if (gesture == "drag")
-            {
-                int toX = ReadInt("toX"), toY = ReadInt("toY");
-                if (!transform.ContainsImagePoint(toX, toY))
-                    throw new RejectedRequest("The drag endpoint is outside the approved image.");
-                var (endX, endY) = transform.ImageToScreen(toX, toY);
-                if (frame.Frame.WindowAt(endX, endY) != window)
-                    throw new RejectedRequest("The drag must stay within one eligible window.");
-                payload["to"] = new { x = toX, y = toY };
-            }
             inner = pointer.Validate(JsonSerializer.Serialize(payload));
             return reviewed = inner with { Payload = arguments };
 
@@ -259,8 +282,9 @@ internal sealed partial class DesktopCoordinateTools
 
         public Task<ToolResult> ExecuteAsync(ActionDetails details, ActionExecutionContext context)
         {
-            if (details != reviewed || inner is not { } pointerDetails)
+            if (details != reviewed || inner == null && raw == null)
                 throw new RejectedRequest("This pointer proposal does not match the reviewed monitor frame.");
+            var pointerDetails = inner;
             reviewed = inner = null;
             try
             {
@@ -268,7 +292,16 @@ internal sealed partial class DesktopCoordinateTools
                 if (monitor.Task != context.Identity.TaskId)
                     throw new RejectedRequest("The monitor frame belongs to a different task.", FailureKind.ScopeOrPermission);
                 EnsureMonitorGeometry(monitor.Frame.Monitor);
-                return pointer.ExecuteAsync(pointerDetails, context);
+                if (raw is { } plan)
+                    return owner.worker.RunAsync(ct => plan.Execute(details, Schema.Name, () =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        owner.RequireMonitorObservation(observation, approved: true);
+                        if (!owner.operations.AllowsRoutineFullAccess || !GraphicalWindows.NormalDesktop())
+                            throw new RejectedRequest("Physical input requires the active desktop.", FailureKind.ScopeOrPermission);
+                        EnsureMonitorGeometry(monitor.Frame.Monitor);
+                    }, owner.Sensitive, physicalRisk == Risk.Sensitive, ct), context.Cancellation);
+                return pointer.ExecuteAsync(pointerDetails!, context);
             }
             catch (RejectedRequest rejected)
             {

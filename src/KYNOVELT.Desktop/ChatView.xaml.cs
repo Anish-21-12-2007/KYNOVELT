@@ -1,7 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using KYNOVELT.Core;
+using KYNOVELT.Desktop.Controls;
 
 namespace KYNOVELT.Desktop;
 
@@ -9,6 +12,17 @@ public partial class ChatView : UserControl
 {
     public ChatView() => InitializeComponent();
     private WorkspaceViewModel Vm => (WorkspaceViewModel)DataContext;
+
+    private void EnterItem(object sender, RoutedEventArgs e)
+    {
+        if (!Motion.Enabled || sender is not FrameworkElement item ||
+            item.RenderTransform is TranslateTransform) return;
+        var container = ItemsControl.ContainerFromElement(null, item);
+        var list = container == null ? null : ItemsControl.ItemsControlFromItemContainer(container);
+        int index = list?.ItemContainerGenerator.IndexFromContainer(container!) ?? 0;
+        if (list != null && index < list.Items.Count - 4) return;
+        Motion.Reveal(item, Entrance.Rise, Math.Max(0, index % 4) * 30);
+    }
 
     private void EditorKeyDown(object sender, KeyEventArgs e)
     {
@@ -41,7 +55,7 @@ public partial class ChatView : UserControl
     {
         if (sender is Button { DataContext: Message msg } && !string.IsNullOrEmpty(msg.DisplayText))
         {
-            try { Clipboard.SetText(msg.DisplayText); }
+            try { Clipboard.SetText(msg.DisplayText); ConfirmCopy((Button)sender); }
             catch (System.Runtime.InteropServices.ExternalException) { }
         }
     }
@@ -50,9 +64,23 @@ public partial class ChatView : UserControl
     {
         if (sender is Button { DataContext: ReplyPart part } && part.Text.Length != 0)
         {
-            try { Clipboard.SetText(part.Text); }
+            try { Clipboard.SetText(part.Text); ConfirmCopy((Button)sender); }
             catch (System.Runtime.InteropServices.ExternalException) { }
         }
+    }
+
+    private static void ConfirmCopy(Button button)
+    {
+        var receipt = new ObjectAnimationUsingKeyFrames
+        {
+            Duration = TimeSpan.FromMilliseconds(1300),
+            FillBehavior = FillBehavior.Stop,
+            KeyFrames = { new DiscreteObjectKeyFrame("✓", TimeSpan.Zero) }
+        };
+        button.BeginAnimation(ContentControl.ContentProperty, receipt);
+        if (Motion.Enabled)
+            button.BeginAnimation(OpacityProperty, new DoubleAnimation(.45, 1, TimeSpan.FromMilliseconds(170))
+                { FillBehavior = FillBehavior.Stop });
     }
 
     private void OpenProviderSettings(object sender, RoutedEventArgs e)

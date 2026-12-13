@@ -95,7 +95,7 @@
                             Background="{DynamicResource HudElevated}" BorderBrush="{DynamicResource Line}"
                             Padding="10,8" AutomationProperties.Name="New conversation">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" FontSize="13" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;" controls:Motion.Turn="{Binding IsMouseOver,RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
                             <TextBlock Text="New task" FontSize="12.5" FontWeight="Medium" />
                         </StackPanel>
                     </Button>
@@ -154,7 +154,11 @@
                                     <Setter.Value>
                                         <ControlTemplate TargetType="ListBoxItem">
                                             <Grid Background="Transparent">
-                                                <Border x:Name="ActiveRow" CornerRadius="7" Background="{DynamicResource RailSelect}" Visibility="Collapsed" />
+                                                <Border x:Name="ActiveRow" CornerRadius="7" Background="{DynamicResource RailSelect}" Visibility="Collapsed"
+                                                        controls:Motion.Enter="Fade" IsHitTestVisible="False">
+                                                    <Border Width="3" Height="14" CornerRadius="2" HorizontalAlignment="Left" Background="{DynamicResource Accent}"
+                                                            controls:Motion.Enter="Pop" />
+                                                </Border>
                                                 <Border x:Name="HoverRow" CornerRadius="7" Background="{DynamicResource RailSelect}" Opacity="0" />
                                                 <ContentPresenter Margin="{TemplateBinding Padding}" />
                                             </Grid>
@@ -241,13 +245,18 @@
             </Grid.RowDefinitions>
 
             <!-- Minimal 44px Top Header -->
-            <Border Background="{DynamicResource MicaRail}" Padding="16,0,0,0">
+            <Border Background="{DynamicResource MicaRail}" Padding="16,0,0,0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SpecularBorder}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
+                    <Border Grid.ColumnSpan="2" IsHitTestVisible="False" Margin="-16,0,0,0">
+                        <Border.Background><RadialGradientBrush GradientOrigin=".23,0" Center=".23,0" RadiusX=".62" RadiusY="1.3">
+                            <GradientStop Color="#162BB1FF" Offset="0"/><GradientStop Color="#001A76AC" Offset="1"/>
+                        </RadialGradientBrush></Border.Background>
+                    </Border>
                     <!-- Left: Sidebar Toggle (when collapsed) + Current Task Title -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="True">
                         <Button Command="{Binding ToggleSidebarCommand}" Padding="6,4" Margin="0,0,8,0"
@@ -401,17 +410,17 @@
 
                 <!-- Center Canvas -->
                 <Grid Grid.Column="0">
-                    <local:ChatView x:Name="ChatPanel" Visibility="{Binding InChat,Converter={StaticResource Visible}}" />
-                    <local:SettingsView x:Name="SettingsPanel" Visibility="{Binding InSettings,Converter={StaticResource Visible}}" />
-                    <local:FilesystemView x:Name="FilesystemPanel" Visibility="{Binding InWorkspaces,Converter={StaticResource Visible}}" />
-                    <local:ProjectsView x:Name="ProjectsPanel" Visibility="{Binding InProjects,Converter={StaticResource Visible}}" />
-                    <local:EditorView x:Name="EditorPanel" Visibility="{Binding InEditor,Converter={StaticResource Visible}}" />
-                    <local:TerminalView x:Name="TerminalPanel" Visibility="{Binding InTerminal,Converter={StaticResource Visible}}" />
-                    <local:GraphicalView x:Name="GraphicalPanel" Visibility="{Binding InComputerUse,Converter={StaticResource Visible}}" />
-                    <local:AgentsView x:Name="AgentsPanel" Visibility="{Binding InAgents,Converter={StaticResource Visible}}" />
-                    <local:MemoryView x:Name="MemoryPanel" Visibility="{Binding InMemory,Converter={StaticResource Visible}}" />
-                    <local:TasksTimelineView x:Name="TasksTimelinePanel" Visibility="{Binding InHistory,Converter={StaticResource Visible}}" />
-                    <local:SystemMonitorView x:Name="SystemMonitorPanel" Visibility="{Binding InSystemMonitor,Converter={StaticResource Visible}}" />
+                    <local:ChatView x:Name="ChatPanel" controls:Motion.Enter="Page" Visibility="{Binding InChat,Converter={StaticResource Visible}}" />
+                    <local:SettingsView x:Name="SettingsPanel" controls:Motion.Enter="Page" Visibility="{Binding InSettings,Converter={StaticResource Visible}}" />
+                    <local:FilesystemView x:Name="FilesystemPanel" controls:Motion.Enter="Page" Visibility="{Binding InWorkspaces,Converter={StaticResource Visible}}" />
+                    <local:ProjectsView x:Name="ProjectsPanel" controls:Motion.Enter="Page" Visibility="{Binding InProjects,Converter={StaticResource Visible}}" />
+                    <local:EditorView x:Name="EditorPanel" controls:Motion.Enter="Page" Visibility="{Binding InEditor,Converter={StaticResource Visible}}" />
+                    <local:TerminalView x:Name="TerminalPanel" controls:Motion.Enter="Page" Visibility="{Binding InTerminal,Converter={StaticResource Visible}}" />
+                    <local:GraphicalView x:Name="GraphicalPanel" controls:Motion.Enter="Page" Visibility="{Binding InComputerUse,Converter={StaticResource Visible}}" />
+                    <local:AgentsView x:Name="AgentsPanel" controls:Motion.Enter="Page" Visibility="{Binding InAgents,Converter={StaticResource Visible}}" />
+                    <local:MemoryView x:Name="MemoryPanel" controls:Motion.Enter="Page" Visibility="{Binding InMemory,Converter={StaticResource Visible}}" />
+                    <local:TasksTimelineView x:Name="TasksTimelinePanel" controls:Motion.Enter="Page" Visibility="{Binding InHistory,Converter={StaticResource Visible}}" />
+                    <local:SystemMonitorView x:Name="SystemMonitorPanel" controls:Motion.Enter="Page" Visibility="{Binding InSystemMonitor,Converter={StaticResource Visible}}" />
                 </Grid>
 
                 <!-- Subtle Hairline Splitter -->
@@ -420,7 +429,7 @@
                               Visibility="{Binding IsWorkbenchOpen,Converter={StaticResource Visible}}" />
 
                 <!-- Right Collapsible Workbench Drawer (Hidden by default) -->
-                <Border x:Name="WorkbenchDock" Grid.Column="2" Width="430" MinWidth="320" MaxWidth="640"
+                <Border x:Name="WorkbenchDock" controls:Motion.Enter="Drawer" Grid.Column="2" Width="430" MinWidth="320" MaxWidth="640"
                         Visibility="{Binding IsWorkbenchOpen,Converter={StaticResource Visible}}"
                         Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
                     <DockPanel>

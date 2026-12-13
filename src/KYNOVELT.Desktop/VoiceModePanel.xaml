@@ -3,12 +3,32 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls">
     <UserControl.Resources>
+        <Style x:Key="Spectrum" TargetType="ItemsControl">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal"/>
+            </ItemsPanelTemplate></Setter.Value></Setter>
+            <Setter Property="ItemTemplate"><Setter.Value><DataTemplate>
+                <Border Width="2.5" Margin=".75,0" Height="{Binding Height}" Opacity="{Binding Opacity}"
+                        CornerRadius="1.25" VerticalAlignment="Center">
+                    <Border.Style><Style TargetType="Border">
+                        <Setter Property="Background" Value="#54E2FF"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.FloatingVoiceState,RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="speaking">
+                                <Setter Property="Background" Value="#49F3C7"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style></Border.Style>
+                </Border>
+            </DataTemplate></Setter.Value></Setter>
+        </Style>
         <Style x:Key="VoiceEdgeButton" TargetType="Button" BasedOn="{StaticResource CircleButton}">
             <Setter Property="Width" Value="24" />
             <Setter Property="Height" Value="24" />
             <Setter Property="Background" Value="#E61C1D23" />
-            <Setter Property="BorderBrush" Value="#79593B" />
-            <Setter Property="Foreground" Value="#FFF3C4" />
+            <Setter Property="BorderBrush" Value="#43718B" />
+            <Setter Property="Foreground" Value="#DBF3FF" />
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
             <Style.Triggers>
@@ -26,16 +46,18 @@
         </Style>
     </UserControl.Resources>
     <StackPanel HorizontalAlignment="Center">
-        <Grid x:Name="CoreSurface" Width="132" Height="100" HorizontalAlignment="Center" Background="Transparent"
+        <Grid x:Name="CoreSurface" Width="264" Height="100" HorizontalAlignment="Center" Background="Transparent"
               PreviewMouseLeftButtonDown="StartDrag" PreviewMouseMove="TrackDrag">
+            <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformLeft}" HorizontalAlignment="Left" Margin="17,0,0,0"/>
+            <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformRight}" HorizontalAlignment="Right" Margin="0,0,17,0"/>
             <controls:AiCoreOrbControl x:Name="VoiceOrb" Width="96" Height="96" OrbState="{Binding FloatingVoiceState}"
                                       AudioLevel="{Binding AudioLevel}" Quality="{Binding PerformanceQualityKey}"
                                       AutomationProperties.Name="KYNOVELT voice core" />
             <Button x:Name="MicButton" Click="ToggleMicrophone" Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Style="{StaticResource CircleButton}" BorderBrush="#B48037" Background="#DF21190C"
+                    Style="{StaticResource CircleButton}" BorderBrush="#77BEE2" Background="#E4102133"
                     ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="{Binding MicButtonLabel}"
                     AutomationProperties.HelpText="{Binding VoiceConversationDestination}">
-                <TextBlock Foreground="#FFF3C4">
+                <TextBlock Foreground="#DBF3FF">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
                             <Setter Property="Text" Value="&#xE720;" />
@@ -58,7 +80,7 @@
             </Button>
         </Grid>
 
-        <Border Background="#ED15171C" BorderBrush="#6E5031" BorderThickness="1" CornerRadius="11"
+        <Border Background="#ED15171C" BorderBrush="#526B82" BorderThickness="1" CornerRadius="11"
                 Margin="4,0,4,2" Padding="9,3" MaxWidth="264">
             <Border.Style>
                 <Style TargetType="Border">
@@ -92,7 +114,7 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <TextBlock Text="{Binding FloatingVoiceCaption}" FontSize="11.5" Foreground="#FFF3C4" TextTrimming="CharacterEllipsis"
+            <TextBlock Text="{Binding FloatingVoiceCaption}" FontSize="11.5" Foreground="#DBF3FF" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding FloatingVoiceCaption}" AutomationProperties.LiveSetting="Polite"
                        AutomationProperties.Name="Live voice caption" />
         </Border>

@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using KYNOVELT.Core;
+using KYNOVELT.Desktop.Controls;
 using KYNOVELT.Providers;
 using KYNOVELT.Tools;
 using Xunit;
@@ -219,7 +220,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         {
             window.Show();
             var root = Assert.IsType<Grid>(window.Content);
-            WaitForTransitions(root);
+            WaitForTransitions(root, 475);
             var minimize = Named<Button>(root, "Minimize");
             var maximize = Named<Button>(root, "Maximize or restore");
             var close = Named<Button>(root, "Close");
@@ -283,6 +284,54 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     });
 
     [Fact]
+    public void WorkspaceMotionFollowsPageVisibilityProfileAndWindowLifetime() => host.Run(() =>
+    {
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
+        var window = new MainWindow(vm) { Width = 1050, Height = 680, ShowActivated = false, ShowInTaskbar = false };
+        WorkspaceSignal? ribbon = null;
+        try
+        {
+            window.Show();
+            var root = Assert.IsType<Grid>(window.Content);
+            Settle(root);
+            ribbon = Descendants<WorkspaceSignal>(root).Single(s => s.Kind == SignalKind.Ribbon);
+            Fits(ribbon, root, root);
+            Assert.False(ribbon.IsHitTestVisible);
+            Assert.Equal(Motion.Enabled, ribbon.IsAnimating);
+            vm.PerformanceProfile = HudPerformanceProfile.Lite;
+            Settle(root);
+            Assert.False(ribbon.IsAnimating);
+            vm.PerformanceProfile = HudPerformanceProfile.Balanced;
+            Settle(root);
+            Assert.Equal(Motion.Enabled, ribbon.IsAnimating);
+            window.WindowState = WindowState.Minimized;
+            Settle(root);
+            Assert.False(ribbon.IsAnimating);
+            window.WindowState = WindowState.Normal;
+            Settle(root);
+            Assert.Equal(Motion.Enabled, ribbon.IsAnimating);
+            vm.Settings.Execute(null);
+            Settle(root);
+            Assert.False(ribbon.IsAnimating);
+            vm.New.Execute(null);
+            WaitForTransitions(root, 475);
+            Assert.Equal(Motion.Enabled, ribbon.IsAnimating);
+            var chip = Named<Button>(root, "Control an app");
+            Assert.Equal(1, chip.Opacity);
+            Assert.True(chip.RenderTransform.Value.IsIdentity);
+            vm.SelectedThread.Messages.Add(new("You", "Offline motion fixture"));
+            Settle(root);
+            Assert.False(ribbon.IsAnimating);
+        }
+        finally
+        {
+            window.Close();
+            Settle(window);
+        }
+        Assert.False(ribbon.IsAnimating);
+    });
+
+    [Fact]
     public void StyledDropdownStillShowsTheConfiguredItemLabel() => host.Run(() =>
     {
         var select = new ComboBox
@@ -313,6 +362,61 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Assert.False(aura.IsVisible);
         }
         finally { aura.Close(); }
+    });
+
+    private sealed class MotionProvider : IDesktopConnection, IAgentProvider
+    {
+        internal readonly TaskCompletionSource<AgentReply> Response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<AgentReply> ContinueAsync(AgentRequest request, CancellationToken token) => Response.Task.WaitAsync(token);
+        public Task<ProviderReply> RequestAsync(string text, CancellationToken token) => throw new NotSupportedException();
+        public Task CheckAsync(CancellationToken token) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public Task ActiveChatSignalsStopWhenTheReplyArrives() => host.RunAsync(async () =>
+    {
+        var provider = new MotionProvider();
+        var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, (_, _) => provider,
+            automaticAppDiscovery: _ => new ApplicationCatalog([]));
+        vm.NewProfile();
+        vm.Form.Kind = ProviderKind.OpenAI;
+        vm.Form.DisplayName = "Offline motion fixture";
+        vm.Form.Model = "gpt-6-luna";
+        vm.Form.Tools = true;
+        Assert.True(vm.Configure(Guid.NewGuid().ToString("N")), vm.Feedback);
+        var window = new MainWindow(vm) { Width = 1050, Height = 680, ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            var root = Assert.IsType<Grid>(window.Content);
+            vm.Input = "What is a prime number?";
+            var pending = vm.SubmitComposerAsync();
+            WaitForTransitions(root, 350);
+            var indicators = Descendants<WorkspaceSignal>(root).Where(s => s.IsVisible).ToArray();
+            Assert.Equal(2, indicators.Length);
+            Assert.Contains(indicators, s => s.Kind == SignalKind.Thinking);
+            Assert.Contains(indicators, s => s.Kind == SignalKind.Sweep);
+            foreach (var signal in indicators)
+            {
+                Assert.Equal(Motion.Enabled, signal.IsAnimating);
+                Assert.False(signal.IsHitTestVisible);
+                Fits(signal, root, root);
+            }
+            Save(root, "main-working");
+            provider.Response.SetResult(new AgentReply("A prime number has exactly two positive divisors.", []));
+            await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Settle(root);
+            Assert.All(indicators, s => Assert.False(s.IsAnimating));
+            Assert.True(Named<Button>(root, "Send message").IsVisible);
+        }
+        finally
+        {
+            provider.Response.TrySetCanceled();
+            vm.CancelCurrent();
+            window.Close();
+            Settle(window);
+        }
     });
 
     private sealed class CaptureProvider : IDesktopConnection, IAgentProvider
@@ -352,7 +456,11 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         var main = new MainWindow(vm) { WindowState = WindowState.Maximized, ShowInTaskbar = false };
         try
         {
+            // Let WPF paint the fixture before the maximized workspace occludes it.
+            var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            backdrop.ContentRendered += (_, _) => painted.TrySetResult();
             backdrop.Show();
+            await painted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             main.Show();
             main.Activate();
             WaitForTransitions(main);
@@ -375,6 +483,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             var bitmap = new FormatConvertedBitmap(vm.DesktopPreview, PixelFormats.Bgr32, null, 0);
             byte[] pixel = new byte[4];
             bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth / 2, bitmap.PixelHeight / 2, 1, 1), pixel, 4, 0);
+            output.WriteLine($"Fixture center RGB {pixel[2]} {pixel[1]} {pixel[0]}, monitor {bitmap.PixelWidth}x{bitmap.PixelHeight}, backdrop active {backdrop.IsActive}");
             Assert.InRange(pixel[0], 205, 235);
             Assert.InRange(pixel[1], 95, 130);
             Assert.InRange(pixel[2], 135, 165);
@@ -470,10 +579,10 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
         root.UpdateLayout();
     }
 
-    private static void WaitForTransitions(FrameworkElement root)
+    private static void WaitForTransitions(FrameworkElement root, int milliseconds = 190)
     {
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Normal, root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(190) };
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
         timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
         timer.Start();
         Dispatcher.PushFrame(frame);

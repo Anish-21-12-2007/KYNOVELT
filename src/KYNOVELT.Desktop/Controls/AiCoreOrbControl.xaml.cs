@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace KYNOVELT.Desktop.Controls;
 
@@ -16,11 +17,37 @@ public partial class AiCoreOrbControl : UserControl
     private TimeSpan? previousFrame;
     private double envelope, orbitSpeed = 11, pulse, phase;
     private bool animating;
+    private readonly SolidColorBrush tint = new(Color.FromRgb(143, 185, 206));
+    private string? palette;
+
+    private void SetPalette()
+    {
+        if (palette == OrbState) return;
+        palette = OrbState;
+        var color = OrbState switch
+        {
+            "listening" => Color.FromRgb(22, 225, 255),
+            "speaking" => Color.FromRgb(44, 241, 184),
+            "thinking" or "executing" => Color.FromRgb(148, 117, 255),
+            "recording" or "alert" => Color.FromRgb(255, 60, 92),
+            "approval" => Color.FromRgb(255, 182, 57),
+            _ => Color.FromRgb(143, 185, 206)
+        };
+        var duration = TimeSpan.FromMilliseconds(IsLoaded && SystemParameters.ClientAreaAnimation ? 320 : 0);
+        ColorAnimation Fade(Color target) => new(target, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        tint.BeginAnimation(SolidColorBrush.ColorProperty, Fade(color));
+        Bloom.BeginAnimation(System.Windows.Media.Effects.DropShadowEffect.ColorProperty, Fade(color));
+        CoreLight.BeginAnimation(GradientStop.ColorProperty, Fade(Color.FromRgb(
+            (byte)((color.R + 255) / 2), (byte)((color.G + 255) / 2), (byte)((color.B + 255) / 2))));
+        CoreColor.BeginAnimation(GradientStop.ColorProperty, Fade(color));
+        HaloColor.BeginAnimation(GradientStop.ColorProperty, Fade(Color.FromArgb(95, color.R, color.G, color.B)));
+    }
     private bool disposed;
 
     public AiCoreOrbControl()
     {
         InitializeComponent();
+        Resources["OrbTint"] = tint;
         Loaded += (_, _) => SyncState();
         Unloaded += (_, _) => StopAnimations();
         IsVisibleChanged += (_, _) => SyncState();
@@ -38,6 +65,7 @@ public partial class AiCoreOrbControl : UserControl
     private void SyncState()
     {
         if (disposed || CoreLayers == null) return;
+        SetPalette();
         bool muted = OrbState == "muted";
         CoreLayers.Opacity = muted ? 0.55 : OrbState == "idle" ? 0.79 : 1;
         bool shouldAnimate = !muted && IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation && Quality != "lite";
@@ -77,10 +105,11 @@ public partial class AiCoreOrbControl : UserControl
         orbitSpeed += (desiredSpeed - orbitSpeed) * (1 - Math.Exp(-dt * 6));
         OuterRotation.Angle = (OuterRotation.Angle + orbitSpeed * dt) % 360;
         InnerRotation.Angle = (InnerRotation.Angle - 0.72 * orbitSpeed * dt) % 360;
-        phase = (phase + dt * (0.32 + 3.4 * envelope) * Math.Tau) % Math.Tau;
+        bool waiting = OrbState is "recording" or "approval" or "thinking" or "executing";
+        phase = (phase + dt * ((waiting ? .85 : .32) + 3.4 * envelope) * Math.Tau) % Math.Tau;
         double wave = 0.5 + 0.5 * Math.Sin(phase);
         ReactiveScale.ScaleX = ReactiveScale.ScaleY = 1 + 0.16 * envelope + 0.07 * pulse * wave;
-        Halo.Opacity = Math.Clamp(0.68 + 0.09 * wave + 0.22 * envelope, 0, 1);
+        Halo.Opacity = Math.Clamp((waiting ? 0.43 + 0.55 * wave : 0.68 + 0.09 * wave) + 0.22 * envelope, 0, 1);
         SpeechCorona.Opacity = Math.Clamp(0.45 * envelope * wave + 0.55 * pulse, 0, 1);
     }
 

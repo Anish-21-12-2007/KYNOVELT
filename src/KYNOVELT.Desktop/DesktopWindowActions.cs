@@ -89,6 +89,11 @@ internal sealed partial class DesktopWindowNavigation
     {
         yield return NormalizeWindowName(window.Application);
         yield return NormalizeWindowName(window.ProcessName);
+        if (window.ProcessName.Equals("Code", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return "vscode";
+            yield return "visualstudiocode";
+        }
         var app = CatalogEntries.FirstOrDefault(entry => MatchesApplication(entry, window));
         if (app != null) yield return NormalizeWindowName(app.DisplayName);
     }
@@ -99,10 +104,25 @@ internal sealed partial class DesktopWindowNavigation
         ? long.TryParse(name.AsSpan(2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out handle)
         : long.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out handle);
 
+    internal static bool ExplicitEditorExit(string instruction, string name)
+    {
+        string editor = NormalizeWindowName(name) switch
+        {
+            "code" or "codeexe" or "vscode" or "visualstudiocode" => @"(?:vs\s*code|visual studio code|code\.exe)",
+            "antigravity" => "antigravity",
+            _ => ""
+        };
+        const RegexOptions flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        return editor.Length != 0 && !Regex.IsMatch(instruction, @"\b(?:not|never|don['’]?t|except|without|avoid)\b", flags) &&
+            Regex.IsMatch(instruction, @"\b(?:close|exit|quit)\s+(?:all\s+)?" + editor +
+                @"(?:\s+(?:app|windows))?(?=\s*(?:$|[.,;!?]|\band\b|\bthen\b))", flags);
+    }
+
     private sealed class CloseWindowTool(DesktopWindowNavigation owner, ToolSchema schema) : ITool
     {
         private ActionDetails? accepted;
         private DesktopCandidate[] reviewed = [];
+        private bool exitEditor;
         private Risk risk = Risk.HighImpact;
         public ToolSchema Schema => schema;
         public Risk Risk => risk;
@@ -116,7 +136,8 @@ internal sealed partial class DesktopWindowNavigation
             if (arguments.Length > 512) throw new RejectedRequest("Window arguments exceed their limit.");
             using var json = JsonDocument.Parse(arguments, FileCreationSchema.JsonOptions);
             string name = ReadWindowName(json.RootElement);
-            reviewed = owner.ReadWindowsAsync(ct => owner.ResolveWindows(name, schema == CloseAppSchema, ct), token).GetAwaiter().GetResult();
+            exitEditor = active.AllowsRoutineFullAccess && ExplicitEditorExit(owner.UserInstruction, name);
+            reviewed = owner.ReadWindowsAsync(ct => owner.ResolveWindows(name, schema == CloseAppSchema || exitEditor, ct), token).GetAwaiter().GetResult();
             if (active.AllowsRoutineFullAccess && owner.ReadWindowsAsync(ct => reviewed.All(item =>
                 {
                     var target = active.BindTarget(item, owner.CatalogEntries, ct);
@@ -135,7 +156,8 @@ internal sealed partial class DesktopWindowNavigation
         {
             if (details != accepted) throw new RejectedRequest("The reviewed window close changed.");
             accepted = null;
-            return owner.RunAsync(token => CloseReviewed(details, token), context.Cancellation);
+            return owner.RunAsync(token => CloseReviewed(details, token), context.Cancellation,
+                exitEditor ? TimeSpan.FromSeconds(8) : null);
         }
 
         private ToolResult CloseReviewed(ActionDetails details, CancellationToken token)
@@ -155,34 +177,51 @@ internal sealed partial class DesktopWindowNavigation
                 targets.Add((target, geometry));
             }
 
-            int submitted = 0;
+            using var tree = exitEditor ? EditorProcessTree.Capture(reviewed) : null;
+            var submitted = new List<DesktopCandidate>();
             foreach (var (target, geometry) in targets)
             {
                 token.ThrowIfCancellationRequested();
                 if (active.IsRevoked) break;
                 try
                 {
-                    if (target.Require() != geometry || !target.IsOrdinarySurface(geometry) ||
-                        !PostMessageW(target.Identity.Handle, 0x0010, 0, 0)) break; // WM_CLOSE
+                    if (target.Require() != geometry || !target.IsOrdinarySurface(geometry)) continue;
+                    if (PostMessageW(target.Identity.Handle, 0x0010, 0, 0) || // WM_CLOSE
+                        exitEditor && RequestMainWindowClose(target))
+                        submitted.Add(target.Identity);
                 }
-                catch (RejectedRequest)
-                {
-                    break;
-                }
-                submitted++;
+                catch (RejectedRequest) { /* Another window may already have exited with its parent. */ }
             }
             var wait = Stopwatch.StartNew();
             int closed;
             var checkedDialogs = new HashSet<nint>();
             var browserTargets = active.AllowsRoutineFullAccess
-                ? targets.Take(submitted).Select(t => t.Target)
+                ? targets.Select(t => t.Target).Where(t => submitted.Contains(t.Identity))
                     .Where(t => ExplicitBrowserClose(owner.UserInstruction, t.Identity.ProcessName)).ToArray()
                 : [];
+            bool retried = false;
             do
             {
                 token.ThrowIfCancellationRequested();
-                closed = reviewed.Take(submitted).Count(window => !IsWindow(window.Handle));
-                if (closed == submitted || active.IsRevoked || wait.ElapsedMilliseconds >= 2400) break;
+                closed = reviewed.Count(window => !IsWindow(window.Handle));
+                bool exited = tree == null || targets.All(item => item.Target.ProcessExited) && tree.Exited;
+                if (closed == reviewed.Length && exited || active.IsRevoked || wait.ElapsedMilliseconds >= (exitEditor ? 4200 : 2400)) break;
+                if (tree != null && !retried && wait.ElapsedMilliseconds >= 1200)
+                {
+                    retried = true;
+                    foreach (var (target, geometry) in targets)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (active.IsRevoked || !IsWindow(target.Identity.Handle)) continue;
+                        try
+                        {
+                            if (target.Require() == geometry && target.IsOrdinarySurface(geometry) &&
+                                GetLastActivePopup(target.Identity.Handle) == target.Identity.Handle)
+                                RequestMainWindowClose(target);
+                        }
+                        catch (RejectedRequest) { }
+                    }
+                }
                 if (wait.ElapsedMilliseconds >= 600)
                 {
                     foreach (var target in browserTargets)
@@ -197,16 +236,34 @@ internal sealed partial class DesktopWindowNavigation
             }
             while (true);
 
+            if (tree != null && closed == reviewed.Length && (!tree.Exited || targets.Any(item => !item.Target.ProcessExited)))
+                return new(ExecutionStatus.Unverified, "Editor windows closed, but the process is still running. Check for a save prompt.",
+                    Failure: FailureKind.Verification);
             if (closed == reviewed.Length)
                 foreach (var (target, _) in targets) active.RecordClosed(target);
             string data = JsonSerializer.Serialize(new { application = details.Target, closed, requested = reviewed.Length,
                 targets = targets.Select(pair => pair.Target.Id) });
             return closed == reviewed.Length
                 ? new(ExecutionStatus.Verified, $"Closed {details.Target}.",
-                    new UiEvidence(details.Target, "Independent Win32 window destruction check", reviewed[0].Pid, Schema.Name, "Closed"), ModelData: data)
+                    new UiEvidence(details.Target, exitEditor ? "Win32 window and editor process tree exit" : "Independent Win32 window destruction check", reviewed[0].Pid, Schema.Name, "Closed"), ModelData: data)
                 : new(ExecutionStatus.Unverified, $"Windows confirmed {closed} of {reviewed.Length} windows closed. Check for save or confirmation dialogs.",
                     Failure: FailureKind.Verification, ModelData: data);
         }
+    }
+
+    // Only retry a normal close against the exact reviewed process and HWND. Windows
+    // integrity boundaries and unsaved prompts must survive a failed WM_CLOSE.
+    private static bool RequestMainWindowClose(DesktopTarget target)
+    {
+        try
+        {
+            var id = target.Identity;
+            using var process = Process.GetProcessById(id.Pid);
+            return process.StartTime.ToUniversalTime() == id.Started && process.MainWindowHandle == id.Handle &&
+                process.CloseMainWindow();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return false; }
     }
 
     private string UserInstruction => userInstruction;

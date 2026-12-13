@@ -35,13 +35,15 @@ internal sealed record ChromeProfiles(string Name, string? Directory, bool Activ
     internal static IReadOnlyList<string> Arguments(ApprovedApplicationEntry app, IReadOnlyList<string> args)
     {
         var validated = ApplicationCatalog.ValidateApplicationArguments(app, args);
-        if (app.ChromeDestination is not { } uri) return validated;
+        bool chrome = app.Shortcut == null && Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase);
+        string[] flags = ["--hide-crash-restore-bubble", "--no-first-run", "--disable-session-crashed-bubble"];
+        if (app.ChromeDestination is not { } uri) return chrome ? [.. flags, .. validated] : validated;
         if (app.Shortcut != null || !Path.GetFileName(app.ExecutablePath).Equals("chrome.exe", StringComparison.OrdinalIgnoreCase) ||
             uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0 || !uri.IsDefaultPort ||
             validated.Count > 1 || validated.Any(a => !a.StartsWith("--profile-directory=", StringComparison.Ordinal) ||
                 !ValidDirectory(a["--profile-directory=".Length..])))
             throw new RejectedRequest("Invalid Chrome navigation.");
-        return [.. validated, uri.AbsoluteUri];
+        return [.. flags, .. validated, uri.AbsoluteUri];
     }
 
     internal static bool ValidDirectory(string directory) =>
@@ -55,6 +57,8 @@ internal sealed record ChromeProfiles(string Name, string? Directory, bool Activ
             """\b(?:select|choose|click|use|using|with|switch to|open|in)\s+(?:(?:on|my|the|a|Chrome)\s+)*["']?(?<name>(?!(?:and|then|select|click|use)\b)[\p{L}\d_-]+(?: (?!(?:and|then|select|click|use)\b)[\p{L}\d_-]+){0,3}?)["']?\s+(?:profile|account)\b""", Flags);
         if (!match.Success) match = Regex.Match(instruction,
             """\b(?:profile|account)\s+(?:named |called )?["']?(?<name>[\p{L}\d_-]+)(?![\p{L}\d_-])""", Flags);
+        if (!match.Success) match = Regex.Match(instruction,
+            @"\bchrome\s+(?:and\s+)?(?:select|choose)\s+(?<name>[\p{L}\d_-]+(?: [\p{L}\d_-]+){0,3})[.!]?$", Flags);
         string name = match.Groups["name"].Value;
         if (name.Length is 0 or > 64 || Regex.IsMatch(name, @"\b(and|then|chrome|profile|account|in|on|with|for|select|search|click|use)\b", Flags))
             return null;

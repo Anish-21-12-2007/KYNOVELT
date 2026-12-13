@@ -186,7 +186,7 @@ public sealed class HudWorkspaceTests
             await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
             var mem = new MemoryStore(Path.Combine(root.FullName, "memory"));
             var skills = new SkillStore(Path.Combine(root.FullName, "skills"));
-            mem.Add(MemoryCategory.UserPreference, "UIStyle", "Obsidian Cyan JARVIS HUD");
+            mem.Add(MemoryCategory.UserPreference, "UIStyle", "Obsidian Cyan HUD");
             skills.Add("PreviewSite", "Verify static site references", "/preview", ["Inspect HTML", "Check links"]);
             vm.AttachStoresForTest(mem, skills);
 

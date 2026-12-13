@@ -1090,6 +1090,10 @@ internal sealed class DesktopOperations(IReadOnlyList<DesktopTarget> windows, Gr
                                 "window.click" => r.Target.ClickToggle(r.Geometry, r.Node, desired, desk.Sensitive, Before, ct),
                                 _ => r.Target.Change(r.Geometry, r.Node, desired, desk.Sensitive, Before, ct)
                             };
+                            // A native toggle can acknowledge its new state before the resized client
+                            // finishes painting. Let the animation settle before recording the next observation.
+                            if (ok && r.Node.Pattern == "toggle" && r.Target.Identity.ProcessName.Equals("charmap", StringComparison.OrdinalIgnoreCase)
+                                && ct.WaitHandle.WaitOne(240)) ct.ThrowIfCancellationRequested();
                             if (ok && verifyNotepad) ok = r.Target.VerifyUiaText(r.Node, desired, desk.Sensitive, ct);
                             if (!ok) return (false, (DesktopTarget.Sample?)null);
                             return (true, r.Target.Inspect(desk.Sensitive, ct));

@@ -72,8 +72,11 @@ public partial class MainWindow : Window
             sidebarWidth = target;
             LeftSidebar.Width = target;
             LeftSidebar.BeginAnimation(WidthProperty, IsLoaded && SystemParameters.ClientAreaAnimation
-                ? new System.Windows.Media.Animation.DoubleAnimation(previous, target, TimeSpan.FromMilliseconds(160))
-                    { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop }
+                ? new System.Windows.Media.Animation.DoubleAnimation(previous, target, TimeSpan.FromMilliseconds(255))
+                    { EasingFunction = target > 0
+                        ? new System.Windows.Media.Animation.BackEase { Amplitude = .3, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+                        : new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut },
+                        FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop }
                 : null);
         }
         if (vm.IsWorkbenchOpen)
@@ -130,7 +133,7 @@ public partial class MainWindow : Window
     private bool barAvailable;
     private void OnWorkspaceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.WorkBarAvailable)) SyncWorkBar();
+        if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.WorkBarAvailable) or nameof(WorkspaceViewModel.IsRecording)) SyncWorkBar();
         if (e.PropertyName is "" or null or nameof(WorkspaceViewModel.IsComputerUseAuraActive))
         {
             if (vm.IsComputerUseAuraActive)
@@ -337,7 +340,7 @@ public partial class MainWindow : Window
 
     private void SyncComputerUseBadge()
     {
-        if (!vm.DesktopCompanionActive || !vm.WorkBarAvailable)
+        if (!vm.IsRecording && (!vm.DesktopCompanionActive || !vm.WorkBarAvailable))
         {
             computerUseBadge?.Hide();
             return;
@@ -356,6 +359,7 @@ public partial class MainWindow : Window
                 }
             };
         }
+        computerUseBadge.SetRecording(vm.IsRecording);
         if (!computerUseBadge.IsVisible) computerUseBadge.Show();
     }
 

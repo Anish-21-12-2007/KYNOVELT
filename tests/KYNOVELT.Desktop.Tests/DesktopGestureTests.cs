@@ -16,6 +16,32 @@ public partial class WorkspaceTests
     [Fact]
     public Task NativeWheelAndDragVerifyIntentAndReleaseInput() => OnDesktop(WithNativeGestureWindow, 85);
 
+    private static async Task VerifyFullAccessPhysicalInput(GestureSession fixture)
+    {
+        var p = fixture.Points;
+        var start = (p.DragX, p.DragY);
+        var end = (p.EndX, p.DragY);
+        var desktop = fixture.Target.Require().Coordinates!.VirtualDesktop;
+        Assert.Throws<RejectedRequest>(() => PhysicalGesture.Create(false, "drag", desktop, start, end, null));
+        // Exercise actual SendInput with no enrolled window passed to the gesture path.
+        foreach (var op in new[] { "click", "drag" })
+        {
+            var plan = PhysicalGesture.Create(true, op, desktop, start, op == "drag" ? end : start, null);
+            var worker = new GraphicalWorker();
+            var result = await worker.RunAsync(ct => plan.Execute(new("fixture", "Physical desktop", op, op), op,
+                () =>
+                {
+                    if (!fixture.Target.MightBeForeground()) throw new RejectedRequest("Fixture lost focus.");
+                }, _ => false, true, ct), default);
+            Assert.True(result.Status == ExecutionStatus.Verified, result.Message);
+            int expected = op == "click" ? 1 : 2;
+            await WaitForNativeGesture(() => fixture.UpCount == expected, "Fixture missed a physical button release.");
+            Assert.Equal(expected, fixture.DownCount);
+        }
+        Assert.Equal(80, fixture.State.Slider);
+        Assert.False(NativeLeftButtonHeld());
+    }
+
     private static async Task VerifyNativeWheel(GestureSession gesture)
     {
         var before = gesture.State;
@@ -205,6 +231,7 @@ public partial class WorkspaceTests
             // Keep the user-approved fixture foreground across scenarios. Each scenario still has
             // its own task, grant, approval channel and freshly observed geometry.
             await Run(VerifyNativeWheel);
+            await Run(VerifyFullAccessPhysicalInput);
             await Run(s => VerifyNativeDrag(s, 80, matches: true));
             await Run(s => VerifyNativeDrag(s, 90, matches: false));
             await Run(RejectUnsafeNativeGestures);

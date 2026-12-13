@@ -181,6 +181,9 @@ internal static class WindowsAppDiscovery
     internal static ApprovedApplicationEntry? FromPath(string query)
     {
         if (query.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) query = query[..^4];
+        if (query.Equals("VS Code", StringComparison.OrdinalIgnoreCase) ||
+            query.Equals("Visual Studio Code", StringComparison.OrdinalIgnoreCase) ||
+            query.Equals("vscode", StringComparison.OrdinalIgnoreCase)) query = "Code";
         if (query.Length is < 1 or > 80 || !query.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ||
             BlockedExecutables.Contains(query)) return null;
         foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
@@ -192,6 +195,11 @@ internal static class WindowsAppDiscovery
             try
             {
                 string path = Path.Combine(directory, query + ".exe");
+                // VS Code adds its bin directory to PATH. Resolve the GUI directly, never code.cmd.
+                if (query.Equals("Code", StringComparison.OrdinalIgnoreCase) && !File.Exists(path) &&
+                    Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)).Equals("bin", StringComparison.OrdinalIgnoreCase) &&
+                    Directory.GetParent(directory)?.FullName is { } parent)
+                    path = Path.Combine(parent, "Code.exe");
                 if (!File.Exists(path) || ApplicationCatalog.ContainsUnsafeProtocol(path)) continue;
                 using var file = File.OpenRead(path);
                 using var pe = new System.Reflection.PortableExecutable.PEReader(file);

@@ -212,7 +212,7 @@ internal static class DesktopMonitorCapture
         title.Contains("Enter your password", StringComparison.OrdinalIgnoreCase) ||
         title.Contains("Sign in to your account", StringComparison.OrdinalIgnoreCase);
 
-    private static IReadOnlyList<Layer> ReadLayers(DesktopPixelBounds bounds, Func<string, bool> sensitive, CancellationToken token)
+    internal static IReadOnlyList<Layer> ReadLayers(DesktopPixelBounds bounds, Func<string, bool> sensitive, CancellationToken token)
     {
         var layers = new List<Layer>();
         var processes = new Dictionary<uint, string>();

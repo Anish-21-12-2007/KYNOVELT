@@ -125,6 +125,15 @@ public sealed partial class ExecutionTask
     private readonly HashSet<(string Tool, ActionDetails Details)> effects = [];
     private bool orchestrating;
 
+    internal static bool FileOnlyObjective(string text)
+    {
+        bool Match(string pattern) => System.Text.RegularExpressions.Regex.IsMatch(text, pattern,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        return Match(@"\b(?:list|find|delete|remove|move|rename|copy|show|clean up)\b") &&
+            Match(@"\b(?:downloads|files?|folders?|directories|duplicates?|zips?)\b") &&
+            !Match(@"\b(?:then|launch|open|start|close|click|browser|screen|screenshot|record|capture|run|switch|focus|press|type)\b");
+    }
+
     public async Task<AgentOutcome> RunAgentAsync(UserInstruction objective, IAgentProvider provider,
         IReadOnlyList<ConversationMessage> history, bool nativeFunctions, TimeSpan requestTimeout,
         AgentLimits limits, CancellationToken cancellation, IProgress<AgentProgress>? progress = null,
@@ -165,6 +174,12 @@ public sealed partial class ExecutionTask
             var token = linked.Token;
             var available = nativeFunctions
                 ? tools.Declarations.Where(t => t.RequiredCapability == "native-functions").ToArray() : [];
+            // File-only turns should never acquire GUI routes just to manipulate paths.
+            if (available.Any(t => t.Name == "fs.glob") && FileOnlyObjective(objective.Text))
+                available = available.Where(t => !t.Name.StartsWith("desktop.", StringComparison.Ordinal) &&
+                    !t.Name.StartsWith("window.", StringComparison.Ordinal) && !t.Name.StartsWith("application.", StringComparison.Ordinal) &&
+                    !t.Name.StartsWith("ui.", StringComparison.Ordinal) &&
+                    t.Name is not ("screen.observe" or "pointer.act" or "keyboard.act")).ToArray();
             var names = available.ToDictionary(t => t.Name, StringComparer.Ordinal);
             var exchanges = new List<AgentExchange>();
             var context = history.ToList();

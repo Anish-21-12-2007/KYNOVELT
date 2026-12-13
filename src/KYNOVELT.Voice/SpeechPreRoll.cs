@@ -6,7 +6,7 @@ namespace KYNOVELT.Voice;
 internal sealed class SpeechPreRoll(int capacity)
 {
     internal const int SampleRate = PcmAudioUtilities.TargetSampleRate;
-    internal const int PreRollSamples = SampleRate * 400 / 1000;
+    internal const int PreRollSamples = SampleRate * 350 / 1000;
     internal const int MinimumCommandMs = 200;
     internal const float MinimumSpeechRms = 0.008f;
 

@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using KYNOVELT.Core;
 using KYNOVELT.Security;
 using KYNOVELT.Tools;
+using KYNOVELT.Voice;
 
 namespace KYNOVELT.Desktop.Tests;
 
@@ -104,6 +105,43 @@ public partial class WorkspaceTests
         {
             root.Delete(true);
         }
+    });
+
+    [Theory]
+    [InlineData("approve", true)]
+    [InlineData("deny", false)]
+    public Task SpokenAskReviewUsesThePendingReceipt(string phrase, bool approved) => OnDesktop(async () =>
+    {
+        var root = Directory.CreateTempSubdirectory("KYNOVELT-voice-approval-");
+        try
+        {
+            var provider = new AgentFixture((request, _) => Task.FromResult(request.Exchanges.Count == 0
+                ? ActionReply("file.create", new { fileName = "voice.txt", content = "reviewed" }, 0)
+                : new AgentReply("Finished.", [])));
+            await using var vm = AgentDesktop(provider);
+            vm.ComputerUseEnabled = true;
+            Assert.True(vm.GrantWorkspace(root.FullName, true));
+            vm.Work.Execute(null);
+            var audio = new RealWorldDesktopAndVisualE2ETests.CompanionAudioFixture(phrase);
+            VoiceSessionCoordinator? voice = null;
+            vm.CompanionVoiceFactory = (config, _) => voice = new(audio, audio, audio, audio,
+                new EnergyVoiceActivityDetector(silenceTimeoutMs: 50, minSpeechMs: 50), config: config);
+            vm.VoiceModeActive = true;
+            await vm.StartCompanionVoiceAsync();
+            vm.Input = "Create voice.txt";
+            var running = vm.SubmitComposerAsync();
+            await WaitForReview(vm);
+            for (int i = 0; i < 100 && voice?.ListeningForApproval != true; i++) await Task.Delay(20);
+            Assert.Contains("Permission needed", audio.Spoken);
+            Assert.Contains("approve", audio.Spoken);
+            Assert.True(voice?.ListeningForApproval);
+            audio.Emit(.25f);
+            audio.Emit(0);
+            await running.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(vm.CanReview);
+            Assert.Equal(approved, File.Exists(Path.Combine(root.FullName, "voice.txt")));
+        }
+        finally { root.Delete(true); }
     });
 
     [Fact]

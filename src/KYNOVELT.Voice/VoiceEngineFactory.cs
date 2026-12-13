@@ -39,6 +39,10 @@ public static class VoiceEngineFactory
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(modelManager);
 
+        if (config.RecognitionBackend == VoiceBackendKind.Auto && config.EnglishModel == EnglishSpeechModel.Auto &&
+            WhisperTurbo.Discover(modelManager.RootDirectory) is { } turbo)
+            return new WhisperTurbo(turbo, config);
+
         if (config.RecognitionBackend != VoiceBackendKind.WindowsNative)
         {
             string language = VoiceSessionConfig.RecognitionLanguages.Contains(config.RecognitionLanguage)

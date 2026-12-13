@@ -501,6 +501,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
     public void SetMuted(bool muted)
     {
         isMuted = muted;
+        if (muted) Volatile.Read(ref approval)?.TrySetResult(null);
         if (muted)
         {
             UpdateSpeechDetected(false);
@@ -513,6 +514,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
     public void UpdateConfig(VoiceSessionConfig updated)
     {
         ArgumentNullException.ThrowIfNull(updated);
+        if (recognizer is WhisperTurbo turbo) turbo.UpdateVocabulary(updated.Vocabulary);
         config = updated;
         int bands = GetBandCount(updated);
         lock (stateGate)
@@ -618,14 +620,14 @@ public sealed class VoiceSessionCoordinator : IDisposable
         return end;
     }
 
-    private Task EnqueueSpeechBatchAsync(
+    private Task<bool> EnqueueSpeechBatchAsync(
         string fullText,
         IReadOnlyList<string> chunks,
         bool raiseSpokenEvent,
         CancellationToken cancellation)
     {
         if (cancellation.IsCancellationRequested)
-            return Task.CompletedTask;
+            return Task.FromResult(false);
 
         var batch = new QueuedSpeechBatch(fullText, chunks, raiseSpokenEvent, cancellation);
         CancellationTokenRegistration cancelReg = default;
@@ -633,7 +635,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
         lock (speechGate)
         {
             if (disposed)
-                return Task.CompletedTask;
+                return Task.FromResult(false);
 
             speechQueue.Enqueue(batch);
             speechIdleTcs ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -649,7 +651,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
 
         if (cancellation.CanBeCanceled)
         {
-            cancelReg = cancellation.Register(() => batch.Completion.TrySetResult());
+            cancelReg = cancellation.Register(() => batch.Completion.TrySetResult(false));
             _ = batch.Completion.Task.ContinueWith(
                 static (_, state) => ((CancellationTokenRegistration)state!).Dispose(),
                 cancelReg,
@@ -687,7 +689,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
                     speechToken = speechCts!.Token;
                     if (batch.CallerToken.IsCancellationRequested)
                     {
-                        batch.Completion.TrySetResult();
+                        batch.Completion.TrySetResult(false);
                         continue;
                     }
                     LastAssistantResponse = batch.FullText;
@@ -703,7 +705,11 @@ public sealed class VoiceSessionCoordinator : IDisposable
                         SpokenResponseStarted?.Invoke(this, batch.FullText);
 
                     await SpeakChunksPipelinedAsync(batch.Chunks, linkedCts.Token).ConfigureAwait(false);
-                    if (!linkedCts.IsCancellationRequested) vad.Reset();
+                    if (!linkedCts.IsCancellationRequested)
+                    {
+                        vad.Reset();
+                        batch.Completion.TrySetResult(true);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -712,7 +718,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
                 }
                 finally
                 {
-                    batch.Completion.TrySetResult();
+                    batch.Completion.TrySetResult(false);
                 }
 
             }
@@ -772,7 +778,7 @@ public sealed class VoiceSessionCoordinator : IDisposable
     private static void CompleteDroppedBatches(List<QueuedSpeechBatch> dropped)
     {
         foreach (QueuedSpeechBatch batch in dropped)
-            batch.Completion.TrySetResult();
+            batch.Completion.TrySetResult(false);
     }
 
     private async Task SpeakInternalAsync(string text, CancellationToken token)
@@ -985,6 +991,34 @@ public sealed class VoiceSessionCoordinator : IDisposable
         }
     }
 
+    private TaskCompletionSource<bool?>? approval;
+    public bool ListeningForApproval => Volatile.Read(ref approval) != null;
+
+    public async Task<bool?> AskPermissionAsync(string summary, CancellationToken token)
+    {
+        if (!isListening || isMuted || disposed || string.IsNullOrWhiteSpace(summary)) return null;
+        string message = $"Permission needed. {summary.Trim().TrimEnd('.')}. Say approve to continue or deny to cancel.";
+        ClearSpeechQueue();
+        if (!await EnqueueSpeechBatchAsync(message, SplitIntoSpeechChunks(message), true, token).ConfigureAwait(false))
+            return null;
+        await Task.Delay(EchoTailWindowMs + 70, token).ConfigureAwait(false);
+        if (disposed || isMuted || !isListening || outputPlayer.IsPlaying) return null;
+        var pending = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        vad.Reset();
+        if (Interlocked.CompareExchange(ref approval, pending, null) != null) return null;
+        try { return await pending.Task.WaitAsync(TimeSpan.FromSeconds(9), token).ConfigureAwait(false); }
+        catch (TimeoutException) { return null; }
+        finally { Interlocked.CompareExchange(ref approval, null, pending); }
+    }
+
+    internal static bool? ParseDecision(string phrase) =>
+        phrase.Trim().TrimEnd('.', '!', '?').ToLowerInvariant() switch
+        {
+            "approve" or "yes" or "allow" or "confirm" or "go ahead" => true,
+            "deny" or "no" or "cancel" or "stop" => false,
+            _ => null
+        };
+
     private void QueueCapturedSpeechTurn(EncodedAudio encoded, CancellationToken token)
     {
         Func<SenseVoiceTranscript, CancellationToken, Task<string?>>? handler;
@@ -994,6 +1028,26 @@ public sealed class VoiceSessionCoordinator : IDisposable
             handler = activeUtteranceHandler;
             if (handler is null || sessionCts?.Token != token || token.IsCancellationRequested)
                 return;
+        }
+
+        // Capture the one-shot listener before recognition. Never route these words through
+        // vocabulary substitutions, a cloud recognizer, or the next conversation turn.
+        if (Volatile.Read(ref approval) is { } review)
+        {
+            if (Interlocked.CompareExchange(ref capturingTaskCommand, 1, 0) != 0) return;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var result = await recognizer.TranscribeDetailedAsync(encoded, token).ConfigureAwait(false);
+                    if (!token.IsCancellationRequested && !isMuted && isListening &&
+                        ReferenceEquals(review, Volatile.Read(ref approval)))
+                        review.TrySetResult(result.Confidence is < 0.75f ? null : ParseDecision(result.Text));
+                }
+                catch (Exception) { review.TrySetResult(null); }
+                finally { Interlocked.Exchange(ref capturingTaskCommand, 0); }
+            });
+            return;
         }
 
         if (ActiveExecution?.Invoke() is { } execution && DuringExecution is { } duringExecution)
@@ -1317,13 +1371,13 @@ public sealed class VoiceSessionCoordinator : IDisposable
             Chunks = chunks;
             RaiseSpokenEvent = raiseSpokenEvent;
             CallerToken = callerToken;
-            Completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         public string FullText { get; }
         public IReadOnlyList<string> Chunks { get; }
         public bool RaiseSpokenEvent { get; }
         public CancellationToken CallerToken { get; }
-        public TaskCompletionSource Completion { get; }
+        public TaskCompletionSource<bool> Completion { get; }
     }
 }

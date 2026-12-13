@@ -150,7 +150,7 @@ public sealed record VoiceSessionConfig(
     EnglishSpeechModel EnglishModel = EnglishSpeechModel.Auto,
     string? Vocabulary = null)
 {
-    public const int DefaultEndSilenceMs = 800;
+    public const int DefaultEndSilenceMs = 1100;
     public const float MinSpeed = 0.75f;
     public const float MaxSpeed = 1.5f;
 

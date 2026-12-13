@@ -27,6 +27,14 @@ public partial class ComputerUseBadgeWindow : Window
         };
     }
 
+    internal void SetRecording(bool recording)
+    {
+        double width = recording ? 176 : 42;
+        if (Width == width) return;
+        Width = width;
+        Left = SystemParameters.WorkArea.Right - width - 18;
+    }
+
     private void StartDrag(object sender, MouseButtonEventArgs e) => dragOrigin = e.GetPosition(this);
 
     private void MoveBadge(object sender, MouseEventArgs e)

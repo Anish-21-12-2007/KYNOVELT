@@ -32,7 +32,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
     private static readonly ToolSchema KeyboardActSchema = new(
         "keyboard.act",
         "keyboard_act",
-        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (Ctrl+L and Ctrl+T in Chrome/Edge, Ctrl+W to close a tab in Full Access, Ctrl+Alt+I to open Chat in Visual Studio Code). Switch apps with desktop_list_windows and desktop_focus_window. Send input to an observed non-credential enrolled window surface and verify post-action state.",
+        "Send grounded keyboard text, navigation/action key (including Enter, Escape, Tab, F5, arrows, PageUp/PageDown, Home/End), or an allowed app-local shortcut (Ctrl+L and Ctrl+T in Chrome/Edge, Ctrl+W to close a tab in Full Access, Ctrl+Alt+I to open Chat in Visual Studio Code). Switch apps with desktop_list_windows and desktop_focus_window. Typing an HTTP(S) URL into an identified browser address bar also submits Enter. Check the result before any further input. Send input to an observed non-credential enrolled window surface and verify post-action state.",
         """{"type":"object","properties":{"target":{"type":"string"},"obs":{"type":"string"},"op":{"type":"string","enum":["type","key","shortcut"]},"element":{"type":"string"},"text":{"type":"string"},"key":{"type":"string"},"modifiers":{"type":"array","items":{"type":"string"}}},"required":["target","obs","op"],"additionalProperties":false}""",
         FeedbackBytes: 18000,
         AllowRepeatedExecution: true);
@@ -1017,6 +1017,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
             string Op,
             DesktopTarget.Node? ElementNode,
             bool ElementIsFileDialog,
+            bool BrowserUrl,
             string? Text,
             ushort KeyVk,
             bool KeyExtended,
@@ -1172,7 +1173,10 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                 !InteractiveActionSafety.IsImpactfulControl(elementNode?.Label))
                 risk = Risk.Sensitive;
 
-            prepared = new PreparedKeyboard(target, obsGeom, obsId, obsGen, op, elementNode, elementIsFileDialog,
+            bool browserUrl = op == "type" && DesktopCoordinateInput.IsSupportedBrowser(target) &&
+                Uri.TryCreate(text, UriKind.Absolute, out var url) && url.Scheme is "http" or "https" && url.UserInfo.Length == 0;
+            if (browserUrl) summary += " and press Enter if focused in the address bar";
+            prepared = new PreparedKeyboard(target, obsGeom, obsId, obsGen, op, elementNode, elementIsFileDialog, browserUrl,
                 text, keyVk, keyExtended, modifierVks, summary, risk);
             string preview = $"{target.Identity.Application} · PID {target.Identity.Pid} · HWND 0x{target.Identity.Handle:X}\n" +
                 $"{summary}\nObservation {obsId:D} · Generation {obsGen}";
@@ -1208,6 +1212,7 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                     if (!plan.Target.Focus(owner.windows, ct) || plan.Target.Require() != plan.Geometry)
                         throw new RejectedRequest("Target window must be foreground and unchanged for keyboard input.");
 
+                    bool submitted = plan.KeyVk == 0x0D;
                     string textToSend = plan.Text ?? "";
                     if (plan.Op == "type")
                     {
@@ -1228,8 +1233,19 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                             if (!DesktopTarget.OrdinaryText(textToSend) || owner.Sensitive(textToSend))
                                 throw new RejectedRequest("Resolved file dialog path exceeds bounds or contains invalid characters.");
                         }
+                        bool navigate = plan.BrowserUrl && DesktopCoordinateInput.IsAddressBarFocused(focus.Runtime);
                         DesktopCoordinateInput.SendKeyboardText(textToSend, () => RecheckFocus(focus),
                             () => Interlocked.Exchange(ref attempted, 1), ct);
+                        if (navigate)
+                        {
+                            DesktopCoordinateInput.SendKeyPress(0x0D, false, () =>
+                            {
+                                RecheckFocus(focus);
+                                if (!DesktopCoordinateInput.IsAddressBarFocused(focus.Runtime))
+                                    throw new RejectedRequest("Browser address bar focus changed.");
+                            }, () => Interlocked.Exchange(ref attempted, 1), ct);
+                            submitted = true;
+                        }
                     }
                     else
                     {
@@ -1253,8 +1269,10 @@ internal sealed partial class DesktopCoordinateTools : IToolRegistry, IDesktopOb
                             throw new RejectedRequest("The focused control changed. Observe again.");
                     }
 
-                    if (ct.WaitHandle.WaitOne(owner.monitorNavigation != null ? 300 : 120)) ct.ThrowIfCancellationRequested();
-                    var observed = owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: plan.KeyVk == 0x0D);
+                    int settle = submitted && DesktopCoordinateInput.IsSupportedBrowser(plan.Target)
+                        ? 850 : owner.monitorNavigation != null ? 300 : 120;
+                    if (ct.WaitHandle.WaitOne(settle)) ct.ThrowIfCancellationRequested();
+                    var observed = owner.ObserveActionTarget(plan.Target, ct, mayOpenWindow: submitted);
                     var postSample = observed == plan.Target
                         ? ReadAfterKeyboard(plan, owner, ct) : observed.Inspect(owner.Sensitive, ct);
                     string? postFocusedRole = null;

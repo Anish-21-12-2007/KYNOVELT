@@ -2,6 +2,10 @@
 
 The public Windows x64 distribution is the [v2.0.1 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.1). See the [release notes](RELEASE_NOTES_v2.0.1.md) and the [README](../README.md) for installation, account setup and limitations. The [v2.0.0 tag, ZIP and verification record](V2_VERIFICATION.md) are unchanged.
 
+## Local desktop upgrade · 13 December 2026
+
+The uncommitted desktop candidate adds local Whisper Large-v3-Turbo, spoken Ask reviews, Full Access monitor gestures and a Media Foundation screen recorder. See the [operation and verification notes](DESKTOP_UPGRADE.md) for limits, dependencies and testing. The historical milestone results below describe earlier builds.
+
 ## Phase 1 desktop application workflow · 9 December 2026
 
 The post-v2.0.1 desktop host indexes installed graphical apps and uses the same launch and window tools from Chat and Work. Inline application approvals bind the local executable digest or exact package identity. Verified launches and focus changes hand off a task-local target to the existing UI Automation and reviewed screen tools. [Desktop behavior and permissions](TERMINAL_AND_APPLICATIONS.md)
