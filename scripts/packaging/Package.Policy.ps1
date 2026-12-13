@@ -191,7 +191,7 @@ function Get-CheckedPayload([string]$App, $Policy, [string]$ReleaseLabel, [strin
     $sensitive = $credentials + '|(?i)(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)["'']?\s*[:=]\s*["''][^"''\s]{8,}|[a-z]:[\\/]+Users[\\/]+[^\\/\s"<>]+|\bAI_REFERENCES[\\/]'
     foreach ($name in $tree.Keys) {
         $file = $tree[$name]
-        if ($file.Length -le 0 -or $file.Length -gt 128MB) { throw "Unexpected size: $name" }
+        if ($file.Length -le 0 -or $file.Length -gt 256MB) { throw "Unexpected size: $name" }
         Assert-PackageStreams $file.FullName $name
         $hash = Get-PackageHash $file.FullName
         if ($Policy.Pins.ContainsKey($name) -and $hash -cne $Policy.Pins[$name]) { throw "Reviewed content differs: $name" }
