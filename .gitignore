@@ -78,6 +78,14 @@ tokens.json
 # Owner-maintained research snapshots; never stage or ship these trees.
 /AI_REFERENCES/
 /AI_REFFERENCES/
+/design-refs/
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+*.sqlite-wal
+*.sqlite-shm
 *.bin
 *.onnx
 *.gguf

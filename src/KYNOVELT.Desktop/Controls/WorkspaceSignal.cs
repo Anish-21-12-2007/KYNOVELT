@@ -23,11 +23,15 @@ public sealed class WorkspaceSignal : FrameworkElement
     private Window? host;
     internal bool IsAnimating { get; private set; }
     private static readonly Brush Spectrum = CreateSpectrum();
-    private static readonly Brush Halo = CreateHalo();
+    private static readonly Lazy<Brush> Ribbon = new(CreateRibbon);
+    private readonly ScaleTransform swell = new();
 
     public WorkspaceSignal()
     {
         IsHitTestVisible = false;
+        ClipToBounds = true;
+        RenderTransformOrigin = new(.5, .5);
+        RenderTransform = swell;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += (_, _) => UpdateClock();
@@ -63,14 +67,22 @@ public sealed class WorkspaceSignal : FrameworkElement
     {
         IsAnimating = host != null && host.WindowState != WindowState.Minimized && IsLoaded && IsVisible &&
             Motion.Enabled && Quality != "lite";
-        if (!IsAnimating)
+        BeginAnimation(PhaseProperty, null);
+        swell.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        if (!IsAnimating) return;
+        if (Kind == SignalKind.Ribbon)
         {
-            BeginAnimation(PhaseProperty, null);
+            swell.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(.90, 1.08, TimeSpan.FromSeconds(6))
+                {
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                    AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever
+                });
             return;
         }
-        double seconds = Kind switch { SignalKind.Ribbon => 7.2, SignalKind.Thinking => 1.15, _ => 1.8 };
+        double seconds = Kind == SignalKind.Thinking ? 1.15 : 1.8;
         var phase = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = RepeatBehavior.Forever };
-        Timeline.SetDesiredFrameRate(phase, Quality == "ultra" || Kind != SignalKind.Ribbon ? 60 : 30);
+        Timeline.SetDesiredFrameRate(phase, 60);
         BeginAnimation(PhaseProperty, phase);
     }
 
@@ -92,11 +104,78 @@ public sealed class WorkspaceSignal : FrameworkElement
         return brush;
     }
 
-    private static Brush CreateHalo()
+    // Draw the two filaments and their light points once. The compositor animates
+    // a transform of the retained drawing, without rebuilding geometry per frame.
+    private static Brush CreateRibbon()
     {
-        var halo = new RadialGradientBrush(Color.FromArgb(52, 114, 120, 255), Color.FromArgb(0, 114, 120, 255));
-        halo.Freeze();
-        return halo;
+        var drawing = new DrawingGroup();
+        var random = new Random(29);
+        using (var dc = drawing.Open())
+        {
+            var glow = new RadialGradientBrush(Color.FromArgb(82, 76, 198, 255), Color.FromArgb(0, 76, 198, 255));
+            foreach (int side in new[] { -1, 1 })
+            {
+                var spectrum = new LinearGradientBrush
+                {
+                    StartPoint = new Point(600, 150), EndPoint = new Point(side < 0 ? 0 : 1200, 150),
+                    MappingMode = BrushMappingMode.Absolute,
+                    GradientStops =
+                    {
+                        new GradientStop(Color.FromArgb(0, 93, 214, 253), 0),
+                        new GradientStop(Color.FromRgb(91, 215, 252), .24),
+                        new GradientStop(side < 0 ? Color.FromRgb(75, 191, 246) : Color.FromRgb(143, 128, 255), .61),
+                        new GradientStop(Color.FromArgb(0, 94, 151, 251), 1)
+                    }
+                };
+                for (int i = 0; i < 31; i++)
+                {
+                    double v = i / 30d;
+                    var strand = new StreamGeometry();
+                    using (var path = strand.Open())
+                    {
+                        path.BeginFigure(new Point(600, 150), false, false);
+                        path.BezierTo(new Point(600 + side * 227, 150 - side * (22 + v * 126)),
+                            new Point(600 + side * 236, 150 + side * (147 - v * 126)),
+                            new Point(600 + side * 394, 150 + side * (15 - v * 69)), true, true);
+                        path.BezierTo(new Point(600 + side * 474, 150 - side * (52 + v * 40)),
+                            new Point(600 + side * 535, 150 + side * (56 - v * 44)),
+                            new Point(600 + side * 605, 150 - side * (36 - v * 96)), true, true);
+                    }
+                    dc.PushOpacity(i is 2 or 27 ? .59 : .12 + .15 * v);
+                    dc.DrawGeometry(null, new Pen(spectrum, i is 2 or 27 ? 1.4 : .78), strand);
+                    dc.Pop();
+                }
+                // Batch the star field so software rendering also draws just two paths per side.
+                foreach (double radius in new[] { .54, 1.05 })
+                {
+                    var points = new StreamGeometry();
+                    using (var path = points.Open())
+                    {
+                        int count = radius < 1 ? 320 : 62;
+                        for (int i = 0; i < count; i++)
+                        {
+                            var p = new Point(600 + side * 600 * random.NextDouble(),
+                                150 + 259 * (random.NextDouble() - .5) * random.NextDouble());
+                            if (radius > 1 && i % 9 == 0) dc.DrawEllipse(glow, null, p, 5, 5);
+                            path.BeginFigure(new Point(p.X - radius, p.Y), true, true);
+                            path.LineTo(new Point(p.X, p.Y + radius), true, false);
+                            path.LineTo(new Point(p.X + radius, p.Y), true, false);
+                            path.LineTo(new Point(p.X, p.Y - radius), true, false);
+                        }
+                    }
+                    dc.PushOpacity(radius > 1 ? .84 : .57);
+                    dc.DrawGeometry(spectrum, null, points);
+                    dc.Pop();
+                }
+            }
+        }
+        var brush = new DrawingBrush(drawing)
+        {
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, 1200, 300)
+        };
+        brush.Freeze();
+        return brush;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -107,10 +186,8 @@ public sealed class WorkspaceSignal : FrameworkElement
         double angle = Math.Tau * phase;
         if (Kind == SignalKind.Sweep)
         {
-            dc.PushClip(new RectangleGeometry(new Rect(0, 0, w, h)));
             double x = IsAnimating ? (phase * 1.5 - .5) * w : w * .25;
             dc.DrawRoundedRectangle(Spectrum, null, new Rect(x, 0, w * .5, h), h / 2, h / 2);
-            dc.Pop();
             return;
         }
         if (Kind == SignalKind.Thinking)
@@ -127,37 +204,6 @@ public sealed class WorkspaceSignal : FrameworkElement
             return;
         }
 
-        // Two interlaced fans of light. Each strand shares a waist, with the two lobes out of phase.
-        dc.DrawEllipse(Halo, null, new Point(w * .5, h * .5), w * .46, h * .5);
-        for (int index = 0; index < 13; ++index)
-        {
-            double t = index / 12d;
-            double shift = Math.Tau * t + angle;
-            double left = (.23 + .075 * Math.Cos(angle)) * Math.Sin(shift);
-            double right = (.24 + .075 * Math.Sin(angle)) * Math.Cos(shift + .6);
-            double waist = .5 + .09 * Math.Cos(shift);
-            var path = new StreamGeometry();
-            using (var g = path.Open())
-            {
-                g.BeginFigure(new Point(0, h * .5), false, false);
-                g.BezierTo(new Point(w * .20, h * .5), new Point(w * .29, h * (.5 - 2 * left)),
-                    new Point(w * .5, h * waist), true, true);
-                g.BezierTo(new Point(w * .71, h * (2 * waist - .5 + 2 * left)),
-                    new Point(w * .73, h * (.5 + right)), new Point(w, h * .5), true, true);
-            }
-            path.Freeze();
-            dc.PushOpacity(index % 4 == 0 ? .91 : .36);
-            dc.DrawGeometry(null, index % 4 == 0 ? BrightPen : FinePen, path);
-            dc.Pop();
-        }
-    }
-
-    private static readonly Pen BrightPen = Stroke(1.65);
-    private static readonly Pen FinePen = Stroke(.85);
-    private static Pen Stroke(double width)
-    {
-        var pen = new Pen(Spectrum, width);
-        pen.Freeze();
-        return pen;
+        dc.DrawRectangle(Ribbon.Value, null, new Rect(0, 0, w, h));
     }
 }

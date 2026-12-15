@@ -9,6 +9,7 @@ public partial class ComputerUseAuraWindow : Window
 {
     private bool requested;
     private nint currentMonitor;
+    private bool Animate => Controls.Motion.Enabled && DataContext is not WorkspaceViewModel { IsLiteProfile: true };
 
     public ComputerUseAuraWindow() => InitializeComponent();
 
@@ -49,30 +50,25 @@ public partial class ComputerUseAuraWindow : Window
             requested = false;
             return;
         }
-        if (!SystemParameters.ClientAreaAnimation)
+        if (!Animate)
         {
+            BeginAnimation(OpacityProperty, null);
             Opacity = 1;
             return;
         }
 
         if (!wasRequested)
-        {
             BeginAnimation(OpacityProperty, new DoubleAnimation(Opacity, 1, TimeSpan.FromMilliseconds(160)));
-            EdgeLight.BeginAnimation(OpacityProperty, new DoubleAnimation(0.58, 1, TimeSpan.FromSeconds(1.35))
-            {
-                AutoReverse = true,
-                RepeatBehavior = RepeatBehavior.Forever
-            });
-        }
     }
 
     internal void FadeOut()
     {
         if (!requested) return;
         requested = false;
-        if (!IsVisible || !SystemParameters.ClientAreaAnimation)
+        if (!IsVisible || !Animate)
         {
             Hide();
+            BeginAnimation(OpacityProperty, null);
             return;
         }
         var fade = new DoubleAnimation(Opacity, 0, TimeSpan.FromMilliseconds(165));
@@ -80,7 +76,7 @@ public partial class ComputerUseAuraWindow : Window
         {
             if (requested) return;
             Hide();
-            EdgeLight.BeginAnimation(OpacityProperty, null);
+            BeginAnimation(OpacityProperty, null);
         };
         BeginAnimation(OpacityProperty, fade);
     }

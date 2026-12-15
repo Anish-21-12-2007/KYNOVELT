@@ -8,6 +8,7 @@ namespace KYNOVELT.Desktop;
 public partial class ComputerUseBadgeWindow : Window
 {
     private Point? dragOrigin;
+    private double? originalTop;
     internal event Action? ToggleRequested;
 
     public ComputerUseBadgeWindow()
@@ -29,10 +30,22 @@ public partial class ComputerUseBadgeWindow : Window
 
     internal void SetRecording(bool recording)
     {
-        double width = recording ? 176 : 42;
+        double width = recording ? 196 : 42;
         if (Width == width) return;
+        var area = SystemParameters.WorkArea;
         Width = width;
-        Left = SystemParameters.WorkArea.Right - width - 18;
+        Left = area.Right - width - 18;
+        // On a narrow desktop the recording control would cover the centered capsule.
+        if (recording && Left < area.Left + (area.Width + WorkWindow.PreferredWidth) / 2 + 8)
+        {
+            originalTop = Top;
+            Top = Math.Max(area.Top, area.Bottom - Height - 12);
+        }
+        else if (!recording && originalTop is { } top)
+        {
+            Top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height));
+            originalTop = null;
+        }
     }
 
     private void StartDrag(object sender, MouseButtonEventArgs e) => dragOrigin = e.GetPosition(this);

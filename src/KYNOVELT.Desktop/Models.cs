@@ -124,6 +124,8 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
     public DateTimeOffset? Finished { get; set; }
     public ObservableCollection<string> Events { get; } = [];
     public ObservableCollection<ActionCard> Steps { get; } = [];
+    public ActionCard? LatestStep => Steps.LastOrDefault();
+    public IReadOnlyList<ActionCard> RecentSteps => Steps.TakeLast(4).ToArray();
     private string progress = "";
     public string Progress { get => progress; set => Set(ref progress, value); }
     public ActionCard Step(Guid id, string name)
@@ -132,6 +134,8 @@ internal sealed class RunItem(string title, string model, Guid id) : Observable
         if (step != null) return step;
         step = new(id, name);
         Steps.Add(step);
+        Changed(nameof(LatestStep));
+        Changed(nameof(RecentSteps));
         return step;
     }
     private string state = "Requesting provider", detail = "", evidence = "", proposal = "";
@@ -212,6 +216,24 @@ internal sealed class ActionCard(Guid id, string name) : Observable
     public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
     private DateTimeOffset? startedAt;
     private DateTimeOffset? endedAt;
+    // Short, stable labels come from the tool identifier, never the proposed arguments.
+    private (string Title, string Glyph) Group => Name switch
+    {
+        "fs.patch" or "file.edit" or "project.patch" => ("Patch", "\uE70F"),
+        "desktop.start_screen_recording" or "desktop.stop_screen_recording" => ("Record", "\uE714"),
+        "desktop.capture_screen" or "window.observe" or "screen.observe" or "screen.capture" or "vision.observe" => ("Vision", "\uE7B3"),
+        "desktop.close_app" or "desktop.close_window" or "desktop.launch_app" => ("App", "\uECAA"),
+        _ when Name.StartsWith("cli.", StringComparison.Ordinal) || Name.StartsWith("terminal.", StringComparison.Ordinal) => ("CLI", "\uE756"),
+        _ when Name.StartsWith("application.", StringComparison.Ordinal) => ("App", "\uECAA"),
+        _ when Name.StartsWith("ui.", StringComparison.Ordinal) => ("UIA", "\uE7C9"),
+        _ when Name.StartsWith("fs.", StringComparison.Ordinal) || Name.StartsWith("file.", StringComparison.Ordinal) => ("File", "\uE8A5"),
+        _ when Name.StartsWith("project.", StringComparison.Ordinal) => ("Project", "\uE8B7"),
+        _ when Name.StartsWith("browser.", StringComparison.Ordinal) => ("Web", "\uE774"),
+        _ when Name.StartsWith("desktop.", StringComparison.Ordinal) || Name.StartsWith("window.", StringComparison.Ordinal) => ("Desktop", "\uE7F4"),
+        _ => ("Action", "\uE945")
+    };
+    public string StepLabel => Group.Title;
+    public string StepIcon => Group.Glyph;
     public string ElapsedLabel => startedAt is { } start
         ? $"{Math.Max(0, ((endedAt ?? DateTimeOffset.UtcNow) - start).TotalMilliseconds):N0} ms" : "";
     internal void UpdateElapsed(ActionState status, DateTimeOffset timestamp)

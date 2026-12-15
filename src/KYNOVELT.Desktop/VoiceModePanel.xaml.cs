@@ -12,13 +12,33 @@ public partial class VoiceModePanel : UserControl
 
     public VoiceModePanel() => InitializeComponent();
 
-    internal void DisposeHost() => VoiceOrb.DisposeHost();
+    internal void DisposeHost()
+    {
+        VoiceOrb.DisposeHost();
+        ExpandedOrb.DisposeHost();
+    }
+
+    internal void SetExpanded(bool expanded)
+    {
+        Compact.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        Expanded.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        moved = false;
+        dragOrigin = null;
+    }
+
+    private void Expand(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as VoiceModeWindow)?.SetExpanded(true);
+    private void Collapse(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as VoiceModeWindow)?.SetExpanded(false);
+
+    private void DragHeader(object sender, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton == MouseButtonState.Pressed) Window.GetWindow(this)?.DragMove();
+    }
 
     private void StartDrag(object sender, MouseButtonEventArgs e)
     {
         for (DependencyObject? parent = e.OriginalSource as DependencyObject; parent is Visual; parent = VisualTreeHelper.GetParent(parent))
         {
-            if (ReferenceEquals(parent, TypingButton) || ReferenceEquals(parent, CloseVoiceButton)) return;
+            if (ReferenceEquals(parent, TypingButton) || ReferenceEquals(parent, CloseVoiceButton) || ReferenceEquals(parent, ExpandButton)) return;
             if (ReferenceEquals(parent, CoreSurface)) break;
         }
         moved = false;

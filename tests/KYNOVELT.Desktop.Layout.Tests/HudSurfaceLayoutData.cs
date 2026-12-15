@@ -82,8 +82,9 @@ internal sealed class VoiceLayoutData
     public bool HasVoiceEmotion => false;
     public string VoiceStateLabel => "Idle";
     public string AiCoreState => "idle";
-    public double AudioLevel => 0;
+    public double AudioLevel { get; init; }
     public string PerformanceQualityKey => "balanced";
+    public bool MicMuted => false;
     public bool HasVoiceTranscript { get; set; } = true;
     public bool HasVoiceReply { get; set; } = true;
     public bool HasVoiceContent { get; set; } = true;
@@ -94,7 +95,8 @@ internal sealed class VoiceLayoutData
     public string LiveTranscription => "Synthetic text for layout verification. No microphone was opened.";
     public string VoiceDisplayReply => "This fixture response stays in the window. No request or playback was made.";
     public bool IsStreamingReply => true;
-    public string VoiceVocabulary { get; set; } = KYNOVELT.Voice.SpeechNames.Defaults;
+    internal const string FixtureVocabulary = "KYNOVELT\nGitHub\nWPF\nPowerShell";
+    public string VoiceVocabulary { get; set; } = FixtureVocabulary;
     public int SettingsTabIndex { get; set; } = 2;
     public bool Editable => true;
     public bool Dark => true;
@@ -130,15 +132,16 @@ internal sealed class VoiceLayoutData
     public ICommand DownloadMultilingualVoiceCommand => LayoutCommand.Enabled;
     public ICommand ReadLastReplyCommand => LayoutCommand.Disabled;
     public ICommand TestVoiceSpeechCommand => LayoutCommand.Enabled;
-    public ICommand InterruptVoiceCommand => LayoutCommand.Disabled;
+    public ICommand InterruptVoiceCommand => LayoutCommand.Enabled;
 }
 
 internal sealed class CapsuleLayoutData
 {
     public bool Busy { get; set; }
-    public bool CanReview => Busy;
-    public bool CanApproveInline => Busy;
-    public bool CanAlwaysAllowApplication => Busy;
+    public bool CanReview { get; init; }
+    public bool CanApproveInline => CanReview;
+    public bool CanAlwaysAllowApplication => CanReview;
+    public bool InWorkMode => true;
     public bool CapsuleSendVisible => !Busy;
     public bool CanEditTaskMessage => true;
     public bool Editable => !Busy;
@@ -149,9 +152,20 @@ internal sealed class CapsuleLayoutData
     public string CapsulePermissionLabel => "Ask";
     public string ModeLabel => "Ask Me";
     public string BarInput { get; set; } = "";
-    public string WorkBarStatus => "Focusing Microsoft Edge";
+    public string WorkBarStatus => CanReview ? "Waiting for approval" : "Focusing Microsoft Edge";
+    public object Inspected { get; } = new
+    {
+        Proposal = "Focus Microsoft Edge", LatestStep = new { IsActiveStep = true, ElapsedLabel = "84 ms" }
+    };
     public string PendingReviewTitle => "Focus Microsoft Edge";
     public string PendingReviewTarget => "Microsoft Edge";
+    public ICommand PauseResume => LayoutCommand.Enabled;
+    public string WorkPauseLabel => "Pause";
+    public bool IsPaused => false;
+    public ICommand OpenFullWorkspace => LayoutCommand.Enabled;
+    public string PerformanceQualityKey => "lite";
+    public ICommand ToggleVoiceModeCommand => LayoutCommand.Enabled;
+    public ICommand Emergency => LayoutCommand.Enabled;
     public ICommand SubmitWork => LayoutCommand.Enabled;
     public ICommand Cancel => LayoutCommand.Enabled;
     public ICommand ApprovePending => LayoutCommand.Enabled;

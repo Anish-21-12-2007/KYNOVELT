@@ -10,7 +10,16 @@ namespace KYNOVELT.Desktop;
 
 public partial class ChatView : UserControl
 {
-    public ChatView() => InitializeComponent();
+    public ChatView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) =>
+        {
+            QuickActions.Columns = ActualWidth < 600 ? 2 : 4;
+            // Four timers and labels need enough room. The complete list remains expandable.
+            RecentActivity.Visibility = ActualWidth >= 764 ? Visibility.Visible : Visibility.Collapsed;
+        };
+    }
     private WorkspaceViewModel Vm => (WorkspaceViewModel)DataContext;
 
     private void EnterItem(object sender, RoutedEventArgs e)

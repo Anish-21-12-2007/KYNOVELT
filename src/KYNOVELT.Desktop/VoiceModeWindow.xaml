@@ -6,7 +6,7 @@
         Width="280" MinHeight="100" SizeToContent="Height" WindowStartupLocation="CenterScreen"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowActivated="False" ShowInTaskbar="False"
-        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#FFF3C4"
+        FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="#EBF5FF"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding InterruptVoiceCommand}" />

@@ -1,80 +1,101 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="ShellBase" Color="#0C0E12" />
-    <SolidColorBrush x:Key="MicaRail" Color="#CC121418" />
-    <SolidColorBrush x:Key="ShellCanvas" Color="#F20D0F12" />
-    <SolidColorBrush x:Key="TimelineConnector" Color="#272B36" />
+    <SolidColorBrush x:Key="ShellBase" Color="#080F19" />
+    <SolidColorBrush x:Key="MicaRail" Color="#F00D1623" />
+    <SolidColorBrush x:Key="ShellCanvas" Color="#FB080F19" />
+    <SolidColorBrush x:Key="TimelineConnector" Color="#385377" />
     <LinearGradientBrush x:Key="SpecularBorder" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#323846" Offset="0" />
-        <GradientStop Color="#1E222B" Offset="1" />
+        <GradientStop Color="#365069" Offset="0" />
+        <GradientStop Color="#22364C" Offset="1" />
     </LinearGradientBrush>
-    <SolidColorBrush x:Key="PrimaryFill" Color="#F3F4F6" />
-    <SolidColorBrush x:Key="PrimaryHoverFill" Color="#DDE0E7" />
-    <SolidColorBrush x:Key="PrimaryText" Color="#0F1012" />
-    <SolidColorBrush x:Key="RailDivider" Color="#1F2127" />
-    <SolidColorBrush x:Key="Canvas" Color="#101216" />
-    <SolidColorBrush x:Key="Surface" Color="#141720" />
-    <SolidColorBrush x:Key="Subtle" Color="#20242E" />
-    <SolidColorBrush x:Key="Line" Color="#282B33" />
-    <SolidColorBrush x:Key="Ink" Color="#ECEEF2" />
-    <SolidColorBrush x:Key="Muted" Color="#A1A6B0" />
-    <SolidColorBrush x:Key="MutedSubtle" Color="#8B909A" />
-    <SolidColorBrush x:Key="Accent" Color="#A3A5FA" />
-    <SolidColorBrush x:Key="AccentHover" Color="#B9BAFC" />
-    <SolidColorBrush x:Key="Tint" Color="#1C2033" />
-    <SolidColorBrush x:Key="Alert" Color="#EF4444" />
+    <SolidColorBrush x:Key="PrimaryFill" Color="#65D9FD" />
+    <SolidColorBrush x:Key="PrimaryHoverFill" Color="#94E5FE" />
+    <SolidColorBrush x:Key="PrimaryText" Color="#062034" />
+    <SolidColorBrush x:Key="RailDivider" Color="#203046" />
+    <SolidColorBrush x:Key="Canvas" Color="#0A121F" />
+    <SolidColorBrush x:Key="Surface" Color="#0E1927" />
+    <SolidColorBrush x:Key="Subtle" Color="#1B2D42" />
+    <SolidColorBrush x:Key="Line" Color="#24384E" />
+    <SolidColorBrush x:Key="Ink" Color="#ECF5FF" />
+    <SolidColorBrush x:Key="Muted" Color="#A8BCD1" />
+    <SolidColorBrush x:Key="MutedSubtle" Color="#879FB8" />
+    <SolidColorBrush x:Key="Accent" Color="#70D9FF" />
+    <SolidColorBrush x:Key="AccentHover" Color="#9AE9FF" />
+    <SolidColorBrush x:Key="Tint" Color="#14344C" />
+    <SolidColorBrush x:Key="Alert" Color="#FF898F" />
     <SolidColorBrush x:Key="AlertBg" Color="#26EF4444" />
-    <SolidColorBrush x:Key="Rail" Color="#0C0E12" />
-    <SolidColorBrush x:Key="RailInk" Color="#ECEEF2" />
-    <SolidColorBrush x:Key="RailMuted" Color="#A1A6B0" />
-    <SolidColorBrush x:Key="RailSelect" Color="#20242E" />
+    <SolidColorBrush x:Key="Rail" Color="#0D1623" />
+    <SolidColorBrush x:Key="RailInk" Color="#F1F7FE" />
+    <SolidColorBrush x:Key="RailMuted" Color="#B3C5D9" />
+    <SolidColorBrush x:Key="RailSelect" Color="#1B3046" />
 
     <!-- Semantic & Surface Extended Tokens -->
-    <Color x:Key="HudCyanColor">#5E6AD2</Color>
-    <Color x:Key="HudCyanBrightColor">#7A85E3</Color>
+    <Color x:Key="HudCyanColor">#4ACCFB</Color>
+    <Color x:Key="HudCyanBrightColor">#88E5FF</Color>
     <Color x:Key="HudOnlineColor">#22C55E</Color>
     <Color x:Key="HudWarningColor">#F59E0B</Color>
     <Color x:Key="HudDangerColor">#EF4444</Color>
 
-    <SolidColorBrush x:Key="HudVoid" Color="#0F1012" />
-    <SolidColorBrush x:Key="HudGlass" Color="#F516181D" />
-    <SolidColorBrush x:Key="HudElevated" Color="#171A21" />
-    <SolidColorBrush x:Key="HudElevatedHover" Color="#20242E" />
-    <SolidColorBrush x:Key="HudBorderSubtle" Color="#282B33" />
-    <SolidColorBrush x:Key="HudBorderGlow" Color="#282B33" />
-    <SolidColorBrush x:Key="HudCyanBright" Color="#7A85E3" />
-    <SolidColorBrush x:Key="HudCyanDim" Color="#4E5ACB" />
-    <SolidColorBrush x:Key="HudCyanWash" Color="#1E5E6AD2" />
-    <SolidColorBrush x:Key="HudOnline" Color="#22C55E" />
-    <SolidColorBrush x:Key="HudOnlineBg" Color="#1F22C55E" />
-    <SolidColorBrush x:Key="HudWarning" Color="#F59E0B" />
+    <SolidColorBrush x:Key="HudVoid" Color="#080F19" />
+    <SolidColorBrush x:Key="HudGlass" Color="#F5101B2C" />
+    <SolidColorBrush x:Key="HudElevated" Color="#122033" />
+    <SolidColorBrush x:Key="HudElevatedHover" Color="#1C334E" />
+    <SolidColorBrush x:Key="HudBorderSubtle" Color="#243449" />
+    <SolidColorBrush x:Key="HudBorderGlow" Color="#426986" />
+    <SolidColorBrush x:Key="HudCyanBright" Color="#7DE2FF" />
+    <SolidColorBrush x:Key="HudCyanDim" Color="#428BB3" />
+    <SolidColorBrush x:Key="HudCyanWash" Color="#185ED2FE" />
+    <SolidColorBrush x:Key="HudOnline" Color="#58DFB7" />
+    <SolidColorBrush x:Key="HudOnlineBg" Color="#1F39DEB4" />
+    <SolidColorBrush x:Key="HudWarning" Color="#FFD180" />
     <SolidColorBrush x:Key="HudWarningBg" Color="#1FF59E0B" />
-    <SolidColorBrush x:Key="HudDanger" Color="#EF4444" />
+    <SolidColorBrush x:Key="HudDanger" Color="#FF8B95" />
     <SolidColorBrush x:Key="HudDangerBg" Color="#24EF4444" />
-    <SolidColorBrush x:Key="HudPurple" Color="#818CF8" />
+    <SolidColorBrush x:Key="HudPurple" Color="#B2A5FF" />
     <SolidColorBrush x:Key="HudPurpleBg" Color="#1E818CF8" />
-    <SolidColorBrush x:Key="HudProgressTrack" Color="#1F232B" />
-    <SolidColorBrush x:Key="HudInputBg" Color="#171A21" />
-    <SolidColorBrush x:Key="HudHeaderBg" Color="#0F1012" />
-    <SolidColorBrush x:Key="HudTerminalBg" Color="#17191E" />
-    <SolidColorBrush x:Key="HudUserBubbleBg" Color="#1B1D22" />
-    <SolidColorBrush x:Key="HudUserBubbleBorder" Color="#282B33" />
-    <SolidColorBrush x:Key="HudModelBubbleBg" Color="#0F1012" />
-    <SolidColorBrush x:Key="HudExecBubbleBg" Color="#141518" />
-    <SolidColorBrush x:Key="HudExecBubbleBorder" Color="#282B33" />
-    <SolidColorBrush x:Key="HudChipInactiveBg" Color="#1B1D22" />
+    <SolidColorBrush x:Key="HudProgressTrack" Color="#24364C" />
+    <SolidColorBrush x:Key="HudInputBg" Color="#101E30" />
+    <SolidColorBrush x:Key="HudHeaderBg" Color="#0E1927" />
+    <SolidColorBrush x:Key="HudTerminalBg" Color="#080F19" />
+    <SolidColorBrush x:Key="HudUserBubbleBg" Color="#152D45" />
+    <SolidColorBrush x:Key="HudUserBubbleBorder" Color="#26465F" />
+    <SolidColorBrush x:Key="HudModelBubbleBg" Color="#0C1522" />
+    <SolidColorBrush x:Key="HudExecBubbleBg" Color="#0D1929" />
+    <SolidColorBrush x:Key="HudExecBubbleBorder" Color="#263E55" />
+    <SolidColorBrush x:Key="HudChipInactiveBg" Color="#112136" />
 
     <LinearGradientBrush x:Key="HudAccentGradient" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="#6366F1" Offset="0" />
-        <GradientStop Color="#4E5ACB" Offset="1" />
+        <GradientStop Color="#78ECFF" Offset="0" />
+        <GradientStop Color="#48B5F8" Offset="1" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="HudGlassGradient" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#F7171A20" Offset="0" />
-        <GradientStop Color="#F713161B" Offset="1" />
+        <GradientStop Color="#FB182A3F" Offset="0" />
+        <GradientStop Color="#F8111D30" Offset="1" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="HudRailGradient" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#141518" Offset="0" />
-        <GradientStop Color="#141518" Offset="1" />
+        <GradientStop Color="#0D1825" Offset="0" />
+        <GradientStop Color="#0D1825" Offset="1" />
+    </LinearGradientBrush>
+
+    <RadialGradientBrush x:Key="DeckGlow" Center=".48,.27" GradientOrigin=".48,.27" RadiusX=".63" RadiusY=".71">
+        <GradientStop Color="#69214D72" Offset="0" />
+        <GradientStop Color="#32132849" Offset="0.5" />
+        <GradientStop Color="#00122040" Offset="1" />
+    </RadialGradientBrush>
+    <LinearGradientBrush x:Key="ComposerStroke" StartPoint="0,0" EndPoint="1,.35">
+        <GradientStop Color="#4B88AC" Offset="0" />
+        <GradientStop Color="#376884" Offset="0.28" />
+        <GradientStop Color="#374D70" Offset="0.74" />
+        <GradientStop Color="#454D78" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="NewTaskFill" StartPoint="0,0" EndPoint="1,.7">
+        <GradientStop Color="#183D55" Offset="0" />
+        <GradientStop Color="#172A43" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="WelcomeInk" StartPoint="0,.5" EndPoint="1,.6">
+        <GradientStop Color="#F7FCFF" Offset="0" />
+        <GradientStop Color="#E5F7FF" Offset="0.5" />
+        <GradientStop Color="#97DBFF" Offset="1" />
     </LinearGradientBrush>
 </ResourceDictionary>

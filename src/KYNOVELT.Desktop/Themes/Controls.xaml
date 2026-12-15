@@ -2,18 +2,28 @@
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Widgets.xaml" />
     </ResourceDictionary.MergedDictionaries>
-    <!-- Minimalist KYNOVELT Geometric Emblem (Indigo on Matte Obsidian) -->
+    <!-- The cut through the K follows the orbit, so the mark reads even at 20 DIP. -->
     <DrawingImage x:Key="BrandMark">
         <DrawingImage.Drawing>
             <DrawingGroup>
-                <GeometryDrawing Brush="#171A20" Geometry="M 14,0 H 50 Q 64,0 64,14 V 50 Q 64,64 50,64 H 14 Q 0,64 0,50 V 14 Q 0,0 14,0 Z">
+                <GeometryDrawing Geometry="M32,2 A30,30 0 1 0 32,62 A30,30 0 1 0 32,2">
+                    <GeometryDrawing.Brush>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#1E4966" Offset="0" />
+                            <GradientStop Color="#0E223C" Offset="1" />
+                        </RadialGradientBrush>
+                    </GeometryDrawing.Brush>
                     <GeometryDrawing.Pen>
-                        <Pen Brush="#262A33" Thickness="1.5" />
+                        <Pen Brush="#477EA4" Thickness="2" />
                     </GeometryDrawing.Pen>
                 </GeometryDrawing>
-                <GeometryDrawing Brush="#5E6AD2" Geometry="M 15,15 L 24,12 V 49 L 15,49 Z" />
-                <GeometryDrawing Brush="#F3F4F6" Geometry="M 19,37 L 39,14 H 50 L 26,42 Z" />
-                <GeometryDrawing Brush="#818CF8" Geometry="M 32,30 L 50,49 H 38 L 25,36 Z" />
+                <GeometryDrawing Geometry="M7,35 A25,25 0 0 1 42,9 M58,30 A26,26 0 0 1 28,58">
+                    <GeometryDrawing.Pen><Pen Brush="#80E2FF" Thickness="2.4" /></GeometryDrawing.Pen>
+                </GeometryDrawing>
+                <GeometryDrawing Brush="#85EEFF" Geometry="M20,17 H26 V30 L39,17 H47 L20,45 Z" />
+                <GeometryDrawing Brush="#F2FAFF" Geometry="M26,43 L35,33 L48,48 H39 L34,42 L28,48 H21 Z" />
+                <GeometryDrawing Brush="#6DDDFE" Geometry="M50,6 A5,5 0 1 0 50,16 A5,5 0 1 0 50,6" />
+                <GeometryDrawing Brush="#8CA6FF" Geometry="M10,45 A4,4 0 1 0 10,53 A4,4 0 1 0 10,45" />
             </DrawingGroup>
         </DrawingImage.Drawing>
     </DrawingImage>

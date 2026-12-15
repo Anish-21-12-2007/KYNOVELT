@@ -24,7 +24,7 @@ internal sealed record SystemMetricsSnapshot(
     int CpuPercent,
     int RamPercent,
     string RamUsedText,
-    int GpuPercent,
+    int? GpuPercent,
     string GpuName,
     int DiskPercent,
     string DiskText,

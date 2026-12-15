@@ -1,17 +1,25 @@
 <UserControl x:Class="KYNOVELT.Desktop.VoiceModePanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls">
+             xmlns:controls="clr-namespace:KYNOVELT.Desktop.Controls"
+             Foreground="#EBF5FF">
     <UserControl.Resources>
+        <LinearGradientBrush x:Key="GlassEdge" StartPoint="0,0" EndPoint="1,.6">
+            <GradientStop Offset="0" Color="#5489AF"/>
+            <GradientStop Offset=".31" Color="#375465"/>
+            <GradientStop Offset=".72" Color="#283E5C"/>
+            <GradientStop Offset="1" Color="#524E88"/>
+        </LinearGradientBrush>
         <Style x:Key="Spectrum" TargetType="ItemsControl">
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="LayoutTransform"><Setter.Value><ScaleTransform ScaleX=".75" ScaleY=".7"/></Setter.Value></Setter>
             <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate>
                 <StackPanel Orientation="Horizontal"/>
             </ItemsPanelTemplate></Setter.Value></Setter>
             <Setter Property="ItemTemplate"><Setter.Value><DataTemplate>
-                <Border Width="2.5" Margin=".75,0" Height="{Binding Height}" Opacity="{Binding Opacity}"
-                        CornerRadius="1.25" VerticalAlignment="Center">
+                <Border Width="2" Margin="1,0" Height="{Binding Height}" Opacity="{Binding Opacity}"
+                        CornerRadius="1" VerticalAlignment="Center">
                     <Border.Style><Style TargetType="Border">
                         <Setter Property="Background" Value="#54E2FF"/>
                         <Style.Triggers>
@@ -23,100 +31,230 @@
                 </Border>
             </DataTemplate></Setter.Value></Setter>
         </Style>
-        <Style x:Key="VoiceEdgeButton" TargetType="Button" BasedOn="{StaticResource CircleButton}">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Background" Value="#E61C1D23" />
-            <Setter Property="BorderBrush" Value="#43718B" />
-            <Setter Property="Foreground" Value="#DBF3FF" />
+        <Style x:Key="VoiceButton" TargetType="Button" BasedOn="{StaticResource CircleButton}">
+            <Setter Property="Width" Value="Auto" />
+            <Setter Property="Height" Value="Auto" />
+            <Setter Property="Background" Value="#192B40" />
+            <Setter Property="BorderBrush" Value="#36526C" />
+            <Setter Property="Foreground" Value="#D7ECFE" />
+        </Style>
+        <Style x:Key="VoiceIcon" TargetType="Button" BasedOn="{StaticResource VoiceButton}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#345876"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderThickness" Value="1" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="VoiceEdgeButton" TargetType="Button" BasedOn="{StaticResource VoiceIcon}">
             <Setter Property="Opacity" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsMouseOver,ElementName=CoreSurface}" Value="True">
-                    <Setter Property="IsHitTestVisible" Value="True" />
-                    <DataTrigger.EnterActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15" /></Storyboard></BeginStoryboard>
-                    </DataTrigger.EnterActions>
-                    <DataTrigger.ExitActions>
-                        <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" /></Storyboard></BeginStoryboard>
-                    </DataTrigger.ExitActions>
+                    <Setter Property="Opacity" Value="1" />
                 </DataTrigger>
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1" /></Trigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="MicIcon" TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+            <Setter Property="Text" Value="&#xE720;" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding MicMuted}" Value="True">
+                    <Setter Property="Text" Value="&#xEC54;" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
-    <StackPanel HorizontalAlignment="Center">
-        <Grid x:Name="CoreSurface" Width="264" Height="100" HorizontalAlignment="Center" Background="Transparent"
-              PreviewMouseLeftButtonDown="StartDrag" PreviewMouseMove="TrackDrag">
-            <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformLeft}" HorizontalAlignment="Left" Margin="17,0,0,0"/>
-            <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformRight}" HorizontalAlignment="Right" Margin="0,0,17,0"/>
-            <controls:AiCoreOrbControl x:Name="VoiceOrb" Width="96" Height="96" OrbState="{Binding FloatingVoiceState}"
-                                      AudioLevel="{Binding AudioLevel}" Quality="{Binding PerformanceQualityKey}"
-                                      AutomationProperties.Name="KYNOVELT voice core" />
-            <Button x:Name="MicButton" Click="ToggleMicrophone" Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Style="{StaticResource CircleButton}" BorderBrush="#77BEE2" Background="#E4102133"
-                    ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="{Binding MicButtonLabel}"
-                    AutomationProperties.HelpText="{Binding VoiceConversationDestination}">
-                <TextBlock Foreground="#DBF3FF">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
-                            <Setter Property="Text" Value="&#xE720;" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding MicMuted}" Value="True">
-                                    <Setter Property="Text" Value="&#xEC54;" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </Button>
-            <Button x:Name="TypingButton" Style="{StaticResource VoiceEdgeButton}" Click="SwitchToText" HorizontalAlignment="Left" VerticalAlignment="Center"
-                    ToolTip="Switch to typing capsule" AutomationProperties.Name="Switch to typing capsule">
-                <TextBlock Style="{StaticResource Glyph}" Text="&#xE765;" FontSize="11" />
-            </Button>
-            <Button x:Name="CloseVoiceButton" Style="{StaticResource VoiceEdgeButton}" Click="CloseVoiceMode" HorizontalAlignment="Right" VerticalAlignment="Center"
-                    ToolTip="Exit Voice Mode" AutomationProperties.Name="Exit Voice Mode">
-                <TextBlock Style="{StaticResource Glyph}" Text="&#xE8BB;" FontSize="10" />
-            </Button>
-        </Grid>
 
-        <Border Background="#ED15171C" BorderBrush="#526B82" BorderThickness="1" CornerRadius="11"
-                Margin="4,0,4,2" Padding="9,3" MaxWidth="264">
-            <Border.Style>
-                <Style TargetType="Border">
+    <Grid>
+        <StackPanel x:Name="Compact" HorizontalAlignment="Center">
+            <Grid x:Name="CoreSurface" Width="264" Height="100" Background="Transparent"
+                  PreviewMouseLeftButtonDown="StartDrag" PreviewMouseMove="TrackDrag">
+                <Border CornerRadius="42" BorderThickness="1" BorderBrush="{StaticResource GlassEdge}" Margin="0,8">
+                    <Border.Background>
+                        <RadialGradientBrush RadiusX=".65" RadiusY=".83">
+                            <GradientStop Offset="0" Color="#FB1E4866"/>
+                            <GradientStop Offset="1" Color="#F4091523"/>
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+                <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformLeft}" HorizontalAlignment="Left" Margin="37,0,0,0"/>
+                <ItemsControl Style="{StaticResource Spectrum}" ItemsSource="{Binding VoiceWaveformRight}" HorizontalAlignment="Right" Margin="0,0,37,0"/>
+                <controls:AiCoreOrbControl x:Name="VoiceOrb" Width="96" Height="96" OrbState="{Binding FloatingVoiceState}"
+                                          AudioLevel="{Binding AudioLevel}" Quality="{Binding PerformanceQualityKey}"
+                                          AutomationProperties.Name="KYNOVELT voice core" />
+                <Button Click="ToggleMicrophone" Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Style="{StaticResource VoiceButton}" BorderBrush="#77BEE2" Background="#F1102133"
+                        ToolTip="{Binding MicButtonLabel}" AutomationProperties.Name="{Binding MicButtonLabel}"
+                        AutomationProperties.HelpText="{Binding VoiceConversationDestination}">
+                    <TextBlock Style="{StaticResource MicIcon}" Foreground="#DDF9FF"/>
+                </Button>
+                <StackPanel HorizontalAlignment="Left" Margin="11,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="CloseVoiceButton" Style="{StaticResource VoiceEdgeButton}" Click="CloseVoiceMode"
+                            ToolTip="Exit Voice Mode" AutomationProperties.Name="Exit Voice Mode">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE8BB;" FontSize="11" />
+                    </Button>
+                    <Button x:Name="TypingButton" Style="{StaticResource VoiceEdgeButton}" Click="SwitchToText"
+                            ToolTip="Switch to typing capsule" AutomationProperties.Name="Switch to typing capsule">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE765;" FontSize="13" />
+                    </Button>
+                </StackPanel>
+                <Button x:Name="ExpandButton" Style="{StaticResource VoiceIcon}" Click="Expand" HorizontalAlignment="Right"
+                        VerticalAlignment="Center" Margin="0,0,10,0"
+                        ToolTip="Expand voice core" AutomationProperties.Name="Expand voice core">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE740;" FontSize="13" Foreground="#8DDCFF" />
+                </Button>
+            </Grid>
+
+            <Border Background="#F40A1523" BorderBrush="#36526C" BorderThickness="1" CornerRadius="12"
+                    Margin="4,0,4,2" Padding="10,3" MaxWidth="264">
+                <Border.Style><Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed" />
-                    <Setter Property="Opacity" Value="0" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding ShowFloatingVoiceCaption}" Value="True">
                             <Setter Property="Visibility" Value="Visible" />
-                            <DataTrigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
-                                            <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </DataTrigger.EnterActions>
-                            <DataTrigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
-                                            <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
-                                            <DiscreteObjectKeyFrame KeyTime="0:0:0.15" Value="{x:Static Visibility.Collapsed}" />
-                                        </ObjectAnimationUsingKeyFrames>
-                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </DataTrigger.ExitActions>
                         </DataTrigger>
                     </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <TextBlock Text="{Binding FloatingVoiceCaption}" FontSize="11.5" Foreground="#DBF3FF" TextTrimming="CharacterEllipsis"
-                       ToolTip="{Binding FloatingVoiceCaption}" AutomationProperties.LiveSetting="Polite"
-                       AutomationProperties.Name="Live voice caption" />
-        </Border>
-    </StackPanel>
+                </Style></Border.Style>
+                <TextBlock Text="{Binding FloatingVoiceCaption}" FontSize="11.5" Foreground="#DBF3FF" TextAlignment="Center" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding FloatingVoiceCaption}" AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.Name="Live voice caption" />
+            </Border>
+        </StackPanel>
+
+        <Viewbox x:Name="Expanded" Visibility="Collapsed" StretchDirection="DownOnly">
+            <Border Width="580" Height="510" CornerRadius="24" BorderThickness="1" BorderBrush="{StaticResource GlassEdge}">
+                <Border.Background>
+                    <RadialGradientBrush Center=".5,.37" GradientOrigin=".5,.37" RadiusX=".66" RadiusY=".73">
+                        <GradientStop Color="#FF123152" Offset="0"/>
+                        <GradientStop Color="#FB0C1A2C" Offset=".57"/>
+                        <GradientStop Color="#FC090F1D" Offset="1"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="52"/>
+                        <RowDefinition Height="292"/>
+                        <RowDefinition Height="34"/>
+                        <RowDefinition Height="54"/>
+                        <RowDefinition/>
+                    </Grid.RowDefinitions>
+                    <Border Background="#A716273B" CornerRadius="23,23,0,0" BorderThickness="0,0,0,1" BorderBrush="#2B4057">
+                        <Grid Margin="21,0,13,0" Background="Transparent" MouseLeftButtonDown="DragHeader">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M1,10 V14 M5,6 V18 M9,1 V23 M13,5 V19 M17,8 V16 M21,10 V14"
+                                      Stroke="#76DFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <TextBlock Text="Voice Core" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xEA18;" Foreground="#94B5D2" FontSize="12"/>
+                                <TextBlock Text="{Binding ModeLabel}" Foreground="#B6CEE3" FontSize="12" VerticalAlignment="Center" Margin="6,0,15,0"/>
+                                <Border Width="1" Height="15" Background="#415670" Margin="0,0,10,0"/>
+                                <Button Style="{StaticResource VoiceIcon}" Click="Collapse" ToolTip="Compact voice core" AutomationProperties.Name="Compact voice core">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE73F;" FontSize="12" />
+                                </Button>
+                                <Button Style="{StaticResource VoiceIcon}" Margin="6,0,0,0" Click="CloseVoiceMode" ToolTip="Exit Voice Mode" AutomationProperties.Name="Close expanded voice core">
+                                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE8BB;" FontSize="13" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <controls:AiCoreOrbControl x:Name="ExpandedOrb" Grid.Row="1" Margin="18,6,18,0" OrbState="{Binding FloatingVoiceState}"
+                                              AudioLevel="{Binding AudioLevel}" Quality="{Binding PerformanceQualityKey}"
+                                              AutomationProperties.Name="Expanded voice core" />
+                    <Border Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Background="#8D16354E"
+                            CornerRadius="15" Padding="13,4" BorderThickness="1" BorderBrush="#415E79">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6" Height="6" Fill="{Binding Foreground,ElementName=VoiceStatus}" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="VoiceStatus" FontWeight="SemiBold" FontSize="13" AutomationProperties.LiveSetting="Polite">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding VoiceStateLabel}"/>
+                                        <Setter Property="Foreground" Value="#87E9FF"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="listening">
+                                                <Setter Property="Text" Value="Listening"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="speaking">
+                                                <Setter Property="Text" Value="Speaking"/>
+                                                <Setter Property="Foreground" Value="#6BF6D7"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="approval">
+                                                <Setter Property="Text" Value="Awaiting approval"/>
+                                                <Setter Property="Foreground" Value="#FFCB70"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="alert">
+                                                <Setter Property="Text" Value="Stopped"/>
+                                                <Setter Property="Foreground" Value="#FF919C"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="recording">
+                                                <Setter Property="Text" Value="Recording"/>
+                                                <Setter Property="Foreground" Value="#FF919C"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="thinking">
+                                                <Setter Property="Text" Value="Thinking"/>
+                                                <Setter Property="Foreground" Value="#CCB5FF"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="executing">
+                                                <Setter Property="Text" Value="Working"/>
+                                                <Setter Property="Foreground" Value="#CCB5FF"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding FloatingVoiceState}" Value="muted">
+                                                <Setter Property="Text" Value="Microphone muted"/>
+                                                <Setter Property="Foreground" Value="#B5CADF"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Grid.Row="3" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="42" Margin="36,0"
+                               TextTrimming="CharacterEllipsis" FontSize="14" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.Name="Expanded voice caption" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}">
+                        <TextBlock.Style><Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{Binding VoiceRecognitionEngine}"/>
+                            <Setter Property="Foreground" Value="#9FB8CD"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ShowFloatingVoiceCaption}" Value="True">
+                                    <Setter Property="Text" Value="{Binding FloatingVoiceCaption}"/>
+                                    <Setter Property="Foreground" Value="#ECF7FF"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style></TextBlock.Style>
+                    </TextBlock>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Height="40" Margin="0,0,0,13">
+                        <Button Click="ToggleMicrophone" Style="{StaticResource VoiceButton}" Background="#77DEFC" Foreground="#092236" BorderBrush="#96EAFF"
+                                Width="136" ToolTip="{Binding VoiceConversationDestination}" AutomationProperties.Name="Toggle microphone">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource MicIcon}" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding MicButtonLabel}" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding InterruptVoiceCommand}" Style="{StaticResource VoiceButton}"
+                                Width="121" Margin="10,0" AutomationProperties.Name="Interrupt voice" ToolTip="Interrupt voice (Esc)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE769;" Margin="0,0,8,0"/>
+                                <TextBlock Text="Interrupt"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Click="SwitchToText" Style="{StaticResource VoiceButton}" Width="148" AutomationProperties.Name="Switch to typing">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE765;" Margin="0,0,8,0"/>
+                                <TextBlock Text="Switch to typing"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Viewbox>
+    </Grid>
 </UserControl>

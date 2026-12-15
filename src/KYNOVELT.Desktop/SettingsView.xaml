@@ -15,81 +15,96 @@
         <!-- Left Settings Navigation -->
         <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,18">
             <StackPanel>
-                <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,14" />
+                <TextBlock Text="PREFERENCES" Foreground="{DynamicResource Muted}" FontSize="11" FontWeight="SemiBold" Margin="8,0,0,14" />
 
-                <Button Click="SelectSettingsTab" Tag="0" AutomationProperties.Name="Providers and Auth tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                <Button Click="SelectSettingsTab" Tag="0" AutomationProperties.Name="Providers and Auth tab" HorizontalContentAlignment="Left" Padding="8,10" Margin="0,0,0,3">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SettingsTabIndex}" Value="0">
-                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="Providers" FontSize="12.5" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE968;" Width="24" />
+                        <TextBlock Text="Providers" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
 
-                <Button Click="SelectSettingsTab" Tag="1" AutomationProperties.Name="Permissions and Apps tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                <Button Click="SelectSettingsTab" Tag="1" AutomationProperties.Name="Permissions and Apps tab" HorizontalContentAlignment="Left" Padding="8,10" Margin="0,0,0,3">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SettingsTabIndex}" Value="1">
-                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="Permissions &amp; Apps" FontSize="12.5" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE72E;" Width="24" />
+                        <TextBlock Text="Permissions &amp; Apps" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
 
-                <Button Click="SelectSettingsTab" Tag="2" AutomationProperties.Name="Voice and Audio tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                <Button Click="SelectSettingsTab" Tag="2" AutomationProperties.Name="Voice and Audio tab" HorizontalContentAlignment="Left" Padding="8,10" Margin="0,0,0,3">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SettingsTabIndex}" Value="2">
-                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="Voice &amp; Audio" FontSize="12.5" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE720;" Width="24" />
+                        <TextBlock Text="Voice &amp; Audio" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
 
-                <Button Click="SelectSettingsTab" Tag="3" AutomationProperties.Name="Memory and Skills tab" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,0,0,3">
+                <Button Click="SelectSettingsTab" Tag="3" AutomationProperties.Name="Memory and Skills tab" HorizontalContentAlignment="Left" Padding="8,10" Margin="0,0,0,3">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SettingsTabIndex}" Value="3">
-                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="Memory &amp; Skills" FontSize="12.5" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE8B5;" Width="24" />
+                        <TextBlock Text="Memory &amp; Skills" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
 
-                <Button Click="SelectSettingsTab" Tag="4" AutomationProperties.Name="System and Shortcuts tab" HorizontalContentAlignment="Left" Padding="10,8">
+                <Button Click="SelectSettingsTab" Tag="4" AutomationProperties.Name="System and Shortcuts tab" HorizontalContentAlignment="Left" Padding="8,10">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding SettingsTabIndex}" Value="4">
-                                    <Setter Property="Background" Value="{DynamicResource Subtle}" />
-                                    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+                                    <Setter Property="Background" Value="{DynamicResource Tint}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent}" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Button.Style>
-                    <TextBlock Text="General" FontSize="12.5" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE713;" Width="24" />
+                        <TextBlock Text="General" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Button>
             </StackPanel>
         </Border>
@@ -378,7 +393,7 @@
                     <StackPanel controls:Motion.Enter="Page" Visibility="{Binding SettingsTabIndex, Converter={StaticResource TabMatch}, ConverterParameter=2}">
                         <DockPanel Margin="0,0,0,14">
                             <Button DockPanel.Dock="Right" Content="Open Voice Mode" Command="{Binding ToggleVoiceModeCommand}"
-                                    Style="{StaticResource Action}" Background="{DynamicResource Tint}" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                    Style="{StaticResource Primary}" VerticalAlignment="Center" Margin="12,0,0,0" />
                             <StackPanel>
                                 <TextBlock Text="Voice &amp; Audio" Style="{StaticResource Heading}" />
                                 <TextBlock Text="{Binding VoiceModelStatus}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0" />
@@ -403,21 +418,26 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Voice synthesis engine" Style="{StaticResource Label}" Margin="0,0,0,5" />
-                                        <TextBlock Text="{Binding SelectedVoiceEngine}" TextWrapping="Wrap"
-                                                   AutomationProperties.Name="Active synthesis engine" />
-                                        <TextBlock Text="{Binding VoiceRecognitionEngine,StringFormat='Active STT: {0}'}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                                   AutomationProperties.Name="Active speech recognition engine" />
-                                        <TextBlock Text="Using basic Windows SAPI for speech recognition" FontSize="11.5"
-                                                   Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
-                                                   Visibility="{Binding UsesWindowsVoiceRecognition,Converter={StaticResource Visible}}" />
+                                        <TextBlock Text="Speech recognition" Style="{StaticResource Label}" Margin="0,0,0,6" />
+                                        <Border CornerRadius="8" Background="{DynamicResource HudCyanWash}" Padding="9,6" MinHeight="32" VerticalAlignment="Center">
+                                            <DockPanel>
+                                                <TextBlock Style="{StaticResource Glyph}" Text="&#xE720;" Foreground="{DynamicResource Accent}" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding VoiceRecognitionEngine}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                           FontWeight="SemiBold" Foreground="{DynamicResource Accent}"
+                                                           AutomationProperties.Name="Active speech recognition engine" />
+                                            </DockPanel>
+                                        </Border>
                                         <TextBlock Text="Speech recognition language" Style="{StaticResource Label}" Margin="0,8,0,5" />
                                         <ComboBox ItemsSource="{Binding VoiceRecognitionLanguages}" SelectedIndex="{Binding VoiceRecognitionLanguageIndex}"
                                                   IsEnabled="{Binding CanChangeVoiceModel}" AutomationProperties.Name="Speech recognition language"
                                                   ToolTip="Choose English to use Whisper Small EN or Parakeet TDT. Auto and other languages use SenseVoice when installed." />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Speaker / Voice" Style="{StaticResource Label}" Margin="0,0,0,5" />
+                                        <DockPanel Margin="0,0,0,6">
+                                            <TextBlock Text="Speaker" Style="{StaticResource Label}" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding SelectedVoiceEngine}" Style="{StaticResource Label}"
+                                                       HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" AutomationProperties.Name="Active synthesis engine" />
+                                        </DockPanel>
                                         <ComboBox ItemsSource="{Binding VoiceSpeakerChoices}" SelectedItem="{Binding SelectedVoiceSpeaker}"
                                                   AutomationProperties.Name="Voice speaker selector" />
                                         <TextBlock Text="English recognition model" Style="{StaticResource Label}" Margin="0,8,0,5" />
@@ -473,13 +493,21 @@
                                             Style="{StaticResource Action}" Margin="0,0,0,4" />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding MicrophoneDiagnosticText}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                           AutomationProperties.LiveSetting="Polite" />
+                                           AutomationProperties.LiveSetting="Polite">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding MicrophoneDiagnosticText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </StackPanel>
                         </Border>
 
                         <Border Style="{StaticResource HudCard}" Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="Custom Vocabulary &amp; Names" FontWeight="SemiBold" />
+                                <TextBlock Text="Custom Vocabulary &amp; Names" FontSize="15" FontWeight="SemiBold" />
                                 <TextBlock Text="Enter one name per line or a correction such as git hub -&gt; GitHub." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,5,0,8" />
                                 <TextBox AutomationProperties.Name="Voice vocabulary" Text="{Binding VoiceVocabulary,UpdateSourceTrigger=LostFocus}" AcceptsReturn="True" MaxLength="4096" Height="98" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12" />
                                 <CheckBox Content="Use cloud transcription when available" IsChecked="{Binding UseCloudTranscription}"

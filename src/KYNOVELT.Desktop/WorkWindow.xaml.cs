@@ -10,6 +10,7 @@ namespace KYNOVELT.Desktop;
 
 public partial class WorkWindow : Window
 {
+    internal const double PreferredWidth = 640;
     private const uint MonitorDefaultToNearest = 2;
 
     public WorkWindow()
@@ -22,7 +23,7 @@ public partial class WorkWindow : Window
             args.Handled = true;
         };
         var area = SystemParameters.WorkArea;
-        Width = Math.Min(Width, area.Width);
+        Width = Math.Min(PreferredWidth, area.Width);
         Left = area.Left + (area.Width - Width) / 2;
         Top = area.Top + 14;
         SourceInitialized += (_, _) =>
@@ -41,7 +42,7 @@ public partial class WorkWindow : Window
 
     internal void ClampToActiveMonitor()
     {
-        var area = GetActiveMonitorWorkArea();
+        var area = GetActiveMonitorWorkArea(this);
         if (area.Width <= 0 || area.Height <= 0) return;
 
         double currentWidth = ActualWidth > 0 ? ActualWidth : Width;
@@ -77,9 +78,9 @@ public partial class WorkWindow : Window
         return (clampedLeft, clampedTop, clampedWidth, clampedHeight);
     }
 
-    private Rect GetActiveMonitorWorkArea()
+    internal static Rect GetActiveMonitorWorkArea(Window window)
     {
-        nint hwnd = new WindowInteropHelper(this).Handle;
+        nint hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd != 0)
         {
             nint monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);

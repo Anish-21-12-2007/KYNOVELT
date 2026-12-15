@@ -8,7 +8,8 @@ namespace KYNOVELT.Desktop;
 
 public sealed class InverseBool : IValueConverter
 {
-    public object Convert(object value, Type type, object parameter, CultureInfo culture) => value is false;
+    public object Convert(object value, Type type, object parameter, CultureInfo culture) =>
+        type == typeof(Visibility) ? (value is false ? Visibility.Visible : Visibility.Collapsed) : value is false;
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 

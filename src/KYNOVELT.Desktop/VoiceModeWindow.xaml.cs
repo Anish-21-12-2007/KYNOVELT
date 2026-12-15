@@ -26,6 +26,23 @@ public partial class VoiceModeWindow : Window
         };
     }
 
+    internal void SetExpanded(bool expanded)
+    {
+        var area = WorkWindow.GetActiveMonitorWorkArea(this);
+        var center = new Point(Left + ActualWidth / 2, Top + ActualHeight / 2);
+        double scale = Math.Min(1, Math.Min(area.Width / 580, area.Height / 510));
+        Width = expanded ? 580 * scale : 280;
+        VoicePanel.SetExpanded(expanded);
+        // The compact panel gains a row while speech is active. Measure the new mode
+        // so switching back and forth without a caption won't walk up the screen.
+        VoicePanel.Measure(new Size(Width, double.PositiveInfinity));
+        double height = VoicePanel.DesiredSize.Height;
+        var bounds = WorkWindow.ClampBounds(center.X - Width / 2, center.Y - height / 2, Width, height,
+            area.Left, area.Top, area.Right, area.Bottom);
+        Left = bounds.Left;
+        Top = bounds.Top;
+    }
+
     internal void SwitchToTyping()
     {
         if (DataContext is WorkspaceViewModel vm) vm.TransferCompanionVoiceDraft();

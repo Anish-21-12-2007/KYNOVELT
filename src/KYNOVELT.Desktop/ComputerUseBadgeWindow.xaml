@@ -3,70 +3,100 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="KYNOVELT Computer Use" Width="42" Height="42" WindowStyle="None"
         AllowsTransparency="True" Background="Transparent" Topmost="True" ShowActivated="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True"
         ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="Manual">
-    <Border><Grid>
-    <Button x:Name="RecordingPill" Visibility="{Binding IsRecording, Converter={StaticResource Visible}}"
-            Command="{Binding StopRecording}" ToolTip="Stop and save recording" AutomationProperties.Name="Stop recording"
-            BorderThickness="0" Cursor="Hand">
-        <Button.Template>
-            <ControlTemplate TargetType="Button">
-                <Border CornerRadius="19" Background="#FF28151F" BorderThickness="1" BorderBrush="#B9FF536D" Margin="2">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Ellipse Fill="#FFFF405A" Width="10" Height="10" Margin="0,0,10,0">
-                            <Ellipse.Style>
-                                <Style TargetType="Ellipse">
-                                    <Style.Triggers>
-                                        <Trigger Property="IsVisible" Value="True">
-                                            <Trigger.EnterActions><BeginStoryboard x:Name="RecPulse"><Storyboard>
-                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To=".38" Duration="0:0:0.75" AutoReverse="True" RepeatBehavior="Forever"/>
-                                            </Storyboard></BeginStoryboard></Trigger.EnterActions>
-                                            <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="RecPulse"/></Trigger.ExitActions>
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Ellipse.Style>
-                        </Ellipse>
-                        <TextBlock FontFamily="Consolas" FontSize="15" Foreground="White" Text="{Binding RecordingElapsed}"/>
-                        <Rectangle Fill="#FFFF7186" Width="9" Height="9" RadiusX="2" RadiusY="2" Margin="15,0,6,0"/>
-                        <TextBlock Text="Stop" Foreground="#FFFFBDC9" FontWeight="SemiBold"/>
-                    </StackPanel>
-                </Border>
-            </ControlTemplate>
-        </Button.Template>
-    </Button>
-    <Border CornerRadius="14" Background="#E814171D" BorderBrush="{DynamicResource SpecularBorder}" BorderThickness="1" Margin="2"
-            MouseLeftButtonDown="StartDrag" MouseMove="MoveBadge" MouseLeftButtonUp="FinishClick"
-            Cursor="Hand" ToolTip="Show or restore KYNOVELT" AutomationProperties.Name="Computer Use active">
-        <Border.Style><Style TargetType="Border"><Style.Triggers>
-            <DataTrigger Binding="{Binding IsRecording}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-        </Style.Triggers></Style></Border.Style>
-        <Grid>
-            <Image Source="{StaticResource BrandMark}" Width="26" Height="26" IsHitTestVisible="False">
-                <Image.Style>
-                    <Style TargetType="Image">
+    <Border>
+        <Grid Margin="2">
+            <Button x:Name="RecordingPill" Visibility="{Binding IsRecording, Converter={StaticResource Visible}}"
+                    Command="{Binding StopRecording}" ToolTip="Stop and save recording" AutomationProperties.Name="Stop recording"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Height="38" BorderThickness="0" Cursor="Hand">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Pill" CornerRadius="19" BorderThickness="1" BorderBrush="#C6FF8095">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint=".75,1">
+                                    <GradientStop Color="#FC47202E" />
+                                    <GradientStop Color="#FC1E1825" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="12" Height="12" Margin="0,0,6,0">
+                                    <Ellipse Fill="#42FF5C78">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Style.Triggers>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding IsVisible,RelativeSource={RelativeSource Self}}" Value="True" />
+                                                            <Condition Binding="{Binding IsLiteProfile}" Value="False" />
+                                                            <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+                                                            <Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <MultiDataTrigger.EnterActions>
+                                                            <BeginStoryboard x:Name="RecPulse">
+                                                                <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From=".15" To="1" Duration="0:0:0.8" />
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </MultiDataTrigger.EnterActions>
+                                                        <MultiDataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="RecPulse" /></MultiDataTrigger.ExitActions>
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <Ellipse Fill="#FF6982" Width="6" Height="6" />
+                                </Grid>
+                                <TextBlock Text="REC" FontSize="11" FontWeight="Bold" Foreground="#FF94A8" VerticalAlignment="Center" />
+                                <TextBlock FontFamily="Cascadia Mono, Consolas" FontSize="13" Foreground="#FFF1F4" Text="{Binding RecordingElapsed}"
+                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <Border Width="1" Height="14" Margin="10,0" Background="#54FFA4AD" />
+                                <Rectangle Fill="#FF859A" Width="8" Height="8" RadiusX="2" RadiusY="2" Margin="0,0,6,0" />
+                                <TextBlock Text="Stop" FontSize="12" Foreground="#FFE0E6" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="#FFC0C9" /></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Opacity" Value=".8" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+
+            <Border CornerRadius="19" BorderThickness="1" MouseLeftButtonDown="StartDrag" MouseMove="MoveBadge"
+                    MouseLeftButtonUp="FinishClick" Cursor="Hand" ToolTip="Show or restore KYNOVELT" AutomationProperties.Name="Computer Use active">
+                <Border.Background>
+                    <RadialGradientBrush Center=".45,.18" GradientOrigin=".45,.18" RadiusX=".8" RadiusY=".85">
+                        <GradientStop Color="#F723455C" />
+                        <GradientStop Color="#F50C1724" Offset="1" />
+                    </RadialGradientBrush>
+                </Border.Background>
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="#658CA7" />
                         <Style.Triggers>
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding Busy}" Value="True" />
-                                    <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
-                                    <Condition Binding="{Binding IsVisible,RelativeSource={RelativeSource Self}}" Value="True" />
-                                </MultiDataTrigger.Conditions>
-                                <MultiDataTrigger.EnterActions>
-                                    <BeginStoryboard x:Name="EmblemPulse">
-                                        <Storyboard RepeatBehavior="Forever" AutoReverse="True">
-                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From=".66" To="1" Duration="0:0:0.8" />
-                                        </Storyboard>
-                                    </BeginStoryboard>
-                                </MultiDataTrigger.EnterActions>
-                                <MultiDataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="EmblemPulse" /></MultiDataTrigger.ExitActions>
-                            </MultiDataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="#83E9FF" /></Trigger>
+                            <DataTrigger Binding="{Binding IsRecording}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </Image.Style>
-            </Image>
-            <Ellipse Style="{StaticResource ActivityDot}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,4,4"
-                     Visibility="{Binding Busy,Converter={StaticResource Visible}}" IsHitTestVisible="False" />
+                </Border.Style>
+                <Grid IsHitTestVisible="False">
+                    <Image Source="{StaticResource BrandMark}" Width="26" Height="26" />
+                    <Ellipse Width="10" Height="10" Stroke="#102033" StrokeThickness="2"
+                             HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                             Visibility="{Binding Busy,Converter={StaticResource Visible}}">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="#73E4FF" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CanReview}" Value="True"><Setter Property="Fill" Value="#FFBA6B" /></DataTrigger>
+                                    <DataTrigger Binding="{Binding IsPaused}" Value="True"><Setter Property="Fill" Value="#FFBA6B" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                </Grid>
+            </Border>
         </Grid>
     </Border>
-    </Grid></Border>
 </Window>

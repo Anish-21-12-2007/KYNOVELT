@@ -276,12 +276,17 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
         public void Dispose() => IsCapturing = false;
     }
 
+    [Fact]
+    public Task AnimatedDeckKeepsRenderMemoryBounded() =>
+        WpfTestProcess.RunAsync(WpfScenario.IdleStartup, 60, output);
+
     internal static async Task VerifyIdleStartupAsync(App app)
     {
         using var fixture = new LocalStoreTests.Fixture();
         app.SetDark(true);
         await using var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher, store: fixture.Open());
-        var window = new MainWindow(vm) { Width = 1280, Height = 820, ShowInTaskbar = false, ShowActivated = false };
+        var window = new MainWindow(vm) { Title = "KYNOVELT — Offline render check", Width = 1280, Height = 820,
+            ShowInTaskbar = false, ShowActivated = false };
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Closed += (_, _) => closed.TrySetResult();
         window.Show();
@@ -302,6 +307,28 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 Directory.CreateDirectory(captureDir);
                 SaveWpfCapture((FrameworkElement)window.Content, captureDir, "main-empty.png");
             }
+
+            // Render only the isolated workspace, never the surrounding screen. Reuse the same
+            // surface, allow WPF to compose between frames, then compare after warming its caches.
+            var surface = new RenderTargetBitmap(1280, 820, 96, 96, PixelFormats.Pbgra32);
+            long baseline = 0;
+            for (int frame = 1; frame <= 32; frame++)
+            {
+                surface.Clear();
+                surface.Render((FrameworkElement)window.Content);
+                await Task.Delay(60);
+                if (frame == 8)
+                {
+                    process.Refresh();
+                    baseline = process.PrivateMemorySize64;
+                }
+            }
+            process.Refresh();
+            long growth = process.PrivateMemorySize64 - baseline;
+            Console.WriteLine($"After 32 WPF renders: {process.WorkingSet64 / 1048576.0:F1} MiB working set, " +
+                $"{process.PrivateMemorySize64 / 1048576.0:F1} MiB private, {growth / 1048576.0:F1} MiB private change after warmup.");
+            Assert.True(growth < 96L * 1024 * 1024, "Private memory grew by at least 96 MiB across 24 warm WPF renders.");
+            Assert.False(Directory.Exists(Path.Combine(Path.GetTempPath(), "KYNOVELT", "WebHud", Environment.ProcessId.ToString())));
         }
         finally
         {
@@ -426,7 +453,7 @@ public sealed class RealWorldDesktopAndVisualE2ETests(ITestOutputHelper output)
                 workWin.UpdateLayout();
                 await Task.Delay(100);
                 var workRoot = (FrameworkElement)workWin.Content;
-                Assert.InRange(workWin.ActualWidth, 559, 561);
+                Assert.InRange(workWin.ActualWidth, 639, 641);
                 Assert.True(workRoot.ActualHeight >= 55);
                 string workPath = SaveWpfCapture(workRoot, captureDir, "work-bar.png");
                 Console.WriteLine($"Captured WorkWindow: {workPath} ({new FileInfo(workPath).Length} bytes, {workRoot.ActualWidth}x{workRoot.ActualHeight})");

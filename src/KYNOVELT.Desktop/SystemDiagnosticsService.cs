@@ -14,23 +14,33 @@ internal sealed class SystemDiagnosticsService
 
     public SystemMetricsSnapshot Sample()
     {
-        int cpu = SampleCpuPercent();
+        int cpu = SampleCpuPercent() ?? 0;
         (int ramPct, string ramText) = SampleMemory();
         (int diskPct, string diskText) = SampleDisk();
         string netText = SampleNetwork();
         string powerText = SamplePower();
         string gpuName = GetPrimaryGpuName();
-        int gpuEst = Math.Clamp((int)Math.Round(cpu * 0.45), 2, 95);
         int load = Math.Clamp((int)Math.Round(cpu * 0.6 + ramPct * 0.4), 0, 100);
 
         return new SystemMetricsSnapshot(
-            load, cpu, ramPct, ramText, gpuEst, gpuName, diskPct, diskText, netText, powerText, DateTimeOffset.UtcNow);
+            load, cpu, ramPct, ramText, null, gpuName, diskPct, diskText, netText, powerText, DateTimeOffset.UtcNow);
     }
 
-    private int SampleCpuPercent()
+    // The visible rail needs only two native counters, never disk, GPU or network enumeration.
+    internal (int? Cpu, int? Memory) ReadLoad()
+    {
+        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        int? memory = GlobalMemoryStatusEx(ref status) && status.ullTotalPhys != 0
+            ? Math.Clamp((int)status.dwMemoryLoad, 0, 100) : null;
+        return (SampleCpuPercent(), memory);
+    }
+
+    internal void ResetBaseline() => initializedCpu = false;
+
+    private int? SampleCpuPercent()
     {
         if (!GetSystemTimes(out var idleFt, out var kernelFt, out var userFt))
-            return 0;
+            return null;
 
         ulong idle = ToUInt64(idleFt);
         ulong kernel = ToUInt64(kernelFt);
@@ -42,7 +52,7 @@ internal sealed class SystemDiagnosticsService
             prevKernel = kernel;
             prevUser = user;
             initializedCpu = true;
-            return 8;
+            return null;
         }
 
         ulong idleDelta = idle >= prevIdle ? idle - prevIdle : 0;
@@ -53,7 +63,7 @@ internal sealed class SystemDiagnosticsService
         prevUser = user;
 
         ulong total = kernelDelta + userDelta;
-        if (total == 0) return 0;
+        if (total == 0) return null;
         double busy = (double)(total - Math.Min(total, idleDelta)) / total * 100.0;
         return Math.Clamp((int)Math.Round(busy), 0, 100);
     }

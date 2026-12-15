@@ -45,7 +45,7 @@ internal sealed partial class WorkspaceViewModel
     private SavedScheduledJob[]? pendingRestoredJobs;
     private bool hudInitialized;
 
-    private SystemMetricsSnapshot metrics = new(0, 0, 0, "0 / 0 GB", 0, "Integrated Display Adapter", 0, "Disk N/A", "0.0 KB/s", "AC", DateTimeOffset.UtcNow);
+    private SystemMetricsSnapshot metrics = new(0, 0, 0, "0 / 0 GB", null, "Display adapter", 0, "Disk N/A", "0.0 KB/s", "AC", DateTimeOffset.UtcNow);
     private HudPerformanceProfile performanceProfile = HudPerformanceProfile.Balanced;
     private bool showWorkbench = false;
     private bool isSidebarOpen = true;
@@ -508,7 +508,7 @@ internal sealed partial class WorkspaceViewModel
     public int CpuPercent => metrics.CpuPercent;
     public int RamPercent => metrics.RamPercent;
     public string RamUsedText => metrics.RamUsedText;
-    public int GpuPercent => metrics.GpuPercent;
+    public int? GpuPercent => metrics.GpuPercent;
     public string GpuName => metrics.GpuName;
     public int DiskPercent => metrics.DiskPercent;
     public string DiskText => metrics.DiskText;
@@ -543,9 +543,12 @@ internal sealed partial class WorkspaceViewModel
     public bool IsLiteProfile => performanceProfile == HudPerformanceProfile.Lite;
     public bool IsBalancedProfile => performanceProfile == HudPerformanceProfile.Balanced;
     public bool IsUltraProfile => performanceProfile == HudPerformanceProfile.Ultra;
-    public string PerformanceBudgetSummary => performanceController.Budget is { } b
-        ? $"{(b.EnableWebGlOrb ? "WebGL" : "2D")} · {b.UiOrOrbFps} FPS Orb · {(int)b.MetricsPollInterval.TotalMilliseconds}ms telemetry · {b.MaxConcurrentObjectives} concurrent objective(s)"
-        : "Balanced telemetry budget";
+    public string PerformanceBudgetSummary => performanceProfile switch
+    {
+        HudPerformanceProfile.Lite => "Keeps the core and welcome screen still.",
+        HudPerformanceProfile.Ultra => "Uses smoother motion and more frequent updates.",
+        _ => "Balances animation quality and resource use."
+    };
 
     public bool ShowWorkbench
     {
@@ -1940,7 +1943,7 @@ internal sealed partial class WorkspaceViewModel
             double totalBps = real.NetworkRxBytesPerSec + real.NetworkTxBytesPerSec;
             string netText = totalBps >= 1024 * 1024 ? $"{totalBps / (1024.0 * 1024.0):F1} MB/s" : $"{totalBps / 1024.0:F1} KB/s";
             string powerText = (real.OnAcPower ? "AC" : "BAT") + (real.BatteryPercent is { } bp ? $" {bp}%" : "");
-            int gpuPct = real.GpuPercent.HasValue ? (int)Math.Round(real.GpuPercent.Value) : Math.Clamp((int)Math.Round(real.CpuPercent * 0.45), 2, 95);
+            int? gpuPct = real.GpuPercent is { } gpu ? (int)Math.Round(gpu) : null;
 
             metrics = new SystemMetricsSnapshot(
                 (int)Math.Round(real.SystemLoadPercent),

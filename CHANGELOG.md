@@ -1,5 +1,17 @@
 # Changelog
 
+## v3.0.1 — 15 December 2026
+
+- Redesigned the native WPF workspace in dark and light themes, with live CPU and memory indicators and a responsive composer.
+- Added recent action timings to the chat timeline and the floating task bar. Kept the full step list and review controls accessible.
+- Added an expanded Voice Core, reduced motion in Lite mode and improved the placement of the recording timer on narrow screens.
+
+[Release notes](docs/RELEASE_NOTES_v3.0.1.md)
+
+## v3.0.0 — 13 December 2026
+
+[Unified agent, voice and recording release](docs/RELEASE_NOTES_v3.0.0.md)
+
 ## v2.7.0
 
 - Added masked monitor vision, direct window switching, and verified graceful close for eligible desktop apps.

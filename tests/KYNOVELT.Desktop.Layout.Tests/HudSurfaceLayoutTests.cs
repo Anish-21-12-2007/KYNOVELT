@@ -17,7 +17,7 @@ using Xunit.Abstractions;
 
 namespace KYNOVELT.Desktop.Layout.Tests;
 
-public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelper output) : IClassFixture<LayoutDispatcher>
+public sealed partial class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelper output) : IClassFixture<LayoutDispatcher>
 {
     [Theory]
     [InlineData(1050, 680)]
@@ -136,9 +136,20 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CapsuleFitsPermissionInputAndApproval(bool busy) => host.Run(() =>
+    [InlineData(420, false)]
+    [InlineData(420, true)]
+    [InlineData(560, false)]
+    [InlineData(560, true)]
+    public void CapsuleFitsPermissionInputAndApproval(int width, bool busy) => host.Run(() =>
+        CheckCapsule(width, busy, review: busy));
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void DesignPreviewsCapsule(bool busy, bool review) => host.Run(() => CheckCapsule(640, busy, review));
+
+    private static void CheckCapsule(int width, bool busy, bool review)
     {
         var window = new WorkWindow();
         try
@@ -146,16 +157,25 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             var panel = Assert.IsType<Border>(window.Content);
             window.Content = null;
             panel.Resources.MergedDictionaries.Add(window.Resources);
-            panel.DataContext = new CapsuleLayoutData { Busy = busy };
-            var root = Page(panel, 560, busy ? 112 : 52, shell: false);
+            panel.DataContext = new CapsuleLayoutData { Busy = busy, CanReview = review };
+            var root = Page(panel, width, review ? 142 : busy ? 101 : 60, shell: false);
+            WaitForTransitions(root, 350);
             Fits(Named<TextBox>(root, "Work task"), root, root);
             Fits(Named<Button>(root, "Computer Use permission mode"), root, root);
             Fits(Named<Button>(root, busy ? "Stop current task" : "Run task"), root, root);
-            if (busy) Fits(Named<Button>(root, "Review pending action"), root, root);
-            Save(root, busy ? "computer-use-approval" : "computer-use-idle");
+            if (busy) Fits(Named<Button>(root, "Pause or resume work"), root, root);
+            if (busy && !review) Fits(Named<TextBlock>(root, "Elapsed step time"), root, root);
+            if (review)
+            {
+                Fits(Named<Button>(root, "Review pending action"), root, root);
+                Fits(Named<TextBlock>(root, "Pending approval summary"), root, root);
+                foreach (string caption in new[] { "Allow", "Always", "Deny" })
+                    Fits(ButtonWith(root, caption), root, root);
+            }
+            Save(root, review ? "computer-use-approval" : busy ? "computer-use-running" : "computer-use-idle");
         }
         finally { window.Close(); }
-    });
+    }
 
     [Theory]
     [InlineData(1050, 680)]
@@ -287,13 +307,29 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
     public void WorkspaceMotionFollowsPageVisibilityProfileAndWindowLifetime() => host.Run(() =>
     {
         var vm = new WorkspaceViewModel(Dispatcher.CurrentDispatcher);
-        var window = new MainWindow(vm) { Width = 1050, Height = 680, ShowActivated = false, ShowInTaskbar = false };
+        var window = new MainWindow(vm)
+        {
+            Width = 1050, Height = 680, ShowActivated = false, ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000
+        };
         WorkspaceSignal? ribbon = null;
+        SystemPulse? pulse = null;
         try
         {
             window.Show();
             var root = Assert.IsType<Grid>(window.Content);
             Settle(root);
+            pulse = Assert.Single(Descendants<SystemPulse>(root));
+            Assert.True(pulse.IsSampling);
+            vm.ToggleSidebarCommand.Execute(null);
+            WaitForTransitions(root, 350);
+            Assert.False(vm.IsSidebarOpen);
+            Assert.False(pulse.IsSampling);
+            vm.ToggleSidebarCommand.Execute(null);
+            WaitForTransitions(root, 350);
+            Assert.True(vm.IsSidebarOpen);
+            Assert.True(pulse.IsSampling);
+            Fits(pulse, root, root);
             ribbon = Descendants<WorkspaceSignal>(root).Single(s => s.Kind == SignalKind.Ribbon);
             Fits(ribbon, root, root);
             Assert.False(ribbon.IsHitTestVisible);
@@ -307,9 +343,11 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             window.WindowState = WindowState.Minimized;
             Settle(root);
             Assert.False(ribbon.IsAnimating);
+            Assert.False(pulse.IsSampling);
             window.WindowState = WindowState.Normal;
             Settle(root);
             Assert.Equal(Motion.Enabled, ribbon.IsAnimating);
+            Assert.True(pulse.IsSampling);
             vm.Settings.Execute(null);
             Settle(root);
             Assert.False(ribbon.IsAnimating);
@@ -329,6 +367,7 @@ public sealed class HudSurfaceLayoutTests(LayoutDispatcher host, ITestOutputHelp
             Settle(window);
         }
         Assert.False(ribbon.IsAnimating);
+        Assert.False(pulse.IsSampling);
     });
 
     [Fact]

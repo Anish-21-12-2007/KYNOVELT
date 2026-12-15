@@ -65,13 +65,17 @@ public partial class MainWindow : Window
 
     private void ApplyResponsiveLayout()
     {
+        FloatingBarLabel.Visibility = ActualWidth < 1020 ? Visibility.Collapsed : Visibility.Visible;
+        // Preserve the user's preference when the secondary pane leaves too little room for chat.
+        bool compactSplit = vm.IsWorkbenchOpen && ActualWidth < 1100;
+        LeftSidebar.Visibility = compactSplit ? Visibility.Collapsed : Visibility.Visible;
         double target = vm.IsSidebarOpen ? (ActualWidth < 960 ? 196 : 240) : 0;
         if (sidebarWidth != target)
         {
             double previous = LeftSidebar.ActualWidth;
             sidebarWidth = target;
             LeftSidebar.Width = target;
-            LeftSidebar.BeginAnimation(WidthProperty, IsLoaded && SystemParameters.ClientAreaAnimation
+            LeftSidebar.BeginAnimation(WidthProperty, IsLoaded && Motion.Enabled && !vm.IsLiteProfile && WindowState != WindowState.Minimized
                 ? new System.Windows.Media.Animation.DoubleAnimation(previous, target, TimeSpan.FromMilliseconds(255))
                     { EasingFunction = target > 0
                         ? new System.Windows.Media.Animation.BackEase { Amplitude = .3, EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
@@ -80,7 +84,10 @@ public partial class MainWindow : Window
                 : null);
         }
         if (vm.IsWorkbenchOpen)
+        {
+            WorkbenchDock.MaxWidth = Math.Clamp(ActualWidth - (compactSplit ? 0 : target) - 402, 320, 640);
             WorkbenchDock.Width = Math.Max(ActualWidth * 0.42, 320);
+        }
     }
 
     internal static WorkspaceViewModel OpenWorkspace(BackgroundServices? background = null)
@@ -138,7 +145,7 @@ public partial class MainWindow : Window
         {
             if (vm.IsComputerUseAuraActive)
             {
-                computerUseAura ??= new ComputerUseAuraWindow();
+                computerUseAura ??= new ComputerUseAuraWindow { DataContext = vm };
                 computerUseAura.ShowOnForegroundMonitor();
             }
             else computerUseAura?.FadeOut();

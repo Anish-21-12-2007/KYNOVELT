@@ -1,10 +1,12 @@
 # Project state
 
-The public Windows x64 distribution is the [v2.0.1 prerelease](https://github.com/Anish-21-12-2007/KYNOVELT/releases/tag/v2.0.1). See the [release notes](RELEASE_NOTES_v2.0.1.md) and the [README](../README.md) for installation, account setup and limitations. The [v2.0.0 tag, ZIP and verification record](V2_VERIFICATION.md) are unchanged.
+## WPF desktop v3.0.1 · 15 December 2026
+
+The [v3.0.1 release notes](RELEASE_NOTES_v3.0.1.md) record the desktop changes, verification results and Windows x64 ZIP digest. See the [user guide](USER_GUIDE.md) for setup and [README](../README.md) for a gallery of isolated WPF captures. The milestone reports below describe earlier builds.
 
 ## Local desktop upgrade · 13 December 2026
 
-The uncommitted desktop candidate adds local Whisper Large-v3-Turbo, spoken Ask reviews, Full Access monitor gestures and a Media Foundation screen recorder. See the [operation and verification notes](DESKTOP_UPGRADE.md) for limits, dependencies and testing. The historical milestone results below describe earlier builds.
+The [v3.0.0 desktop](RELEASE_NOTES_v3.0.0.md) added local Whisper Large-v3-Turbo, spoken Ask reviews, Full Access monitor gestures and a Media Foundation screen recorder. See the [operation and verification notes](DESKTOP_UPGRADE.md) for limits, dependencies and testing. The historical milestone results below describe earlier builds.
 
 ## Phase 1 desktop application workflow · 9 December 2026
 

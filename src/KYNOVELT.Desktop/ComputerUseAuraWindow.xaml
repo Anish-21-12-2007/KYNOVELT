@@ -5,42 +5,65 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
         AllowsTransparency="True" Topmost="True" Focusable="False" IsHitTestVisible="False"
         Opacity="0" Background="Transparent">
-    <Grid x:Name="EdgeLight">
-        <Border Height="12" VerticalAlignment="Top">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#A9ED9D46" Offset="0" />
-                    <GradientStop Color="#5CF2A44F" Offset=".25" />
-                    <GradientStop Color="#00F2A44F" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
+    <Window.Resources>
+        <LinearGradientBrush x:Key="EdgeGlow" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#A677E9FF" Offset="0" />
+            <GradientStop Color="#4350BCFF" Offset=".19" />
+            <GradientStop Color="#004980FF" Offset="1" />
+        </LinearGradientBrush>
+        <Style x:Key="CornerLight" TargetType="Path">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Data" Value="M4,34 V18 A14,14 0 0 1 18,4 H34" />
+            <Setter Property="Stroke" Value="#8DEFFF" />
+            <Setter Property="StrokeThickness" Value="2.2" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="RenderTransformOrigin" Value=".5,.5" />
+            <Style.Triggers>
+                <!-- Pulse only the four small corner marks, leaving the full monitor surface static. -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsVisible,RelativeSource={RelativeSource Self}}" Value="True" />
+                        <Condition Binding="{Binding IsLiteProfile}" Value="False" />
+                        <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="Breathe">
+                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From=".6" To="1" Duration="0:0:1.4">
+                                    <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut" /></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions><RemoveStoryboard BeginStoryboardName="Breathe" /></MultiDataTrigger.ExitActions>
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Border Height="10" VerticalAlignment="Top" Background="{StaticResource EdgeGlow}" />
+        <Border Height="10" VerticalAlignment="Bottom" Background="{StaticResource EdgeGlow}">
+            <Border.LayoutTransform><RotateTransform Angle="180" /></Border.LayoutTransform>
         </Border>
-        <Border Width="12" HorizontalAlignment="Left">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#9CD78C50" Offset="0" />
-                    <GradientStop Color="#51E79E5B" Offset=".25" />
-                    <GradientStop Color="#00E79E5B" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
+        <Border Height="10" HorizontalAlignment="Left" Background="{StaticResource EdgeGlow}">
+            <Border.LayoutTransform><RotateTransform Angle="-90" /></Border.LayoutTransform>
         </Border>
-        <Border Width="12" HorizontalAlignment="Right">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="1,0" EndPoint="0,0">
-                    <GradientStop Color="#A47778EB" Offset="0" />
-                    <GradientStop Color="#527778EB" Offset=".25" />
-                    <GradientStop Color="#007778EB" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
+        <Border Height="10" HorizontalAlignment="Right" Background="{StaticResource EdgeGlow}">
+            <Border.LayoutTransform><RotateTransform Angle="90" /></Border.LayoutTransform>
         </Border>
-        <Border Height="12" VerticalAlignment="Bottom">
-            <Border.Background>
-                <LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
-                    <GradientStop Color="#9B7778EB" Offset="0" />
-                    <GradientStop Color="#467778EB" Offset=".25" />
-                    <GradientStop Color="#007778EB" Offset="1" />
-                </LinearGradientBrush>
-            </Border.Background>
-        </Border>
+        <Border Margin="4" CornerRadius="14" BorderThickness="1" BorderBrush="#5544BDFF" />
+        <Path HorizontalAlignment="Left" VerticalAlignment="Top" Style="{StaticResource CornerLight}" />
+        <Path HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource CornerLight}">
+            <Path.RenderTransform><RotateTransform Angle="90" /></Path.RenderTransform>
+        </Path>
+        <Path HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource CornerLight}">
+            <Path.RenderTransform><RotateTransform Angle="180" /></Path.RenderTransform>
+        </Path>
+        <Path HorizontalAlignment="Left" VerticalAlignment="Bottom" Style="{StaticResource CornerLight}">
+            <Path.RenderTransform><RotateTransform Angle="270" /></Path.RenderTransform>
+        </Path>
     </Grid>
 </Window>
